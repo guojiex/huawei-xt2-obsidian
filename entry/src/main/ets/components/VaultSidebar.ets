@@ -550,6 +550,10 @@ export struct VaultSidebar {
     }
     .width('100%')
     .height('100%')
+    // 原型侧栏容器自带 padding:var(--s4)（16px gutter），标签行/标题/空态都在其内；
+    // App 侧栏无全局 gutter，此处补齐水平 s4，否则行尾计数距右边界仅 s2（8vp），
+    // 与设计稿 16+8=24 不符（v2.11 验收修正，2026-11-28）。
+    .padding({ left: Space.s4, right: Space.s4 })
     .visibility(!this.referenceOnly && this.sidebarTab === 'tags' ? Visibility.Visible : Visibility.Hidden)
   }
 
