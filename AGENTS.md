@@ -18,6 +18,13 @@
 [`xt2-emulator-regression`](.agents/skills/xt2-emulator-regression/SKILL.md)。
 它区分 Windows x86_64 与 Mac arm64 宿主环境，约束环境前置检查、EM-C0 探针与证据记录；不替代 API24 / XT2 真机验收。
 
+## Git 工作流（2026-11-30 用户拍板）
+
+- **开工前先同步**：动代码前先 `git pull`（有冲突先解决再写），避免在过期基线上落码。
+- **写完即提交**：每完成一个可验证的改动（构建 / 测试通过）就 `git commit` 并 `git push`，不攒大提交。提交规范、暂存范围与部分暂存规则仍按 [`xt2-release-delivery`](.agents/skills/xt2-release-delivery/SKILL.md) §退出执行。
+- **提交后有问题再改再回滚**：小问题直接新提交修复；需要撤销时优先 `git revert`，禁止 force-push。
+- 该规则即视为对 push 的持续授权，Skill 中「不操作真实 Git 远端」以本节为准放宽到 `git pull` / `git push`；发布、商店审核等其余边界不变。
+
 ## 开工前读什么
 
 | 顺序 | 文件 | 看什么 |
