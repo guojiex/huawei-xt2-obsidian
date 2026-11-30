@@ -582,6 +582,13 @@ struct Index {
    */
   @State activeTagFilter: string = '';
   /**
+   * v2.11 走查修订（2026-11-30）：当前过滤是否从「标签」页签进入（点标签行
+   * 自动切「文件」页签的对称回程）。清除过滤时据此决定是否切回「标签」页签；
+   * 预览 chip 来源（handleNoteTagClick）不置位，清除后留在「文件」页签。
+   * 会话内存态：不持久化、切库清空。
+   */
+  private tagFilterFromTagsPanel: boolean = false;
+  /**
    * v2.11 标签页签数据（211.3 改稿二）：tagCounts 由本页统一查询（noteCount
    * 降序 + tag zh 升序）经 VaultSidebar 传入标签面板，FileTreeView 不再持有
    * 标签聚合数据。标签值不进日志/埋点（硬约束 16）。
@@ -6009,9 +6016,22 @@ struct Index {
   /**
    * v2.11 标签过滤态唯一写入口（211.6）：侧栏药丸 / 过滤条 / 预览 chip 都经
    * 回调改这里，FileTreeView 经 @Prop 镜像。会话内存态，不进工作区快照。
+   * 走查修订（2026-11-30）：过滤自「标签」页签进入时记来源，清除过滤回
+   * 「标签」页签（与点行自动切「文件」页签对称）；chip 来源清除后留在
+   * 「文件」页签。
    */
-  private setTagFilter(tag: string): void {
-    this.activeTagFilter = tag;
+  private setTagFilter(tag: string, fromTagsPanel: boolean = false): void {
+    if (tag.length > 0) {
+      this.tagFilterFromTagsPanel = fromTagsPanel;
+      this.activeTagFilter = tag;
+      return;
+    }
+    const returnToTagsPanel: boolean = this.tagFilterFromTagsPanel;
+    this.tagFilterFromTagsPanel = false;
+    this.activeTagFilter = '';
+    if (returnToTagsPanel && this.sidebarTab !== 'tags') {
+      this.setSidebarTab('tags');
+    }
   }
 
   /**
@@ -6417,6 +6437,7 @@ struct Index {
       this.recentOpenPaths = [];
       // v2.11：标签过滤是库内状态，切库即清（211.6），目标库不继承旧库的过滤。
       this.activeTagFilter = '';
+      this.tagFilterFromTagsPanel = false;
       this.smMode = 'edit';
       if (targetSession === null) {
         if (!await this.readAndPush('') || !await this.readRightAndPush('')) {
@@ -8989,7 +9010,7 @@ struct Index {
       onDragMovePath: (relPath: string, isDir: boolean, destDir: string): void => {
         void this.doDragMovePath(relPath, isDir, destDir);
       },
-      onTagFilterChange: (tag: string): void => { this.setTagFilter(tag); }
+      onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => { this.setTagFilter(tag, fromTagsPanel); }
     })
   }
 

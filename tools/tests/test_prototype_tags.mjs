@@ -6,6 +6,8 @@
  *    不再占用 filesPanel 分区；过滤条仍在 filesPanel 树顶部；
  * 2. 聚合口径 —— frontmatter tags + 正文行内 #tag（排除代码块 / 行内代码 / 公式）、小写去重、不跨库；
  * 3. 过滤行为 —— 点标签行设置过滤并自动切回文件页签、再点同一行清除、无效标签丢弃、过滤行点击 selectNote；
+ *    走查修订（2026-11-30）：标签页签进入的过滤在清除时切回「标签」页签（来源记忆 tagFilterFromTags），
+ *    chip 进入的过滤清除后留在「文件」页签；
  * 4. URL —— tag 进 stateUrl、side 支持 tags、restoreUrl 校验标签存在否则丢弃；tagsOpen 折叠键随页签方案删除；
  * 5. 红线 —— v2.1 CSS 只引用 token、过滤态隐藏「全部笔记」分区标签、tree-help 提示；
  * 6. 笔记内标签 chip —— 预览里的 chip 是按钮，点击切到文件视图并进入该标签过滤（含单屏展开侧栏）。
@@ -71,17 +73,21 @@ test('tag state is persisted and restored through the URL; tagsOpen collapse key
   assert.match(html, /if\(params\.has\('tag'\)\)\{const value=params\.get\('tag'\);activeTagFilter=tagIndex\(\)\.has\(value\)\?value:'';\}else activeTagFilter='';/);
   assert.ok(!html.includes("put('tagsOpen'"), '页签方案删除折叠记忆键');
   assert.ok(!html.includes('tagsFolderState'), '折叠状态对象随分区一起删除');
-  // 切库清除过滤：标签集合按库不同。
-  assert.match(html, /activeVault=id;activeTagFilter='';/);
+  // 切库清除过滤：标签集合按库不同；走查修订：来源记忆一并复位。
+  assert.match(html, /activeVault=id;activeTagFilter='';tagFilterFromTags=false;/);
 });
 
 test('render pipeline refreshes the tags panel and wires tabs, rows and filter handlers', () => {
   assert.match(html, /renderTrash\(\);renderPins\(\);renderFavorites\(\);renderTags\(\);renderStatsMenu\(\);/);
   assert.match(html, /\$\('tagPanelTitle'\)\.textContent=entries\.length\?\('标签 · '\+entries\.length\+' 个'\):'标签';/);
   // 点标签行：设置过滤并自动切回文件页签；再点同一行清除过滤（留在标签页签）。
-  assert.match(html, /\$\('tagList'\)\.querySelectorAll\('\[data-tag\]'\)\.forEach\(b=>b\.onclick=\(\)=>\{const next=b\.dataset\.tag===activeTagFilter\?'':b\.dataset\.tag;setTagFilter\(next\);if\(next&&sidebarView!=='files'\)setSidebarView\('files'\);\}\);/);
+  // 走查修订（2026-11-30）：非空进入时记来源 tagFilterFromTags，供清除回跳。
+  assert.match(html, /\$\('tagList'\)\.querySelectorAll\('\[data-tag\]'\)\.forEach\(b=>b\.onclick=\(\)=>\{const next=b\.dataset\.tag===activeTagFilter\?'':b\.dataset\.tag;if\(next\)tagFilterFromTags=true;setTagFilter\(next\);if\(next&&sidebarView!=='files'\)setSidebarView\('files'\);\}\);/);
   assert.match(html, /\$\('notes'\)\.querySelectorAll\('\[data-tag-open\]'\)\.forEach\(b=>b\.onclick=\(\)=>selectNote\(b\.dataset\.tagOpen\)\)/);
-  assert.match(html, /\$\('tagFilterClear'\)\.onclick=\(\)=>setTagFilter\(''\)/);
+  // 走查修订：药丸 / 「清除筛选」统一走 clearTagFilter，来源为标签页签时切回「标签」页签。
+  assert.match(html, /\$\('tagFilterClear'\)\.onclick=clearTagFilter;\$\('tagFilterPill'\)\.onclick=clearTagFilter;/);
+  assert.match(html, /let tagFilterFromTags=false;/);
+  assert.match(html, /function clearTagFilter\(\)\{setTagFilter\(''\);if\(tagFilterFromTags\)\{tagFilterFromTags=false;if\(sidebarView!=='tags'\)setSidebarView\('tags'\);\}\}/);
   // 三页签切换：aria-pressed 与面板 visibility 一一对应，文件页签动作只随文件页签显示。
   assert.match(html, /function setSidebarView\(view\)\{sidebarView=view;\$\('filesTab'\)\.setAttribute\('aria-pressed',String\(view==='files'\)\);\$\('tagsTab'\)\.setAttribute\('aria-pressed',String\(view==='tags'\)\);\$\('chaptersTab'\)\.setAttribute\('aria-pressed',String\(view==='chapters'\)\);\$\('filesPanel'\)\.classList\.toggle\('hidden',view!=='files'\);\$\('tagsPanel'\)\.classList\.toggle\('hidden',view!=='tags'\);\$\('chaptersPanel'\)\.classList\.toggle\('hidden',view!=='chapters'\);\$\('sidebarFileActions'\)\.classList\.toggle\('hidden',view!=='files'\);\}/);
   assert.match(html, /\$\('filesTab'\)\.onclick=\(\)=>setSidebarView\('files'\);\$\('tagsTab'\)\.onclick=\(\)=>setSidebarView\('tags'\);\$\('chaptersTab'\)\.onclick=\(\)=>setSidebarView\('chapters'\);/);
@@ -95,6 +101,8 @@ test('note tag chips filter the left list instead of opening block editing', () 
   assert.match(html, /function openTagFilter\(value\)\{/);
   assert.match(html, /if\(sidebarView!=='files'\)setSidebarView\('files'\)/);
   assert.match(html, /if\(phone\)\$\('window'\)\.classList\.add\('nav-open'\);else \$\('window'\)\.classList\.remove\('nav-hidden'\)/);
+  // 走查修订（2026-11-30）：chip 来源不记「标签」页签，清除后留在「文件」页签。
+  assert.match(html, /tagFilterFromTags=false;setTagFilter\(tag\);applySplits\(\);\}/);
   // pointerdown 先于 contenteditable 的段落选中，click 保留给键盘 / 普通点击。
   assert.match(html, /article\.addEventListener\('pointerdown',event=>\{const noteTag=event\.target\.closest\('\[data-note-tag\]'\);if\(!noteTag\|\|!article\.contains\(noteTag\)\)return;event\.preventDefault\(\);event\.stopPropagation\(\);openTagFilter\(noteTag\.dataset\.noteTag\);\},true\)/);
   // 简单模式捕获阶段原本会把 chip 当段落打开块编辑器，必须先放行。
@@ -313,4 +321,34 @@ test('renderTree renders the filtered flat list with current-note highlight', ()
   assert.equal(f.get('tagFilterBar').classList.contains('hidden'), true);
   assert.equal(f.get('treeHelp').classList.contains('hidden'), false);
   assert.equal(f.get('notes').innerHTML, '<ul></ul>');
+});
+
+/* ================= 走查修订（2026-11-30）：清除回跳「标签」页签 ================= */
+
+test('走查修订：标签页签进入的过滤，清除时切回「标签」页签', () => {
+  const f = fixture();
+  // 模拟「标签」页签点标签行：记来源 + 自动切「文件」页签。
+  f.context.sidebarView = 'tags';
+  f.run("const next='工作';if(next)tagFilterFromTags=true;setTagFilter(next);if(next&&sidebarView!=='files')setSidebarView('files');");
+  assert.equal(f.run('activeTagFilter'), '工作');
+  assert.equal(f.context.sidebarView, 'files');
+  assert.equal(f.run('tagFilterFromTags'), true);
+  // 清除（药丸 / 「清除筛选」→ clearTagFilter）：回「标签」页签（与点行切页签对称）。
+  f.run('clearTagFilter()');
+  assert.equal(f.run('activeTagFilter'), '');
+  assert.equal(f.context.sidebarView, 'tags');
+  assert.equal(f.run('tagFilterFromTags'), false);
+});
+
+test('走查修订：chip 进入的过滤，清除后留在「文件」页签', () => {
+  const f = fixture();
+  f.context.sidebarView = 'tags';
+  f.run("openTagFilter('工作')");
+  assert.equal(f.run('activeTagFilter'), '工作');
+  assert.equal(f.run('tagFilterFromTags'), false, 'chip 来源不记「标签」页签');
+  assert.equal(f.context.sidebarView, 'files');
+  f.run('clearTagFilter()');
+  assert.equal(f.run('activeTagFilter'), '');
+  assert.equal(f.context.sidebarView, 'files', '清除后留在「文件」页签');
+  assert.equal(f.run('tagFilterFromTags'), false);
 });

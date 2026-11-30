@@ -208,8 +208,11 @@ export struct FileTreeView {
   /**
    * v2.11 标签过滤切换回调（211.6）：过滤态由父级持有，这里只上报意图
    * （药丸点按 / 过滤条清除 / 防御性退出），不自己改 tagFilter。
+   * 走查修订（2026-11-30）：fromTagsPanel 标记是否发自「标签」页签——本组件
+   * 的清除入口都在「文件」页签，恒传 false；父级靠来源记忆决定回跳。
    */
-  onTagFilterChange: (tag: string) => void = (tag: string) => {};
+  onTagFilterChange: (tag: string, fromTagsPanel: boolean) => void =
+    (tag: string, fromTagsPanel: boolean) => {};
 
   @State nodes: TreeNode[] = [];
   @State expanded: string[] = [];
@@ -480,7 +483,7 @@ export struct FileTreeView {
 
   /** 过滤条清除（211.1）：过滤条或「清除筛选」都走这里。 */
   private clearTagFilter(): void {
-    this.onTagFilterChange('');
+    this.onTagFilterChange('', false);
   }
 
   private isExpanded(relPath: string): boolean {

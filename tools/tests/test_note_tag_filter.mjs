@@ -10,7 +10,9 @@
  *     FileTreeView 过滤条 / 过滤列表 / 清除出口、VaultSidebar 标签页签（改稿二：
  *     TagsPanel / TagRow / tagRows 透传）、Index 状态与 chip 消费链、
  *     tagCounts 上提（refreshTagRows）、切库清过滤、PreviewWebView 桥、
- *     mdpreview chip 化与 rawfile 产物同步（已知坑 3）。
+ *     mdpreview chip 化与 rawfile 产物同步（已知坑 3）；
+ *     走查修订（2026-11-30）：过滤来源记忆（tagFilterFromTagsPanel）+ 清除回跳
+ *     「标签」页签（回调链显式 fromTagsPanel 参数，chip 来源不回跳）。
  *  3. 红线：标签值不进日志/埋点（硬约束 16）；新增样式只引 token（硬约束 17）；
  *     权限零新增（硬约束 13）。
  *
@@ -287,7 +289,8 @@ test('FullTextSearchService：upsert 载荷用 noteTagList；tagCounts/pathsForT
 test('FileTreeView：tagFilter @Prop 镜像 + 回调 + 过滤行数据面', () => {
   assert.match(fileTreeViewSource,
     /@Prop @Watch\('onTagFilterChanged'\) tagFilter: string = '';/);
-  assert.match(fileTreeViewSource, /onTagFilterChange: \(tag: string\) => void/);
+  assert.match(fileTreeViewSource,
+    /onTagFilterChange: \(tag: string, fromTagsPanel: boolean\) => void/);
   assert.match(fileTreeViewSource, /@State filterRows: PinnedNote\[\] = \[\];/);
   // 改稿二：药丸云 / tagRows / 折叠态全部上提，文件页签只留过滤链路
   assert.doesNotMatch(fileTreeViewSource, /tagRows|TagsSection|tagSectionOpen|drawerForm/);
@@ -303,8 +306,9 @@ test('FileTreeView：过滤行刷新链路（pathsForTag → taggedNotes）；In
 });
 
 test('FileTreeView：清除过滤唯一出口 + Index：过滤标签查不到时防御性退出', () => {
-  // 过滤条 / 「清除筛选」都走 clearTagFilter → 上报清空（211.1）
-  const exits = fileTreeViewSource.match(/this\.onTagFilterChange\(''\);/g) ?? [];
+  // 过滤条 / 「清除筛选」都走 clearTagFilter → 上报清空（211.1）；
+  // 走查修订（2026-11-30）：本组件清除入口都在「文件」页签，恒传 fromTagsPanel=false。
+  const exits = fileTreeViewSource.match(/this\.onTagFilterChange\('', false\);/g) ?? [];
   assert.equal(exits.length, 1);
   // 改稿二：聚合里查不到过滤中的标签（删光 / 改写）→ Index.refreshTagRows 防御退出（211.6）
   assert.ok(indexSource.includes('this.setTagFilter(\'\');'));
@@ -336,9 +340,11 @@ test('FileTreeView：空态文案与过滤行键；VaultSidebar：标签行键',
 test('VaultSidebar：tagFilter 透传 FileTreeView + tagRows 面板数据', () => {
   assert.match(sidebarSource, /@Prop tagFilter: string = '';/);
   assert.match(sidebarSource, /@Prop tagRows: TagCountRow\[\] = \[\];/);
-  assert.match(sidebarSource, /onTagFilterChange: \(tag: string\) => void/);
+  assert.match(sidebarSource,
+    /onTagFilterChange: \(tag: string, fromTagsPanel: boolean\) => void/);
   assert.ok(sidebarSource.includes('tagFilter: this.tagFilter,'));
-  assert.ok(sidebarSource.includes('onTagFilterChange: (tag: string): void => { this.onTagFilterChange(tag); }'));
+  // 走查修订（2026-11-30）：透传带来源参数，供父级清除回跳判定。
+  assert.ok(sidebarSource.includes('this.onTagFilterChange(tag, fromTagsPanel);'));
   // 改稿二：drawerForm 已随抽屉形态重构移除
   assert.doesNotMatch(sidebarSource, /drawerForm/);
 });
@@ -358,10 +364,40 @@ test('VaultSidebar：TagsPanel / TagRow（点行置过滤并切回文件页签�
 
 test('Index：过滤态唯一真源 + NoteNavigation 接线', () => {
   assert.match(indexSource, /@State activeTagFilter: string = '';/);
+  // 走查修订（2026-11-30）：签名带来源参数（默认 false = 非标签页签进入）。
   assert.match(indexSource,
-    /private setTagFilter\(tag: string\): void \{\s*\n\s*this\.activeTagFilter = tag;\s*\n\s*\}/);
+    /private setTagFilter\(tag: string, fromTagsPanel: boolean = false\): void \{/);
   assert.ok(indexSource.includes('tagFilter: this.activeTagFilter,'));
-  assert.ok(indexSource.includes('onTagFilterChange: (tag: string): void => { this.setTagFilter(tag); }'));
+  assert.ok(indexSource.includes(
+    'onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => { this.setTagFilter(tag, fromTagsPanel); }'));
+});
+
+/* ================= 源级：走查修订（2026-11-30 清除回跳「标签」页签） ================= */
+
+test('走查修订：过滤来源记忆 + 清除回跳（点行切「文件」页签的对称回程）', () => {
+  // 来源记忆字段（会话内存态：不持久化、切库清空）
+  assert.match(indexSource, /private tagFilterFromTagsPanel: boolean = false;/);
+  // 非空置过滤记来源；清除按记忆回跳「标签」页签（与点行自动切「文件」页签对称）
+  assert.ok(indexSource.includes('this.tagFilterFromTagsPanel = fromTagsPanel;'));
+  assert.ok(indexSource.includes('const returnToTagsPanel: boolean = this.tagFilterFromTagsPanel;'));
+  assert.ok(indexSource.includes("if (returnToTagsPanel && this.sidebarTab !== 'tags') {"));
+  assert.ok(indexSource.includes("this.setSidebarTab('tags');"));
+  // 回调链带显式来源：VaultSidebar 标签行 next 非空传 true；FileTreeView 清除恒传 false
+  assert.ok(sidebarSource.includes('this.onTagFilterChange(next, next.length > 0);'));
+  // chip 来源（handleNoteTagClick）走默认参不置位：清除后留在「文件」页签
+  assert.ok(indexSource.includes('this.setTagFilter(matched);'));
+  // 防御性退出（refreshTagRows）复用清除路径：来源为标签页签时同样回跳
+  assert.ok(indexSource.includes('this.setTagFilter(\'\');'));
+});
+
+test('走查修订：切库重置来源记忆（switchVault 内清 tagFilterFromTagsPanel）', () => {
+  const start = indexSource.indexOf('private async switchVault(');
+  assert.ok(start >= 0, '缺 switchVault');
+  const body = indexSource.slice(start, start + 20000);
+  const clearAt = body.indexOf("this.activeTagFilter = '';");
+  assert.ok(clearAt >= 0, 'switchVault 未清 activeTagFilter');
+  assert.ok(body.indexOf('this.tagFilterFromTagsPanel = false;') > clearAt,
+    '来源记忆须随过滤态一并复位');
 });
 
 test('Index：handleNoteTagClick —— 匹配书写形、静默未命中、导航链、切库守卫', () => {

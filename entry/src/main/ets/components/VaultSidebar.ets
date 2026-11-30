@@ -139,8 +139,11 @@ export struct VaultSidebar {
   /** v1.71 拖拽会话开始 / 结束：父级据此启用正文栏「拖进打开」落点。侧栏只透传。 */
   onTreeDragStart: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
   onTreeDragEnd: () => void = () => {};
-  /** v2.11 标签过滤切换回调，透传给 FileTreeView。 */
-  onTagFilterChange: (tag: string) => void = (tag: string) => {};
+  /** v2.11 标签过滤切换回调，透传给 FileTreeView。走查修订（2026-11-30）：
+   *  fromTagsPanel 标记本次切换是否发自「标签」页签的标签行，供父级在清除
+   *  过滤时决定是否回跳「标签」页签。 */
+  onTagFilterChange: (tag: string, fromTagsPanel: boolean) => void =
+    (tag: string, fromTagsPanel: boolean) => {};
 
   /** 文件树排序模式（v1.49）：App 级偏好，本组件持有并下传 FileTreeView。 */
   @State sortMode: FileListSortMode = 'name';
@@ -592,7 +595,7 @@ export struct VaultSidebar {
     .alignItems(VerticalAlign.Center)
     .onClick((): void => {
       const next: string = row.tag === this.tagFilter ? '' : row.tag;
-      this.onTagFilterChange(next);
+      this.onTagFilterChange(next, next.length > 0);
       if (next.length > 0 && this.sidebarTab !== 'files') {
         this.onSidebarTabChange('files');
       }
@@ -877,7 +880,9 @@ export struct VaultSidebar {
               this.onTreeDragStart(relPath, isDir);
             },
             onTreeDragEnd: (): void => { this.onTreeDragEnd(); },
-            onTagFilterChange: (tag: string): void => { this.onTagFilterChange(tag); }
+            onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => {
+              this.onTagFilterChange(tag, fromTagsPanel);
+            }
           })
             .width('100%')
             .height('100%')
