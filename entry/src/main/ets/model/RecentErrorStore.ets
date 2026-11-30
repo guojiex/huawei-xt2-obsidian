@@ -9,7 +9,7 @@ export type RecentErrorPhase =
   'restore' | 'read' | 'save' | 'switch' | 'bridge' | 'permission' | 'create' |
   'rename' | 'delete' | 'move' | 'restore_trash' | 'purge_trash' | 'search' | 'clone' |
   'commit' | 'fetch' | 'push' | 'prepare' | 'handoff' | 'reset' | 'build_commit_copy' |
-  'recent_errors_copy';
+  'recent_errors_copy' | 'downgrade';
 
 export type RecentErrorCategory =
   'storage_failure' | 'bridge_timeout' | 'permission_failure' | 'network_failure' |
@@ -44,7 +44,7 @@ const OPERATION_VALUES: string[] = [
 const PHASE_VALUES: string[] = [
   'restore', 'read', 'save', 'switch', 'bridge', 'permission', 'create', 'rename', 'delete',
   'move', 'restore_trash', 'purge_trash', 'search', 'clone', 'commit', 'fetch', 'push', 'prepare',
-  'handoff', 'reset', 'build_commit_copy', 'recent_errors_copy'
+  'handoff', 'reset', 'build_commit_copy', 'recent_errors_copy', 'downgrade'
 ];
 const CATEGORY_VALUES: string[] = [
   'storage_failure', 'bridge_timeout', 'permission_failure', 'network_failure', 'conflict',
@@ -316,6 +316,7 @@ function phaseLabel(value: RecentErrorPhase): string {
     case 'prepare': return '准备';
     case 'handoff': return '系统交接';
     case 'reset': return '重置';
+    case 'downgrade': return '降级';
     case 'build_commit_copy': return '复制构建提交号';
     default: return '复制错误记录';
   }

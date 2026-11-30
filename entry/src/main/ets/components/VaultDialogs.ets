@@ -276,3 +276,96 @@ export struct DeleteVaultDialog {
     })
   }
 }
+
+/**
+ * 转为本地库确认对话框（v2.12）：默认软降级（保留 .git 本地历史）；
+ * 勾选后 best-effort 删除 .git。文案铁律（FR-011）：删除部分明示不可恢复，
+ * 不出现备份话术。
+ */
+@CustomDialog
+export struct DowngradeVaultDialog {
+  controller?: CustomDialogController;
+  @Prop singleScreen: boolean = false;
+  @Prop windowWidthVp: number = 0;
+  @Prop windowHeightVp: number = 0;
+  /** 待降级 Git 库 id（由 Index 在拉起时传入） */
+  vaultId: string = '';
+  /** 待降级 Git 库远端地址（展示用，未配置时隐藏该行） */
+  remote: string = '';
+  @State removeGit: boolean = false;
+  onConfirm: (removeGit: boolean) => void = () => {};
+
+  private confirm(): void {
+    this.controller?.close();
+    this.onConfirm(this.removeGit);
+  }
+
+  @Builder
+  DialogContent() {
+    Column() {
+      Text('转为本地库后将停止同步：不再出现在同步入口，也不再有待推送角标；笔记内容保持不变。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .margin({ top: Space.s2, bottom: Space.s3 })
+      Text(this.remote)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .backgroundColor($r('app.color.bg_secondary'))
+        .borderRadius(Radius.icon)
+        .margin({ bottom: Space.s3 })
+        .visibility(this.remote.length > 0 ? Visibility.Visible : Visibility.None)
+      Row() {
+        Checkbox().id('vault-downgrade-remove-git')
+          .select(this.removeGit)
+          .selectedColor($r('app.color.brand'))
+          .onChange((value: boolean) => {
+            this.removeGit = value;
+          })
+        Text('同时删除 Git 历史（.git）')
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_primary'))
+          .margin({ left: Space.s2 })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      if (this.removeGit) {
+        Text('未推送的本地提交将随 .git 一并删除，不可恢复；远端仓库不受影响。')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.warning'))
+          .margin({ top: Space.s1, bottom: Space.s2 })
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  DialogFooter() {
+    Row({ space: Space.s2 }) {
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+        this.controller?.close();
+      })
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '转为本地库'), 'primary',
+        this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+          this.confirm();
+        })
+    }
+    .width('100%')
+    .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
+  }
+
+  build() {
+    UtilityDialogShell({
+      title: '转为本地库？',
+      closeLabel: '关闭转为本地库确认',
+      singleScreen: this.singleScreen,
+      windowWidthVp: this.windowWidthVp,
+      windowHeightVp: this.windowHeightVp,
+      onClose: (): void => { this.controller?.close(); },
+      content: (): void => { this.DialogContent(); },
+      footer: (): void => { this.DialogFooter(); }
+    })
+  }
+}

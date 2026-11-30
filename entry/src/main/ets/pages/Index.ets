@@ -44,7 +44,7 @@ import {
 import { VaultStatsPage } from '../components/VaultStatsPage';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
-import { CreateVaultDialog, DeleteVaultDialog, RenameVaultDialog } from '../components/VaultDialogs';
+import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
 import { EditorMismatchDialog } from '../components/EditorMismatchDialog';
@@ -683,6 +683,7 @@ struct Index {
   private pendingZipStagingPath: string = '';
   private renameDialogCtl: CustomDialogController | null = null;
   private deleteDialogCtl: CustomDialogController | null = null;
+  private downgradeDialogCtl: CustomDialogController | null = null;
   private createNoteCtl: CustomDialogController | null = null;
   /** 删除确认（文件/目录）对话框 controller（2026-10-18 方案 A 配套） */
   private deletePathCtl: CustomDialogController | null = null;
@@ -6597,8 +6598,9 @@ struct Index {
           }
           // v1.40：此时注册表已无该库，必须直接给稳定 vaultKey（40.9）。
           FullTextSearchService.discardVaultKey(vaultKey);
-          // 移除 Git 库：令牌随库清理（只删本地副本与凭据，远端仓库不受影响）
-          if (target !== undefined && target.type === 'git') {
+          // 移除 Git 库：令牌随库清理（只删本地副本与凭据，远端仓库不受影响）。
+          // v2.12：降级残留的 local+remote 库也清，防 AssetStoreKit 孤儿 alias。
+          if (target !== undefined && (target.type === 'git' || target.remote !== undefined)) {
             GitCredentialStore.removeToken(id);
           }
           this.refreshFromRegistry();
@@ -6882,6 +6884,11 @@ struct Index {
         operation = 'vault';
         phase = 'rename';
         detail = '改名结果未确认；请检查知识库列表和当前库后再决定是否重试。';
+        break;
+      case '转为本地库失败':
+        operation = 'vault';
+        phase = 'downgrade';
+        detail = '转为本地库结果未确认；该库仍保持 Git 态，请检查知识库列表后再决定是否重试。';
         break;
       case '新建笔记失败':
         operation = 'file';
@@ -7820,6 +7827,40 @@ struct Index {
       customStyle: true
     });
     this.deleteDialogCtl.open();
+  }
+
+  private openDowngradeDialog(id: string): void {
+    const target: VaultEntry | undefined = this.vaults.find((v: VaultEntry): boolean => v.id === id);
+    this.downgradeDialogCtl = new CustomDialogController({
+      builder: DowngradeVaultDialog({
+        vaultId: id,
+        remote: target !== undefined && target.remote !== undefined ? target.remote : '',
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        onConfirm: (removeGit: boolean): void => {
+          void this.doDowngradeVault(id, removeGit);
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
+    });
+    this.downgradeDialogCtl.open();
+  }
+
+  private async doDowngradeVault(id: string, removeGit: boolean): Promise<void> {
+    try {
+      const cleaned: boolean = VaultRegistry.get().downgradeGitVaultToLocal(id, removeGit);
+      this.refreshFromRegistry();
+      if (cleaned) {
+        promptAction.showToast({ message: '已转为本地库' });
+      } else {
+        promptAction.showToast({ message: '已转为本地库；本地 Git 历史清理失败，已保留' });
+      }
+    } catch (error) {
+      this.toastRegistryError('转为本地库失败', error, 'vault', 'downgrade');
+    }
   }
 
   // ===== 视觉构件 =====
@@ -9769,6 +9810,9 @@ struct Index {
       },
       onDelete: (id: string): void => {
         this.openDeleteDialog(id);
+      },
+      onDowngrade: (id: string): void => {
+        this.openDowngradeDialog(id);
       },
       onCreate: (): void => {
         this.openCreateDialog();

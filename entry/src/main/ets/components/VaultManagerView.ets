@@ -45,6 +45,7 @@ export struct VaultManagerView {
   onShare: (id: string, focusId: string) => void = (id: string, focusId: string) => {};
   onRename: (id: string) => void = (id: string) => {};
   onDelete: (id: string) => void = (id: string) => {};
+  onDowngrade: (id: string) => void = (id: string) => {};
   onCreate: () => void = () => {};
   onImportVault: () => void = () => {};
 
@@ -142,6 +143,14 @@ export struct VaultManagerView {
                     .onClick(() => {
                       this.onRename(v.id);
                     })
+                  if (v.type === 'git' && v.rootKind !== 'external') {
+                    Text('转为本地库')
+                      .actionBtn($r('app.color.text_primary'))
+                      .id('vault-manager-downgrade-' + v.id)
+                      .onClick(() => {
+                        this.onDowngrade(v.id);
+                      })
+                  }
                   Text(v.rootKind === 'external' ? '解除关联' : '删除')
                     .actionBtn(v.rootKind === 'external'
                       ? $r('app.color.text_primary') : $r('app.color.danger'))
@@ -216,6 +225,9 @@ export struct VaultManagerView {
               .fontSize(FontSize.body3)
               .fontColor($r('app.color.text_tertiary'))
             Text('删除本地库会清除其内容；解除外部目录关联会保留原目录与文件。')
+              .fontSize(FontSize.body3)
+              .fontColor($r('app.color.text_tertiary'))
+            Text('Git 库可转为本地库；转后不再同步，也可选择同时删除本地 Git 历史。')
               .fontSize(FontSize.body3)
               .fontColor($r('app.color.text_tertiary'))
           }

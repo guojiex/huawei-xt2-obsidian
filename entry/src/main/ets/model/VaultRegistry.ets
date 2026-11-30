@@ -506,6 +506,46 @@ export class VaultRegistry implements SearchVaultRegistry {
     }
   }
 
+  /**
+   * v2.12：Git 库软降级为本地库。只翻 type='local' 并持久化（失败恢复内存再抛错）；
+   * remote / branch / pushBranch / authUsername / lastSyncAt 与令牌全部保留（可逆性）。
+   * removeGitDir=true 时在注册表落盘成功后 best-effort 删 vaults/<id>/.git：
+   * 删除失败不回滚降级，仅返回 false 供调用方提示。
+   */
+  downgradeGitVaultToLocal(id: string, removeGitDir: boolean): boolean {
+    const entry: VaultEntry | null = this.findEntry(id);
+    if (entry === null) {
+      throw new Error('库不存在: ' + id);
+    }
+    if (entry.type !== 'git') {
+      throw new Error('目标不是已登记的 Git 库: ' + id);
+    }
+    entry.type = 'local';
+    try {
+      this.persist(true);
+    } catch (error) {
+      entry.type = 'git';
+      this.persist();
+      const err = error as BusinessError;
+      throw new Error(err.message);
+    }
+    if (!removeGitDir) {
+      return true;
+    }
+    const gitDir: string = this.resolver.vaultDir(id) + '/.git';
+    if (!fileIo.accessSync(gitDir)) {
+      return true;
+    }
+    try {
+      this.removePathTree(gitDir);
+      return true;
+    } catch (error) {
+      // 隐私红线：注册表日志不携带 err.message（可能含库标识 / 路径）
+      hilog.warn(REG_DOMAIN, REG_TAG, 'remove .git failed after downgrade');
+      return false;
+    }
+  }
+
   /** 在 clone 开始前登记恢复意图；标记目录与库内容分离，不进入 Git 工作树。 */
   beginGitImport(finalId: string, importingId: string): void {
     this.recoverGitImportResidues();
