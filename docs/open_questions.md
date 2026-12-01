@@ -8,7 +8,7 @@
 >
 > 📌 与鸿蒙官方 Agent 的问答统一存 **`docs/harmonyos/`**（规则见 `docs/harmonyos/README.md`）：
 > 提问前先查 `api_notes.md` 与 `qa/` 索引，问过的不重复问。
-> 本机版本：**API 24**（`compatibleSdkVersion 6.1.1(24)`），目标设备华为 XT2 三折叠。
+> 本机版本：**API 26**（`compatibleSdkVersion 26.0.0`，2026-12-01 从 API 24 提升，用户拍板），目标设备华为 XT2 三折叠。
 >
 > 分三组：
 > - **第 1 组**：需要**你**拍板的决策（我给推荐，但这是产品取舍，不该我替你定）

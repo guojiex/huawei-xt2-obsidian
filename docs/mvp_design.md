@@ -180,7 +180,7 @@ preferencesDir/
   try { s.writeSync(content); s.closeSync(); af.finishWrite() } catch (e) { af.failWrite() }
   ```
 - **触发时机**：停止输入 3 秒 / 页面隐藏 / 返回键拦截 / 形态切换前
-- **大目录遍历**放 TaskPool，不占 UI 线程。`fs.listFileSync` **无分页游标**（一次性返回 `string[]`，只有 `listNum` 限制条数），上千文件要在子线程里分批处理，别在主线程一次性构建大数组；**按后缀过滤只能自己写**——支持 `fileFilter` 的 `listFileExt` 是 API 26 才有，我们用不了
+- **大目录遍历**放 TaskPool，不占 UI 线程。`fs.listFileSync` **无分页游标**（一次性返回 `string[]`，只有 `listNum` 限制条数），上千文件要在子线程里分批处理，别在主线程一次性构建大数组；**按后缀过滤自 2026-12-01 起可用 `listFileExt`（`fileFilter`，兼容下限已提 API 26）**，既有自写过滤继续沿用、不强制迁移
 - 编码统一 UTF-8，换行统一 LF
 
 ### 4.3 备份

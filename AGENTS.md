@@ -1,7 +1,7 @@
 # AGENTS.md —— 本仓库开发手册
 
 > **曜石笔记**：为华为 XT2 三折叠做的本地 Markdown 笔记应用。
-> ArkTS · Stage 模型 · **API 24**（`compatibleSdkVersion 6.1.1(24)`）· 包名 `com.jxg.huaweiobsidian`。
+> ArkTS · Stage 模型 · **API 26**（`compatibleSdkVersion 26.0.0`，2026-12-01 从 API 24 提升）· 包名 `com.jxg.huaweiobsidian`。
 >
 > 📌 **本文件只讲「怎么在这个仓库里干活」**：硬约束、命令、坑、工作流。
 > **决策、进度、里程碑一律看 `docs/`**（本文件不复制它们，避免两处不一致）。
@@ -41,7 +41,7 @@
 | # | 约束 | 原因 |
 | --- | --- | --- |
 | 1 | **ArkTS + Stage 模型**，禁止 FA 模型 / JS | 官方已不推荐 FA |
-| 2 | **只用 API ≤ 24 的接口** | 例：`listFileExt`（fileFilter）是 API 26，只能用 `listFileSync` 自己过滤 |
+| 2 | **只用 API ≤ 26 的接口**（2026-12-01 用户拍板：兼容下限从 API 24 提到 API 26） | 此前「API 26 不可用」类结论自动解禁（`listFileExt`、`textSearchImage`、`imageSuperResolution`、`getPixelMapWithPages` 等），用前逐条按 api_notes 流程重核；历史文档条目按当期下限保留不改写 |
 | 3 | 断点用 `window.on('windowSizeChange')` + `px2vp()`，**不要用 `getFoldDisplayMode()` 做形态分支** | 官方推荐统一断点机制，该接口不返回全部形态值 |
 | 4 | 三折叠在系统里**始终是 `phone`**，`deviceTypes` 保持 `["phone","tablet","2in1"]` | 全展开 10 英寸也不会变成 tablet/2in1 |
 | 5 | **三栏自绘**，禁用 `FoldSplitContainer` | 已否决，见决策总表 |

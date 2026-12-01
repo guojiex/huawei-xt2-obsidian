@@ -6,10 +6,10 @@
     python tools/generators/build_store_posters.py --check   只校验上传集合规格，不启动浏览器
 
 产出：
-    docs/marketing/素材/_中间素材/竖版设计稿/商店海报_01..10.png   1080x1920 / 9:16【备选】
-    docs/marketing/素材/_中间素材/界面截图_01..10.png              纯界面底图【不可上传】
+    assets/营销素材/_中间素材/竖版设计稿/商店海报_01..10.png   1080x1920 / 9:16【备选】
+    assets/营销素材/_中间素材/界面截图_01..10.png              纯界面底图【不可上传】
 
-当前上传集合由 build_store_screenshots.py 生成，位于 docs/marketing/素材/ 根目录，
+当前上传集合由 build_store_screenshots.py 生成，位于 assets/营销素材/ 根目录，
 为 1920x1080 / 16:9 的真机界面横版图。本脚本产物一律写进 _中间素材/，重跑不会污染上传目录。
 
 上传规格（2026-11-15 用户提供的 AppGallery Connect 当期提交表单，两套方向任选其一，
@@ -40,7 +40,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PROTOTYPE = ROOT / "docs/prototype/v2/index.html"
 ICON = ROOT / "docs/assets/app_icon_1024.png"
-OUT = ROOT / "docs/marketing/素材"
+OUT = ROOT / "assets/营销素材"
 SRC = OUT / "_中间素材"          # 界面底图：横向 / 低分辨率，仅用于排版，不进上传集合
 VERT_OUT = SRC / "竖版设计稿"     # 竖版备选海报，不进上传目录
 TMP = ROOT / "tmp"

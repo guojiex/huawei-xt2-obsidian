@@ -81,6 +81,8 @@ export interface Git2DiffOptions {
   maxFiles?: number;
   maxBytes?: number;
   maxLines?: number;
+  /** 只取这些路径的差异（git pathspec，须转义通配符），缺省取全部。 */
+  paths?: string[];
 }
 
 declare const nativeGit2: {
