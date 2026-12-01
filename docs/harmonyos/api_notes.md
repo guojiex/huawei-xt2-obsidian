@@ -3348,9 +3348,9 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 
 ---
 
-## AR 组：平行视界（EasyGo，2026-12-01 本地官方文档库核实）
+## AR 组：平行视界（EasyGo，2026-12-01 本地官方文档库核实；**同日用户拍板不做，仅存档**）
 
-> 背景：用户提出「平行视界」需求，评估迁移路径。来源为本机官方文档库「最佳实践/多设备界面开发/兼容方案/平行视界」（`devecocli docs read bpta-easygo-parallel`），未经官方 Agent 问答；运行时表现未验证。需求登记见 `docs/requirements_backlog.md` D 分区。
+> 背景：用户提出「平行视界」需求，评估迁移路径后**同日拍板不做**——本工程已自绘 sm/md/lg 多栏，非该方案的目标场景（见下方 AR3），需求池条目已删、决策已录 `open_questions.md`。本组结论保留为机制存档，防止日后重复调研；来源为本机官方文档库「最佳实践/多设备界面开发/兼容方案/平行视界」（`devecocli docs read bpta-easygo-parallel`），未经官方 Agent 问答；运行时表现未验证。
 
 ### AR1 ✅ 定位与触发条件 —— 系统级**兼容方案**，面向「未适配分栏布局」的应用
 
@@ -3367,7 +3367,7 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 运行时判断：`UIContext.isEasySplit()`（**API 24 起**）返回 boolean——静态配置无法预知运行时分栏态（窗口形态 + 配置共同决定），断点相关逻辑必须运行时查询。
 - 已知行为限制：系统会屏蔽部分自定义转场（router 路线全屏蔽；navigation 主页↔二级页跳转屏蔽）；组件复用场景左右两页共用同一 UI 资源（如 NodeContainer）会只在一页显示；页面级方向策略（NavDestination.preferredOrientation）不生效，须用窗口级 `setPreferredOrientation()`。
 
-### AR3 ⚠️ 对本工程的适配结论 —— 非目标场景，推荐显式关闭而非开启
+### AR3 ⚠️ 对本工程的适配结论 —— 非目标场景（2026-12-01 用户拍板不做）
 
 - **本工程已自绘 sm/md/lg 多栏**（断点 600/840，硬约束 3/5），不属于「未适配分栏布局」的目标场景；开启平行视界会与自绘分栏**叠加冲突**（系统切左右两页，Index 在 md/lg 又画多栏）。
 - 现役路由为 **router 多 @Entry 页**：`pages/Index`（主工作区）+ `pages/ApplicationBackupRecoveryPage`（备份恢复，独立 windowStage 加载）+ `pages/ExternalDirProbePage`（v1.5 临时核实页）+ `pages/MarkdownFileOpenPage`（md 打开预览）——无「左列表右详情」可分的路由对；`SyncPage.ets` 是未注册 main_pages 的遗留死代码。
