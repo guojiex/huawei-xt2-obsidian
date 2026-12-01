@@ -1,10 +1,11 @@
-# HarmonyOS API 核实笔记（API 24）
+# HarmonyOS API 核实笔记（API 26）
 
 > 📌 本文件是**所有鸿蒙行为结论的单一真源**，维护规则见 [`README.md`](README.md)：
 > 提问前先查这里；结论只准链接不准复制；被推翻的加删除线保留；真机验证后把 ⚠️/❓ 改成 ✅ 并写实测值。
 >
 > **来源**：华为官方 AI 助手对工程 2026-10-17 首批提问的答复（提问原文不再入库，问了哪几项见 [`qa/2026-10-17_首批回答_API24.md`](qa/2026-10-17_首批回答_API24.md)）。
-> 本机版本：`compatibleSdkVersion 6.1.1(24)` = **API 24**，`targetSdkVersion 26.0.0`。
+> 本机版本：`compatibleSdkVersion 26.0.0` = **API 26**（2026-12-01 从 `6.1.1(24)` 提升，用户拍板），`targetSdkVersion 26.0.0`。
+> 下限提升后，历史「API 26 不可用」类结论自动解禁（`listFileExt`、`getPixelMapWithPages`、`textSearchImage`、`imageSuperResolution` 等），用前逐条重核；既有条目按当期下限记录，不改写。
 >
 > **可信度标记**（落码前必看）：
 > ✅ 官方接口/文档明确记载，可直接落码
@@ -650,7 +651,8 @@ callback?: Function)`，列出的编码为 `utf8`、`gb18030`、`gbk`、`gb2312`
 ### C2 目录遍历 ✅
 
 `listFileSync(path, options)` **无分页游标**，一次性返回 `string[]`；`ListFileOptions` 有 `recursion`、`listNum`（0 = 全部）。
-**API 26 才有 `listFileExt`（支持 `fileFilter`），我们 API 24 用不了** → 按后缀过滤要自己写。
+~~**API 26 才有 `listFileExt`（支持 `fileFilter`），我们 API 24 用不了** → 按后缀过滤要自己写。~~
+**2026-12-01 更新**：兼容下限提到 API 26，`listFileExt` 解禁可用；既有自写后缀过滤继续沿用，不强制迁移。
 
 TaskPool / Worker 中可调用 `@ohos.file.fs`，官方推荐把 IO 放 TaskPool；未记载"必须主线程"的接口。
 上千文件：子线程遍历 + 分批处理，别在主线程一次性构建大数组。
