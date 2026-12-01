@@ -3345,3 +3345,31 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - **仅中国境内可用**（香港 / 澳门 / 台湾除外）——App 面向国内市场不受影响，不做地区判断逻辑，记录在案。
 - **不支持同一用户并发调用同一特性**：同进程同一特性同时多次调用返回系统繁忙错误；不同进程调用同一特性排队。应用侧需串行化（同一特性一次一张图）。
 - 官方约束未列权限要求，预期**零新增权限**；落码前核 `module.json5`。
+
+---
+
+## AR 组：平行视界（EasyGo，2026-12-01 本地官方文档库核实）
+
+> 背景：用户提出「平行视界」需求，评估迁移路径。来源为本机官方文档库「最佳实践/多设备界面开发/兼容方案/平行视界」（`devecocli docs read bpta-easygo-parallel`），未经官方 Agent 问答；运行时表现未验证。需求登记见 `docs/requirements_backlog.md` D 分区。
+
+### AR1 ✅ 定位与触发条件 —— 系统级**兼容方案**，面向「未适配分栏布局」的应用
+
+- 官方原文定位：「针对应用在**未适配分栏布局**的场景下，通过标准化配置实现宽屏、大屏设备分栏显示的系统级兼容方案」；自 API 23 起支持开发者自配置。
+- 分栏 = 一个窗口内同时显示两个页面（左右两页，默认 1:1）；两种路由模式：**导航模式**（左主页固定，mode=1 默认）与**购物模式**（右推左展示栈顶/次栈顶，mode=0，API 26 起）。
+- 触发窗口：宽窗 `wideWindowMode`（≥600vp 且 宽/高 > 1.2）、方窗 `squareWindowMode`（≥600vp 且 高/宽 ≤1.2、宽/高 ≤1.2）——XT2 双屏 709vp / 三屏 1061vp 均命中。
+- 配置链路：`resources/base/profile/easy_go.json`（文件名可自定）+ `module.json5` 增 `easyGo` 字段指向它；**仅 entry 模块可配，配置后应用级生效**。
+- 设备层两级结构：`common` / `phone` / `tablet`（自由多窗模式下 tablet 暂不支持；phone/tablet 配置后 common 对应失效）。
+
+### AR2 ✅ 配置字段要点（router 与 navigation 两种路线）
+
+- `wideWindowMode` / `squareWindowMode` 取值：`navigationSplit`（须配 `navigationSplitOptions`）/ `routerSplit`（须配 `routerSplitOptions`）/ **`original`（显式关闭兼容运行行为）**。
+- 共通字段：`homePage`（router 路由配 main_pages 绝对路径如 `"pages/Index"`；Navigation 路由配 NavDestination name 或 `"navBar"`）、`relatedPage`（关联页，须先有 homePage，不支持传参）、`fullScreenPages`（全屏退出分栏的页面数组）、`enableReducedContainerSize`（**虚拟容器**：分栏时 lpx / 横向断点 / 窗口宽 / 屏幕宽按右页尺寸缩小计算，默认 false）、`supportLandscapeFullscreen`（默认 true）、`enableInSplitScreen`（分屏内保持平行视界，API 26 起）、`mode` / `pagePairs` / `transPages` / `splitDividerColor` / `drawableRectHook`（均 API 26 起）、`dialogSupportSplit`。
+- 运行时判断：`UIContext.isEasySplit()`（**API 24 起**）返回 boolean——静态配置无法预知运行时分栏态（窗口形态 + 配置共同决定），断点相关逻辑必须运行时查询。
+- 已知行为限制：系统会屏蔽部分自定义转场（router 路线全屏蔽；navigation 主页↔二级页跳转屏蔽）；组件复用场景左右两页共用同一 UI 资源（如 NodeContainer）会只在一页显示；页面级方向策略（NavDestination.preferredOrientation）不生效，须用窗口级 `setPreferredOrientation()`。
+
+### AR3 ⚠️ 对本工程的适配结论 —— 非目标场景，推荐显式关闭而非开启
+
+- **本工程已自绘 sm/md/lg 多栏**（断点 600/840，硬约束 3/5），不属于「未适配分栏布局」的目标场景；开启平行视界会与自绘分栏**叠加冲突**（系统切左右两页，Index 在 md/lg 又画多栏）。
+- 现役路由为 **router 多 @Entry 页**：`pages/Index`（主工作区）+ `pages/ApplicationBackupRecoveryPage`（备份恢复，独立 windowStage 加载）+ `pages/ExternalDirProbePage`（v1.5 临时核实页）+ `pages/MarkdownFileOpenPage`（md 打开预览）——无「左列表右详情」可分的路由对；`SyncPage.ets` 是未注册 main_pages 的遗留死代码。
+- 若走开启路线：`routerSplit` + `homePage: "pages/Index"` + 工具页入 `fullScreenPages`；主要适配成本在断点——`windowSizeChange` 按整窗宽计算，Index 被置于左半屏时 md/lg 判定与实际半宽不符，需 `enableReducedContainerSize: true`（虚拟容器）或 `isEasySplit()` 运行时修正，成本 M。
+- 若走关闭路线：仅配 `wideWindowMode`/`squareWindowMode` = `original`，防御市场 / 云端误配兼容方案，成本 S。⚠️ 未核实项：华为云侧是否会为「已上架未配置 easyGo」的应用远程下发平行视界（EMUI 时代惯例，HarmonyOS NEXT 行为未记载）——这是是否值得做显式关闭的唯一动因。
