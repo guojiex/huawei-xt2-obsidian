@@ -17,6 +17,25 @@ import { UtilityDialogAction } from './UtilityDialogShell';
 type GitSyncResult = 'none' | 'success' | 'stale' | 'auth' | 'network' | 'local';
 type GitSyncRetryAction = 'sync' | 'remoteStatus' | 'pull';
 
+/**
+ * git pathspec 是通配符语法：把文件路径按字面匹配使用时，
+ * 需转义 `\` `*` `?` `[`，否则文件名里带这些字符会匹配错文件。
+ */
+function escapeDiffPathspec(path: string): string {
+  let escaped: string = '';
+  for (let i = 0; i < path.length; i++) {
+    const ch: string = path.charAt(i);
+    if (ch === '\\' || ch === '*' || ch === '?' || ch === '[') {
+      escaped += '\\';
+    }
+    escaped += ch;
+  }
+  if (escaped.startsWith(':')) {
+    escaped = '\\:' + escaped.substring(1);
+  }
+  return escaped;
+}
+
 /** v1.76：同步从 CustomDialog 浮窗改为占满内容区的全屏页（与设置页同范式）。 */
 @Component
 export struct GitSyncDialog {
@@ -54,6 +73,8 @@ export struct GitSyncDialog {
   @State diffLoading: boolean = false;
   @State diffVersion: number = 0;
   private diffCache: Map<string, Git2FileDiff | null> = new Map<string, Git2FileDiff | null>();
+  // 点选请求序号：异步取数回来时只 applied 到仍在选中的那个请求，防止过期结果覆盖当前右栏。
+  private diffRequestId: number = 0;
   @State lastPushAt: number = 0;
   @State commitMessage: string = '';
   @State authorName: string = '';
@@ -237,26 +258,40 @@ export struct GitSyncDialog {
     if (this.expandedDiffPath === path) {
       this.expandedDiffPath = '';
       this.activeFileDiff = null;
+      // 收起后丢弃仍在途的取数结果，避免迟到的响应把右栏填回来。
+      this.diffRequestId++;
       return;
     }
     this.expandedDiffPath = path;
+    this.diffRequestId++;
+    const requestId: number = this.diffRequestId;
     const cached: Git2FileDiff | null | undefined = this.diffCache.get(path);
     if (cached !== undefined) {
+      // 命中含负缓存（null）：预取上限之外 / 无行差异的文件直接落「无法读取」，不再重取。
       this.activeFileDiff = cached;
       return;
     }
-    // 缓存未命中（如初次预取失败）：按需单独取一次。
+    // 缓存未命中（预取未完成 / 超出预取文件数上限 / 预取失败）：
+    // 只取当前这一个文件的差异，不再全仓重算（全量是同步 native 调用，会卡住 UI 线程）。
     this.diffLoading = true;
     try {
       const result: Git2FileDiffs = await GitNativeService.fileDiffs(
-        VaultRegistry.get().vaultDirOf(this.vaultId));
+        VaultRegistry.get().vaultDirOf(this.vaultId), { paths: [escapeDiffPathspec(path)] });
+      if (requestId !== this.diffRequestId) {
+        return;
+      }
       let found: Git2FileDiff | null = null;
       for (const file of result.files) {
-        this.diffCache.set(file.path, file);
-        if (file.path === path) found = file;
+        if (file.path === path) {
+          found = file;
+        }
       }
+      this.diffCache.set(path, found);
       this.activeFileDiff = found;
     } catch (_error) {
+      if (requestId !== this.diffRequestId) {
+        return;
+      }
       this.activeFileDiff = null;
     }
     this.diffLoading = false;

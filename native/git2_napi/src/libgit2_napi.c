@@ -2063,12 +2063,23 @@ static void yaoshi_diff_add_whole_file(yaoshi_diff_collect_t *c, git_repository 
   git_blob_free(blob);
 }
 
-static void yaoshi_diff_collect_untracked(yaoshi_diff_collect_t *c, git_repository *repo) {
+/* Free a pathspec string array copied from JS (NULL-safe). */
+static void free_pathspec_strings(char **strings, size_t count) {
+  if (strings == NULL) return;
+  for (size_t i = 0; i < count; i++) free(strings[i]);
+  free(strings);
+}
+
+static void yaoshi_diff_collect_untracked(yaoshi_diff_collect_t *c, git_repository *repo,
+                                          char **pathspec_strings, size_t pathspec_count) {
   git_status_options opts;
   git_status_list *status = NULL;
   if (git_status_options_init(&opts, GIT_STATUS_OPTIONS_VERSION) < 0) return;
   opts.show = GIT_STATUS_SHOW_WORKDIR_ONLY;
   opts.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED | GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS;
+  /* 按需单文件取数时，untracked 扫描同样用 pathspec 过滤，避免全仓扫描。 */
+  opts.pathspec.strings = pathspec_strings;
+  opts.pathspec.count = pathspec_count;
   if (git_status_list_new(&status, repo, &opts) < 0) { git_status_list_free(status); return; }
   for (size_t i = 0; i < git_status_list_entrycount(status); i++) {
     const git_status_entry *e = git_status_byindex(status, i);
@@ -2087,6 +2098,8 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
   napi_valuetype type;
   size_t path_length = 0;
   char *path = NULL;
+  char **pathspec_strings = NULL;
+  size_t pathspec_count = 0;
   git_repository *repository = NULL;
   git_reference *head = NULL;
   git_commit *commit = NULL;
@@ -2112,7 +2125,7 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
     return throw_type_error(env, "repository path must be absolute");
   }
 
-  /* optional options: { maxFiles, maxBytes, maxLines } */
+  /* optional options: { maxFiles, maxBytes, maxLines, paths } */
   if (argc >= 2) {
     napi_valuetype opt_type;
     if (napi_typeof(env, argv[1], &opt_type) == napi_ok && opt_type == napi_object) {
@@ -2127,10 +2140,50 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
       if (napi_get_named_property(env, argv[1], "maxLines", &v) == napi_ok &&
           napi_get_value_double(env, v, &d) == napi_ok && d >= 1 && d <= 20000)
         collect.max_lines = (size_t)d;
+      /* paths: 按需只取指定文件的差异（git pathspec），避免每次点选都全仓重算。 */
+      napi_value paths_value;
+      bool paths_is_array = false;
+      if (napi_get_named_property(env, argv[1], "paths", &paths_value) == napi_ok &&
+          napi_is_array(env, paths_value, &paths_is_array) == napi_ok && paths_is_array) {
+        uint32_t paths_length = 0;
+        if (napi_get_array_length(env, paths_value, &paths_length) == napi_ok &&
+            paths_length > 0 && paths_length <= 64) {
+          pathspec_strings = (char **)calloc((size_t)paths_length, sizeof(char *));
+          if (pathspec_strings == NULL) {
+            free(path);
+            return throw_type_error(env, "could not allocate diff pathspec");
+          }
+          for (uint32_t i = 0; i < paths_length; i++) {
+            napi_value item;
+            napi_valuetype item_type;
+            size_t item_length = 0;
+            if (napi_get_element(env, paths_value, i, &item) != napi_ok ||
+                napi_typeof(env, item, &item_type) != napi_ok || item_type != napi_string ||
+                napi_get_value_string_utf8(env, item, NULL, 0, &item_length) != napi_ok ||
+                item_length == 0 || item_length > MAX_ARGUMENT_BYTES) {
+              free_pathspec_strings(pathspec_strings, pathspec_count);
+              pathspec_strings = NULL;
+              free(path);
+              return throw_type_error(env, "diff pathspec entries must be non-empty strings");
+            }
+            pathspec_strings[pathspec_count] = (char *)malloc(item_length + 1);
+            if (pathspec_strings[pathspec_count] == NULL ||
+                napi_get_value_string_utf8(env, item, pathspec_strings[pathspec_count],
+                                           item_length + 1, &item_length) != napi_ok) {
+              free_pathspec_strings(pathspec_strings, pathspec_count);
+              pathspec_strings = NULL;
+              free(path);
+              return throw_type_error(env, "could not read diff pathspec entry");
+            }
+            pathspec_count++;
+          }
+        }
+      }
     }
   }
 
   if (!ensure_libgit2_initialized()) {
+    free_pathspec_strings(pathspec_strings, pathspec_count);
     free(path);
     return throw_type_error(env, "libgit2 initialization failed");
   }
@@ -2138,6 +2191,7 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
   if (git_repository_open_ext(&repository, path, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL) < 0) {
     git_repository_free(repository);
     pthread_mutex_unlock(&g_clone_mutex);
+    free_pathspec_strings(pathspec_strings, pathspec_count);
     free(path);
     return throw_git_error(env, "repository could not be opened");
   }
@@ -2150,14 +2204,27 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
     /* tree ready */
   }
   git_diff_options diff_opts;
-  if (git_diff_options_init(&diff_opts, GIT_DIFF_OPTIONS_VERSION) < 0 ||
-      git_diff_tree_to_workdir_with_index(&diff, repository, tree, &diff_opts) < 0) {
+  if (git_diff_options_init(&diff_opts, GIT_DIFF_OPTIONS_VERSION) < 0) {
     git_diff_free(diff);
     git_tree_free(tree);
     git_commit_free(commit);
     git_reference_free(head);
     git_repository_free(repository);
     pthread_mutex_unlock(&g_clone_mutex);
+    free_pathspec_strings(pathspec_strings, pathspec_count);
+    free(path);
+    return throw_git_error(env, "could not initialize diff options");
+  }
+  diff_opts.pathspec.strings = pathspec_strings;
+  diff_opts.pathspec.count = pathspec_count;
+  if (git_diff_tree_to_workdir_with_index(&diff, repository, tree, &diff_opts) < 0) {
+    git_diff_free(diff);
+    git_tree_free(tree);
+    git_commit_free(commit);
+    git_reference_free(head);
+    git_repository_free(repository);
+    pthread_mutex_unlock(&g_clone_mutex);
+    free_pathspec_strings(pathspec_strings, pathspec_count);
     free(path);
     return throw_git_error(env, "could not compute worktree diff");
   }
@@ -2167,11 +2234,12 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
     git_tree_free(tree); git_commit_free(commit); git_reference_free(head);
     git_repository_free(repository);
     pthread_mutex_unlock(&g_clone_mutex);
+    free_pathspec_strings(pathspec_strings, pathspec_count);
     free(path);
     return throw_git_error(env, "could not read diff lines");
   }
   /* Untracked files are not in the tree diff; append them as all-addition. */
-  yaoshi_diff_collect_untracked(&collect, repository);
+  yaoshi_diff_collect_untracked(&collect, repository, pathspec_strings, pathspec_count);
   /* Drop files that ended with no lines (e.g. mode-only change) to keep UI clean,
      but keep binary / truncated markers. */
   {
@@ -2237,6 +2305,7 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
   git_tree_free(tree); git_commit_free(commit); git_reference_free(head);
   git_repository_free(repository);
   pthread_mutex_unlock(&g_clone_mutex);
+  free_pathspec_strings(pathspec_strings, pathspec_count);
   free(path);
   return result;
 
@@ -2246,6 +2315,7 @@ build_fail:
   git_tree_free(tree); git_commit_free(commit); git_reference_free(head);
   git_repository_free(repository);
   pthread_mutex_unlock(&g_clone_mutex);
+  free_pathspec_strings(pathspec_strings, pathspec_count);
   free(path);
   return throw_type_error(env, "could not build diff result");
 }

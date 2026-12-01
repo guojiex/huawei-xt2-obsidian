@@ -29,7 +29,7 @@ test('native getFileDiffs uses HEAD vs worktree diff and handles all change kind
   assert.match(nativeSrc, /GIT_DIFF_LINE_CONTEXT/);
   // untracked/added files read whole from disk as additions
   assert.match(nativeSrc, /git_blob_create_from_workdir\(&oid, repo, path\)/);
-  assert.match(nativeSrc, /yaoshi_diff_collect_untracked\(&collect, repository\)/);
+  assert.match(nativeSrc, /yaoshi_diff_collect_untracked\(&collect, repository, pathspec_strings, pathspec_count\)/);
   // binary + trash filtered
   assert.match(nativeSrc, /GIT_DIFF_FLAG_BINARY/);
   assert.match(nativeSrc, /is_trash_path\(path\)/);
@@ -212,6 +212,32 @@ test('v1.87 sync page cards: bordered white cards, block heads, inner nav status
   assert.match(changeRow, /color: !this\.singleScreen && this\.expandedDiffPath === change\.path\s*\?\s*\$r\('app\.color\.brand'\)/);
   assert.match(changeRow, /fontWeight\(!this\.singleScreen && this\.expandedDiffPath === change\.path\s*\?\s*Weight\.semibold : FontWeight\.Normal\)/);
   assert.match(changeRow, /fontColor\(!this\.singleScreen && this\.expandedDiffPath === change\.path\s*\?\s*\$r\('app\.color\.brand'\)/);
+});
+
+// ---- 点选切换修复：缓存未命中只取单文件 + 过期结果不回写 ----
+test('toggleDiff fetches only the selected file and drops stale responses', () => {
+  // native：options.paths 走 git pathspec，diff 与 untracked 扫描同源过滤。
+  assert.match(nativeSrc, /diff_opts\.pathspec\.strings = pathspec_strings;/);
+  assert.match(nativeSrc, /opts\.pathspec\.strings = pathspec_strings;/);
+  assert.match(nativeSrc, /free_pathspec_strings\(pathspec_strings, pathspec_count\);/);
+  // 两份类型声明都带 paths。
+  for (const dts of [dtsMain, dtsTest]) {
+    assert.match(dts, /paths\?: string\[\];/);
+  }
+  // 弹窗：miss 分支只取当前文件（转义 pathspec），请求序号防过期回写，负缓存防重复取数。
+  const toggle = dialog.slice(dialog.indexOf('  private async toggleDiff'),
+    dialog.indexOf('  private defaultCommitMessage'));
+  assert.match(toggle, /paths: \[escapeDiffPathspec\(path\)\]/);
+  assert.match(toggle, /this\.diffRequestId\+\+;/);
+  assert.match(toggle, /if \(requestId !== this\.diffRequestId\) \{/);
+  assert.match(toggle, /this\.diffCache\.set\(path, found\);/);
+  assert.match(dialog, /function escapeDiffPathspec\(path: string\): string/);
+  // miss 分支不再全仓重取（旧实现的整仓 fileDiffs 调用只允许出现在预取 loadFileDiffs）。
+  const loadFileDiffs = dialog.slice(dialog.indexOf('  private async loadFileDiffs'),
+    dialog.indexOf('  private autoSelectFirstDiff'));
+  assert.ok(!/paths:/.test(toggle.replace(/paths: \[escapeDiffPathspec\(path\)\]/, '')),
+    'toggleDiff must not request full-repo diffs');
+  assert.ok(!/paths:/.test(loadFileDiffs), 'prefetch stays full-repo');
 });
 
 test('v1.87 diff viewer: paper pane, header rules, numbered code columns', () => {
