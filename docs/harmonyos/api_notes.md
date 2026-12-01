@@ -3311,3 +3311,37 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 首选 **Canvas + 力导向**（与 repo 现有 Canvas 用法一致，成本最低）。
 - 性能升级备选：节点数百以上 → 力模拟放 TaskPool 或 OffscreenCanvas（AP3 先核实）；极大数据量 / 复杂手势 → XComponent / RenderNode。
 - 原生实现前：力导向 + `onTouch` 命中做 **spike**（沿用 v1.94 PDF spike / v0.2 WebView spike 先例），通过后再开原生版。
+
+---
+
+## AQ 组：Core Vision Kit 图片 AI（文字识别 / 图像超分 / 文搜图，2026-12-01 本地官方文档库核实）
+
+> 背景：2026-12-01 兼容下限从 API 24 提到 API 26（用户拍板）后，系统级图片 AI 能力解禁（AGENTS.md 硬约束 2）。来源为本机官方文档库（API 参考 + 开发指南），未经官方 Agent 问答；运行时表现未验证。分配 [v2.15](../../releases/v2.15/需求文档.md)。
+
+### AQ1 ✅ textRecognition（通用文字识别 / OCR）——`@since 4.0.0(10)`，API 24 起即可用
+
+- `@kit.CoreVisionKit` 的 `textRecognition`，`SystemCapability.AI.OCR.TextRecognition`，**仅 Stage 模型**。
+- 语言：简体中文 / 英文 / 日文 / 韩文 / 繁体中文；**印刷体为主、手写弱**；单图文本 ≤ 10000 字符；拍摄倾角 < 30°。
+- 输入 `VisionInfo.pixelMap`：**仅支持 RGBA_8888 的 PixelMap**；图像 100px < 高 < 15210px、100px < 宽 < 10000px、高宽比 ≤ 10:1，建议 720p 以上。
+- 输出 `TextBlock` → `TextLine` → `TextWord` 三级，每级带 `value` 与 `cornerPoints` 顺时针外框坐标；`TextRecognitionConfiguration.isDirectionDetectionSupported` 默认 true（朝向检测，可关省性能）。
+- 分析器模式：`TextRecognitionAnalyzer.create()` / `destroy()` 生命周期配对（官方示例在 aboutToAppear / aboutToDisappear）。
+
+### AQ2 ✅ textSearchImage（通过文本搜索图片，系统级文搜图）——`@since 26.0.0`
+
+- `@kit.CoreVisionKit` 的 `textSearchImage`，**仅 Stage 模型**；下限提升前不可用，提升后解禁。
+- 接入模型（官方开发指南）：`init()` 初始化 → `insertImage(imagePath, scope)` 将图片特征插入系统数据库（imagePath 为**沙箱路径**，scope 由应用自定义，可按库分域）→ `search(query, scope, topKey)` 返回图片沙箱路径 + 作用域 + **相似度**列表 → `deleteImage(imagePath, scope)` 单图删除、`clearData()` **清全部**。
+- 图片约束：100px < 高/宽 < 10000px，高宽比 ≤ 10:1，建议 720p 以上。
+- ⚠️ 未核实项（v2.15 15.1 spike 承接）：索引是否跨 init 会话持久、重复 insert 幂等性、单库删除的正确清理姿势（`clearData` 清全部、疑似不能按 scope 清）、init 时机与耗时、`search` 无结果时的返回形态。
+
+### AQ3 ✅ imageSuperResolution（图像超分）——`@since 26.0.0`
+
+- `@kit.CoreVisionKit` 的 `imageSuperResolution`：`ImageSRAnalyzer.create()` / `destroy()` + 逐图处理，输入输出 PixelMap。
+- 约束：16px < 高/宽 < 2048px，高宽比无要求；**官方建议处理 1024×1024 以下**，高分辨率可能出现处理超时。
+- 适用于提升图片质量、修复老照片类场景；具体方法签名与超时错误码落码前按本机 SDK 核。
+
+### AQ4 ⚠️ Kit 级边界（三能力共用，影响验收方式）
+
+- **Core Vision Kit 不支持模拟器**（官方约束表明写）——本地验证止步构建 + 纯逻辑单测，识别 / 检索 / 超分**效果验收只能 XT2 真机**（用户执行）。
+- **仅中国境内可用**（香港 / 澳门 / 台湾除外）——App 面向国内市场不受影响，不做地区判断逻辑，记录在案。
+- **不支持同一用户并发调用同一特性**：同进程同一特性同时多次调用返回系统繁忙错误；不同进程调用同一特性排队。应用侧需串行化（同一特性一次一张图）。
+- 官方约束未列权限要求，预期**零新增权限**；落码前核 `module.json5`。
