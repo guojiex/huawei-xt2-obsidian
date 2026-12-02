@@ -85,6 +85,10 @@ const html = `<!doctype html>
     word-break: break-word;
   }
   #content:focus { outline: none; }
+  /* v2.16 16.2 候选 B：可编辑块聚焦（键盘弹起）时给滚动容器底部留白，文档末行也能
+     滚进阅读区（JS 把光标滚到 25% 线，消化 OFFSET_WITH_CARET 整页上移，api_notes AL2）；
+     失焦即撤（refreshSimpleTextFocus 摘类），阅读 / 分享态布局零影响。 */
+  #content.caret-reading-zone { padding-bottom: calc(var(--s16) + 70vh); }
   /* ArkWeb 点按聚焦 contenteditable 宿主时引擎会画默认焦点框（黑边），
      与 #content 同源（api_notes L-16），按 11-04 修法统一抑制 */
   #content [contenteditable="true"]:focus { outline: none; }

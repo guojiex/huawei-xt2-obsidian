@@ -276,6 +276,11 @@ const LIGHT_THEME = EditorView.theme(
       fontFamily: 'var(--mono)', lineHeight: 'var(--leading)',
       padding: 'var(--s2) 0 calc(var(--touch) + var(--s8) + var(--s5))'
     },
+    // v2.16 16.2 候选 B：聚焦（键盘弹起）时内容底部留白，文档末行也能滚进阅读区；
+    // 失焦即撤，纯阅读布局零影响。
+    '&.cm-focused .cm-content': {
+      paddingBottom: 'calc(var(--touch) + var(--s8) + var(--s5) + 70vh)'
+    },
     '.cm-gutters': { backgroundColor: 'var(--paper)', border: 'none', color: 'var(--muted)' },
     '.cm-activeLine': { backgroundColor: 'rgba(0, 0, 0, 0.04)' },
     '.cm-activeLineGutter': { backgroundColor: 'rgba(0, 0, 0, 0.04)' },
@@ -291,6 +296,11 @@ const DARK_THEME = EditorView.theme(
     '.cm-content': {
       fontFamily: 'var(--mono)', lineHeight: 'var(--leading)',
       padding: 'var(--s2) 0 calc(var(--touch) + var(--s8) + var(--s5))'
+    },
+    // v2.16 16.2 候选 B：聚焦（键盘弹起）时内容底部留白，文档末行也能滚进阅读区；
+    // 失焦即撤，纯阅读布局零影响。
+    '&.cm-focused .cm-content': {
+      paddingBottom: 'calc(var(--touch) + var(--s8) + var(--s5) + 70vh)'
     },
     '.cm-gutters': { backgroundColor: 'var(--paper)', border: 'none', color: 'var(--muted)' },
     '.cm-activeLine': { backgroundColor: 'rgba(255, 255, 255, 0.12)' },
@@ -589,6 +599,49 @@ function scheduleSourceScrollReport(force: boolean = false): void {
   })
 }
 
+/**
+ * v2.16 16.2（候选 B，用户拍板 2026-12-02）：光标滚进阅读区，消化键盘避让整页上移。
+ * 真机实测（api_notes AL2）：OFFSET_WITH_CARET 位移 = 露出光标所需量，光标已在键盘
+ * 上缘以上则为 0——光标低于滚动容器高 45% 时滚到 25% 线，系统位移归零，46.10 停靠
+ * 内容区顶部的格式栏不再被顶出可视区（AF-01）。聚焦态（.cm-focused 主题给
+ * .cm-content 底部留白 70vh）文档末行也能滚进阅读区；失焦即撤，纯阅读布局零影响。
+ * 滚动容器按 workspaceScroll 同款判定：CM 溢出时滚 editor.scrollDOM，否则滚文档。
+ */
+const CARET_ZONE_TRIGGER = 0.45
+const CARET_ZONE_TARGET = 0.25
+let caretZoneFrame = 0
+function scheduleCaretReadingZoneScroll(): void {
+  if (caretZoneFrame !== 0) {
+    return
+  }
+  caretZoneFrame = window.requestAnimationFrame((): void => {
+    caretZoneFrame = 0
+    const editor: EditorView | null = view
+    if (!editor || !isEditable || !editor.hasFocus()) {
+      return
+    }
+    const coords = editor.coordsAtPos(editor.state.selection.main.head)
+    if (!coords) {
+      return
+    }
+    const documentScroller = document.scrollingElement ?? document.documentElement
+    const container = editor.scrollDOM.scrollHeight > editor.scrollDOM.clientHeight
+      ? editor.scrollDOM : documentScroller
+    const containerTop: number = container === editor.scrollDOM
+      ? container.getBoundingClientRect().top : 0
+    const height: number = container.clientHeight
+    if (height <= 0) {
+      return
+    }
+    const top = coords.top - containerTop
+    if (top <= height * CARET_ZONE_TRIGGER) {
+      return
+    }
+    container.scrollTop = clampWorkspaceScrollTop(container,
+      container.scrollTop + top - height * CARET_ZONE_TARGET)
+  })
+}
+
 function handleEditorScroll(event: Event): void {
   const editor: EditorView | null = view
   if (!editor) {
@@ -772,6 +825,9 @@ function extensionsFor(theme: string) {
       }
       if (update.selectionSet || update.docChanged) {
         reportCodeBlockSelection(update.state)
+        // v2.16 16.2 候选 B：光标低于可视区 45% 线时滚进阅读区（rAF 后执行，
+        // 让 CodeMirror 自身的 scrollIntoView 先落定）
+        scheduleCaretReadingZoneScroll()
       }
       if (!update.docChanged || applyingContent) {
         return

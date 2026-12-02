@@ -2460,6 +2460,8 @@ contentElement.addEventListener('focusout', (event: FocusEvent): void => {
 
 // v1.30 30.1：简单模式编辑焦点跟踪 —— 正文可编辑块（含代码/表格/标注编辑目标）
 // 聚焦/失焦时通知原生，原生据此显示/收起停靠格式栏；组合输入期间由原生侧去抖保护。
+// v2.16 16.2（候选 B）：可编辑块聚焦（键盘弹起）时同步给 #content 挂
+// caret-reading-zone（build.mjs 模板底部留白 70vh），失焦即撤，阅读/分享态布局零影响。
 let simpleTextFocused = false
 function notifySimpleTextFocus(focused: boolean): void {
   if (focused === simpleTextFocused) return
@@ -2470,6 +2472,7 @@ function notifySimpleTextFocus(focused: boolean): void {
 function refreshSimpleTextFocus(): void {
   const active = document.activeElement
   const focused = !!(active instanceof HTMLElement && contentElement.contains(active) && active.isContentEditable)
+  contentElement.classList.toggle('caret-reading-zone', focused)
   notifySimpleTextFocus(focused)
 }
 document.addEventListener('focusin', () => refreshSimpleTextFocus())
@@ -2584,6 +2587,64 @@ contentElement.addEventListener('input', (event: Event): void => {
     ? event.target.closest('.preview-source-block, .empty[data-source-from]') as HTMLElement | null : null
   if (target) replaceSourceBlock(target)
 })
+/**
+ * v2.16 16.2（候选 B，用户拍板 2026-12-02）：光标滚进阅读区，消化键盘避让整页上移。
+ * 真机实测（api_notes AL2）：OFFSET_WITH_CARET 位移 = 露出光标所需量，光标已在键盘
+ * 上缘以上则为 0——光标低于 #content 高 45% 时滚到 25% 线，系统位移归零，46.10 停靠
+ * 内容区顶部的格式栏不再被顶出可视区（AF-01）。仅可编辑块聚焦（caret-reading-zone
+ * 在挂）时生效：纯阅读 / 图片返回 / 分享态零影响。preview-scale 缩放（.preview-body
+ * 的 zoom）下视觉增量除以 zoom 折回滚动量。
+ */
+const CARET_ZONE_TRIGGER = 0.45
+const CARET_ZONE_TARGET = 0.25
+let caretZoneFrame = 0
+function caretZoneFallbackRect(range: Range): DOMRect | null {
+  const rects = range.getClientRects()
+  if (rects.length > 0) {
+    return rects[0]
+  }
+  const node = range.startContainer
+  const element = node instanceof Element ? node : node.parentElement
+  const host = element ? element.closest('[contenteditable="true"]') as HTMLElement | null : null
+  return host ? host.getBoundingClientRect() : null
+}
+function scheduleCaretReadingZoneScroll(): void {
+  if (caretZoneFrame !== 0) {
+    return
+  }
+  caretZoneFrame = window.requestAnimationFrame((): void => {
+    caretZoneFrame = 0
+    if (!editable || !contentElement.classList.contains('caret-reading-zone')) {
+      return
+    }
+    const selection = window.getSelection()
+    if (!selection || selection.rangeCount === 0) {
+      return
+    }
+    const range = selection.getRangeAt(0)
+    let rect: DOMRect | null = range.getBoundingClientRect()
+    if (!rect || (rect.height === 0 && rect.width === 0)) {
+      rect = caretZoneFallbackRect(range)
+    }
+    if (!rect) {
+      return
+    }
+    const containerRect = contentElement.getBoundingClientRect()
+    const height = containerRect.height
+    if (height <= 0) {
+      return
+    }
+    const top = rect.top - containerRect.top
+    if (top <= height * CARET_ZONE_TRIGGER) {
+      return
+    }
+    const zoomBody = contentElement.querySelector('.preview-body')
+    const zoom = zoomBody ? parseFloat(window.getComputedStyle(zoomBody).zoom) : 1
+    const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
+    contentElement.scrollTop += (top - height * CARET_ZONE_TARGET) / scale
+  })
+}
+
 document.addEventListener('selectionchange', (): void => {
   if (!editable) {
     setActiveLockedBlocks(contentElement, [])
@@ -2607,6 +2668,7 @@ document.addEventListener('selectionchange', (): void => {
     selectedLockedBlocks(lockedBlocks, selection, sourceBlockForNode)
   )
   publishLockedBlockAnchor(toolbarBlockForSelection(sourceBlocks, selection, sourceBlockForNode))
+  scheduleCaretReadingZoneScroll()
 })
 
 /** v1.30 30.4：任务复选框直达切换 —— 点框即翻转，不再只能靠格式栏「任务」按钮。
@@ -2839,6 +2901,7 @@ const api: MdPreviewApi = {
   setEditable(value: boolean): void {
     editable = value
     if (!editable) {
+      contentElement.classList.remove('caret-reading-zone')
       notifySimpleTextFocus(false)
       if (codeEditSession !== null) codeEditSession.exiting = true
       for (const session of tableCellEditSessions.values()) {
