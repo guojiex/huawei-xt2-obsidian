@@ -15,6 +15,13 @@
  *                                                    在 Web 侧同一线程同批次发出，原子绑定：
  *                                                    ArkTS 保存前用它验证「取到的正文属于哪次
  *                                                    加载」，杜绝跨笔记串写（2026-11-08 重构）。
+ *     - {type:'event', name:'pasteImage', mime:S, fileName:S, dataB64:S}
+ *                                                    v2.14 14.2：用户粘贴命中剪贴板图片（Route A，
+ *                                                    api_notes AS2）。dataB64 为图片原始字节的
+ *                                                    base64（二进制安全，非 b64encode 的 UTF-8 文本
+ *                                                    编码）；读取失败时 dataB64 为空串（失败信号，
+ *                                                    原生侧提示可重试）。无图片命中不发送，文本
+ *                                                    粘贴行为零变化。
  *
  * ⚠️ 为什么 change 只报长度不报内容：编辑中每次击键都过桥会把大文本反复序列化，
  * 内容统一由 ArkTS 在需要时（保存/切走）主动 getContent() 拉。硬约束 7 的同款思路。
@@ -177,6 +184,43 @@ function b64decode(b64: string): string {
   // 无脏标时误触发「内容不一致」恢复弹窗。这里保留 BOM，等价性由 ArkTS 侧
   // isEditorTextEquivalent 统一豁免（BOM + CRLF）。
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+}
+
+/** v2.14 14.2：图片原始字节 → base64（二进制安全；文本仍走 b64encode，两者不通用）。 */
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i])
+  }
+  return btoa(bin)
+}
+
+/** v2.14 14.2：paste 事件剪贴板命中的第一张图片；无图片返回 null（files 优先，items 兜底）。 */
+function pickClipboardImage(event: ClipboardEvent): { mime: string, fileName: string, file: File } | null {
+  const data = event.clipboardData
+  if (!data) {
+    return null
+  }
+  if (data.files && data.files.length > 0) {
+    const file = data.files[0]
+    if (file.type.startsWith('image/')) {
+      return { mime: file.type, fileName: file.name, file: file }
+    }
+    return null
+  }
+  if (data.items) {
+    for (let i = 0; i < data.items.length; i++) {
+      const item = data.items[i]
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file !== null) {
+          const mime = item.type.length > 0 ? item.type : file.type
+          return { mime: mime, fileName: file.name, file: file }
+        }
+      }
+    }
+  }
+  return null
 }
 
 /**
@@ -683,6 +727,41 @@ function extensionsFor(theme: string) {
     readOnlyCompartment.of(EditorState.readOnly.of(!isEditable)),
     experienceCompartment.of(simpleExperience ? simpleModeExtensions() : []),
     EditorView.lineWrapping,
+    // v2.14 14.2：剪贴板命中图片时图片优先（Route A，api_notes AS2）——读字节经
+    // pasteImage 事件交原生走 v1.3 图片管线落库；无图片命中返回 false，
+    // 纯文本 / TSV 粘贴行为逐字不变（14.4：读取失败回空 dataB64，原生侧可重试提示）。
+    // 必须放进 extensionsFor（跟 change 监听同理）：setTheme / setExperience 重建
+    // state 时随组重建，否则热切换后粘贴识别丢失。
+    EditorView.domEventHandlers({
+      paste(event: ClipboardEvent): boolean {
+        if (!isEditable) {
+          return false
+        }
+        const arkts = window.__arkts
+        if (!arkts || typeof arkts.postMessage !== 'function') {
+          return false
+        }
+        const image = pickClipboardImage(event)
+        if (image === null) {
+          return false
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        void image.file.arrayBuffer().then((buffer: ArrayBuffer): void => {
+          postToArkts({
+            type: 'event', name: 'pasteImage',
+            mime: image.mime, fileName: image.fileName,
+            dataB64: bytesToBase64(new Uint8Array(buffer))
+          })
+        }).catch((): void => {
+          postToArkts({
+            type: 'event', name: 'pasteImage',
+            mime: image.mime, fileName: image.fileName, dataB64: ''
+          })
+        })
+        return true
+      }
+    }),
     autocompletion({ override: [wikiLinkCompletion], closeOnBlur: true }),
     // ⚠️ change 上报监听必须放进 extensionsFor 跟着每次 state 重建（2026-10-18 崩溃排查
     // 实证）：最初放在 ensureView 的 concat 里，setTheme 热切换用 extensionsFor 重建 state

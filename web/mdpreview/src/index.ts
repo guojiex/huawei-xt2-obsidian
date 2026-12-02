@@ -79,6 +79,8 @@ declare global {
       cancelEnhancedImage?: (requestId: number) => void
       copyOcrText?: (textB64: string) => void
       insertOcrText?: (textB64: string) => void
+      /** v2.14 14.2：粘贴命中剪贴板图片（mimeB64/fileNameB64 为文本 base64，dataB64 为图片原始字节 base64） */
+      onPasteImage?: (mimeB64: string, fileNameB64: string, dataB64: string) => void
     }
   }
 }
@@ -148,6 +150,43 @@ function b64decode(b64: string): string {
   // WHATWG TextDecoder 默认吞掉开头 U+FEFF；预览侧同样下发 b64 → 必须与编辑器
   // 口径一致，否则预览与编辑内容出现幽灵差异。
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+}
+
+/** v2.14 14.2：图片原始字节 → base64（二进制安全；文本仍走 b64encode，两者不通用）。 */
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i])
+  }
+  return btoa(bin)
+}
+
+/** v2.14 14.2：paste 事件剪贴板命中的第一张图片；无图片返回 null（files 优先，items 兜底）。 */
+function pickClipboardImage(event: ClipboardEvent): { mime: string, fileName: string, file: File } | null {
+  const data = event.clipboardData
+  if (!data) {
+    return null
+  }
+  if (data.files && data.files.length > 0) {
+    const file = data.files[0]
+    if (file.type.startsWith('image/')) {
+      return { mime: file.type, fileName: file.name, file: file }
+    }
+    return null
+  }
+  if (data.items) {
+    for (let i = 0; i < data.items.length; i++) {
+      const item = data.items[i]
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file !== null) {
+          const mime = item.type.length > 0 ? item.type : file.type
+          return { mime: mime, fileName: file.name, file: file }
+        }
+      }
+    }
+  }
+  return null
 }
 
 /** 当前笔记所在目录（库内相对，'' = 根目录）—— 相对图片引用的解析基准 */
@@ -2488,6 +2527,27 @@ contentElement.addEventListener('paste', (event: ClipboardEvent): void => {
   if (!editable || !(event.target instanceof HTMLElement)) return
   if (pendingTableSourceEdit !== null) {
     event.preventDefault()
+    return
+  }
+  // v2.14 14.2：剪贴板命中图片时图片优先（Route A，api_notes AS2）——字节经
+  // __arkts.onPasteImage 直代理交原生走 v1.3 图片管线落库；无图片命中继续走下方
+  // 表格单元格 / TSV 分支，纯文本 / TSV 粘贴行为逐字不变（14.4 兜底要求）。
+  // ⚠️ 桥接方法必须挂在注入对象上直接调用（ArkWeb 脱离接收者调用一律抛错，
+  // 与 mdeditor postToArkts 踩坑注释同源），不能先取方法再调。
+  const pastedImage = pickClipboardImage(event)
+  const arkts = window.__arkts
+  if (pastedImage !== null && arkts !== undefined && typeof arkts.onPasteImage === 'function') {
+    event.preventDefault()
+    event.stopPropagation()
+    void pastedImage.file.arrayBuffer().then((buffer: ArrayBuffer): void => {
+      if (arkts === undefined || typeof arkts.onPasteImage !== 'function') return
+      arkts.onPasteImage(b64encode(pastedImage.mime), b64encode(pastedImage.fileName),
+        bytesToBase64(new Uint8Array(buffer)))
+    }).catch((): void => {
+      // 读取失败也回包（dataB64 空串 = 失败信号，原生侧提示重试并指向相册入口）。
+      if (arkts === undefined || typeof arkts.onPasteImage !== 'function') return
+      arkts.onPasteImage(b64encode(pastedImage.mime), b64encode(pastedImage.fileName), '')
+    })
     return
   }
   const tableCell = event.target.closest('[data-simple-table-editable="true"]') as HTMLElement | null

@@ -574,6 +574,9 @@ export struct EditorWebView {
   onError: (msg: string) => void = (msg: string) => {};
   /** Web 编辑器请求双链候选，父级返回当前库的少量匹配项。 */
   onLinkCompletion: (id: number, query: string) => void = (_id: number, _query: string) => {};
+  /** v2.14 14.2：用户粘贴命中剪贴板图片（专业模式源码视图）——mime / 源文件名 + 图片字节 base64；dataB64 空串 = Web 侧读取失败。 */
+  onPasteImage: (mime: string, fileName: string, dataB64: string) => void =
+    (_mime: string, _fileName: string, _dataB64: string) => {};
   /** 本地图片读取由页面所有者通过 VaultAccess 完成。 */
   onReadAsset: (vaultId: string, relPath: string) => string = (_vaultId: string, _relPath: string) => '';
   /** 父级通过这个句柄下发内容 / 拉取内容（外部传入同一实例，ready 时内部 bind） */
@@ -737,6 +740,11 @@ export struct EditorWebView {
       }
     } else if (name === 'linkCompletion') {
       this.onLinkCompletion(msg['id'] as number, msg['query'] as string);
+    } else if (name === 'pasteImage') {
+      // v2.14 14.2：粘贴命中图片 —— 字段容错取值，不记日志（硬约束 16：图片内容/路径不进日志）。
+      this.onPasteImage(typeof msg['mime'] === 'string' ? msg['mime'] as string : '',
+        typeof msg['fileName'] === 'string' ? msg['fileName'] as string : '',
+        typeof msg['dataB64'] === 'string' ? msg['dataB64'] as string : '');
     }
   }
 

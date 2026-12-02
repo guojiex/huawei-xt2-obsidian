@@ -168,11 +168,23 @@ export class NoteImageService {
    * v2.15 15.3：把超分增强结果（内存字节）按 v1.3 附件管线语义落库 ——
    * 同目录 `attachments/`、`image-<毫秒时间戳>-<进程内序号>` 唯一命名、
    * writeNewBinary 写入校验、失败清理半成品（原文件不动，由调用方保证）。
+   * v2.14 起委托 importInMemoryImage（内存字节导入统一入口）。
    */
   static async importEnhancedImage(registry: VaultRegistry, vaultId: string, notePath: string,
     bytes: Uint8Array, extension: string): Promise<NoteImageImportResult> {
+    return await NoteImageService.importInMemoryImage(registry, vaultId, notePath, bytes, extension,
+      '增强图.' + extension);
+  }
+
+  /**
+   * v2.14 14.2/14.6：内存图片字节按 v1.3 附件管线语义落库（粘贴图片 / 拍照 / 超分共用）——
+   * 同目录 `attachments/`、`image-<毫秒时间戳>-<进程内序号>` 唯一命名（有源文件名时沿用
+   * 「生成名 + 原名」规则，displayName 空串退化为纯生成名）、writeNewBinary 写入校验。
+   */
+  static async importInMemoryImage(registry: VaultRegistry, vaultId: string, notePath: string,
+    bytes: Uint8Array, extension: string, displayName: string): Promise<NoteImageImportResult> {
     if (notePath.length === 0 || bytes.length === 0) {
-      throw new Error('增强结果为空，未保存');
+      throw new Error('图片数据为空，未保存');
     }
     const noteDir: string = NoteImageService.parentDirectory(notePath);
     const attachmentDir: string = noteDir.length > 0 ? noteDir + '/attachments' : 'attachments';
@@ -183,7 +195,7 @@ export class NoteImageService {
       throw new Error('附件目录位置已被文件占用');
     }
     const filename: string = NoteImageService.uniqueFilename(registry, vaultId, attachmentDir,
-      '增强图.' + extension, extension);
+      displayName, extension);
     const assetPath: string = attachmentDir + '/' + filename;
     const markdownReference: string = NoteImageService.markdownReference(notePath, assetPath);
     await access.writeNewBinary(assetPath, new InMemoryImageBinarySource(bytes));
@@ -191,6 +203,27 @@ export class NoteImageService {
       markdownReference: markdownReference,
       assetPath: assetPath
     };
+  }
+
+  /**
+   * v2.14 14.3：粘贴图片 MIME / 源文件名 → 附件扩展名（限 v1.3 支持集）；
+   * MIME 优先、文件名兜底，不支持返回空串（调用方 toast「暂不支持此图片格式」）。
+   */
+  static extensionForPastedImage(mime: string, fileName: string): string {
+    const mimeExtensions: Record<string, string> = {
+      'image/png': 'png',
+      'image/jpeg': 'jpg',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+      'image/svg+xml': 'svg'
+    };
+    const byMime: string = mimeExtensions[mime] ?? '';
+    if (byMime.length > 0) {
+      return byMime;
+    }
+    const dot: number = fileName.lastIndexOf('.');
+    const byName: string = dot >= 0 ? fileName.substring(dot + 1).toLowerCase() : '';
+    return NoteImageService.IMAGE_EXTENSIONS.indexOf(byName) >= 0 ? byName : '';
   }
 
   /** Reject an empty or truncated copy before its Markdown reference is inserted. */

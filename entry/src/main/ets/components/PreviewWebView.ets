@@ -410,6 +410,9 @@ class PreviewNativeProxy {
   ocrCopyHandler: (text: string) => void = (_text: string) => {};
   /** v2.15 15.2：OCR 文本插入正文（走既有 insertText 链路） */
   ocrInsertHandler: (text: string) => void = (_text: string) => {};
+  /** v2.14 14.2：用户粘贴命中剪贴板图片（简单模式预览）——mime / 源文件名 + 图片字节 base64；dataB64 空串 = Web 侧读取失败。 */
+  pasteImageHandler: (mime: string, fileName: string, dataB64: string) => void =
+    (_mime: string, _fileName: string, _dataB64: string) => {};
 
   readAsset(relB64: string): string {
     return this.readAssetHandler(relB64);
@@ -573,6 +576,15 @@ class PreviewNativeProxy {
   insertOcrText(textB64: string): void {
     try {
       this.ocrInsertHandler(BridgeCodec.decode(textB64));
+    } catch {
+      return;
+    }
+  }
+
+  /** v2.14 14.2：粘贴命中图片；mime / 源文件名为文本 base64，dataB64 为图片原始字节 base64。 */
+  onPasteImage(mimeB64: string, fileNameB64: string, dataB64: string): void {
+    try {
+      this.pasteImageHandler(BridgeCodec.decode(mimeB64), BridgeCodec.decode(fileNameB64), dataB64);
     } catch {
       return;
     }
@@ -1251,6 +1263,9 @@ export struct PreviewWebView {
   onOcrCopy: (text: string) => void = (_text: string) => {};
   /** v2.15 15.2：OCR 文本插入正文（Index 侧走既有 insertText 链路）。 */
   onOcrInsert: (text: string) => void = (_text: string) => {};
+  /** v2.14 14.2：粘贴命中剪贴板图片（简单模式预览）——Index 侧走 v1.3 图片管线落库。 */
+  onPasteImage: (mime: string, fileName: string, dataB64: string) => void =
+    (_mime: string, _fileName: string, _dataB64: string) => {};
   onLockedContentTap: (anchor: PreviewBlockAnchor | null) => void =
     (_anchor: PreviewBlockAnchor | null) => {};
   /** Web 组件标识，供单张长图的视口分段截图定位。 */
@@ -1383,6 +1398,9 @@ export struct PreviewWebView {
     this.proxy.ocrInsertHandler = (text: string): void => {
       this.onOcrInsert(text);
     };
+    this.proxy.pasteImageHandler = (mime: string, fileName: string, dataB64: string): void => {
+      this.onPasteImage(mime, fileName, dataB64);
+    };
     this.bridge.onEditableContentChange = (content: string): void => {
       this.onEditableContentChange(content);
     };
@@ -1493,7 +1511,7 @@ export struct PreviewWebView {
           'onCodeBlockEditingChange',
           'onCopyCodeBlockContent', 'onCodeBlockCopyFailed', 'onSimpleFormatUnsupported', 'onSimpleTextFocusChange',
           'onNoteTagClick', 'requestImageOcr', 'requestImageSuperRes',
-          'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText']);
+          'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText', 'onPasteImage']);
       this.proxyRegistered = true;
       hilog.info(PREVIEW_DOMAIN, PREVIEW_TAG, '__arkts 代理已注册（readAsset）');
     } catch (_error) {

@@ -53,6 +53,10 @@ export struct FormatDockPanel {
   tableGridCellFocusId: (pane: string, rows: number, columns: number) => string =
     (pane: string, rows: number, columns: number): string => '';
   pickImageForCurrentNote: (pane: string) => void = (pane: string): void => {};
+  /** v2.14 14.6：「拍照」入口（cameraPicker，免相机权限）。 */
+  takePhotoForCurrentNote: (pane: string) => void = (pane: string): void => {};
+  /** v2.14 14.6：拍照忙碌（相机模态期间禁用本按钮）。 */
+  isCameraBusy: (pane: string) => boolean = (pane: string): boolean => false;
   applyFormatHistoryAction: (action: PreviewEditHistoryAction) => void =
     (action: PreviewEditHistoryAction): void => {};
   isSingleScreenLayout: () => boolean = (): boolean => false;
@@ -104,6 +108,10 @@ export struct FormatDockPanel {
       if (this.paneFilePath(pane).length > 0) {
         this.ImageFormatAction(pane)
       }
+      // v2.14 14.6：「拍照」紧邻「插入图片」；禁用规则与相册入口一致（有笔记 + 可编辑）。
+      if (this.paneFilePath(pane).length > 0) {
+        this.CameraFormatAction(pane)
+      }
     }
   }
 
@@ -149,6 +157,27 @@ export struct FormatDockPanel {
     .enabled(this.isPaneEditable(pane) && !this.isImagePickerBusy(pane))
     .onClick((): void => { this.pickImageForCurrentNote(pane); })
     .accessibilityText(this.isImagePickerBusy(pane) ? '正在选择图片' : '插入图片')
+  }
+
+  /** v2.14 14.6：「拍照」按钮 —— cameraPicker 系统相机拍摄直落 attachments/。 */
+  @Builder
+  CameraFormatAction(pane: string) {
+    Row() {
+      // L-7/Z2：忙碌色走 if 分支，不能写成三元实参（与 ImageFormatAction 同款）
+      if (this.isCameraBusy(pane)) {
+        Icon('camera', Space.s5, $r('app.color.text_tertiary'))
+      } else {
+        Icon('camera', Space.s5, $r('app.color.text_primary'))
+      }
+    }
+    .width(Size.touch)
+    .height(Size.touch)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+    .borderRadius(Radius.icon)
+    .enabled(this.isPaneEditable(pane) && !this.isCameraBusy(pane))
+    .onClick((): void => { this.takePhotoForCurrentNote(pane); })
+    .accessibilityText(this.isCameraBusy(pane) ? '正在拍摄' : '拍照')
   }
 
   @Builder

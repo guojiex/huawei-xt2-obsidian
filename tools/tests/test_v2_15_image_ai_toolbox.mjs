@@ -242,7 +242,7 @@ test('enhanced-image confirm scans references before writing and cleans up on fa
 
 test('picker import indexes attachments on both replace and insert paths', () => {
   const handler = sliceMethod(indexSource, '  private async pickImageForCurrentNote(',
-    '\n  /** v2.15：取扩展名');
+    '\n  /**\n   * v2.14 14.2：Web 编辑/预览粘贴命中剪贴板图片');
   const replaceIndex = handler.indexOf('VisionIndexSync.indexImageSilently');
   assert.ok(replaceIndex > handler.indexOf('context.onImageReplaced(replacement);'),
     'replace path must index the new attachment');

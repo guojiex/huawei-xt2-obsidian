@@ -108,6 +108,11 @@ const P_FLAME: string = 'M12 21C8.1 21 5 18.2 5 14.4C5 11.4 7 9.3 8.6 7.6C9 9.1 
 /** 屏保 / 台历（v1.65）：显示器外框 + 星芒 + 底座，纯直线命令可整表缩放。 */
 const P_SCREEN_SAVER: string = 'M3 4h18v14H3zM9 21h6M12 18v3M12 7v6M9 10h6';
 
+/**
+ * 相机（v2.14 拍照插入）：机身取景框 + 菱形镜头，纯直线命令可整表缩放。
+ */
+const P_CAMERA: string = 'M2 7h3l2-3h10l2 3h3v12H2zM12 9l3 3-3 3-3-3z';
+
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -200,6 +205,8 @@ function pathOf(name: string): string {
     return P_FLAME;
   } else if (name === 'screenSaver') {
     return P_SCREEN_SAVER;
+  } else if (name === 'camera') {
+    return P_CAMERA;
   }
   return '';
 }
@@ -283,7 +290,9 @@ const SYMBOLS: Record<string, Resource> = {
   'keyboardDone': $r('sys.symbol.keyboard_chevron_compact_up'),
   'medal': $r('sys.symbol.medal'),
   'flame': $r('sys.symbol.flame'),
-  'screenSaver': $r('sys.symbol.display')
+  'screenSaver': $r('sys.symbol.display'),
+  // v2.14 14.6「拍照」：id 125832421 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
+  'camera': $r('sys.symbol.camera')
 };
 
 /** 名字是否已映射官方 Symbol（未映射走自绘兜底）。 */

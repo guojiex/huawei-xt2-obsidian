@@ -160,7 +160,10 @@ import {
   ZlibRawInflate
 } from '../model/ZipImportDevice';
 import fileIo from '@ohos.file.fs';
+import fileUri from '@ohos.file.fileuri';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { camera, cameraPicker } from '@kit.CameraKit';
+import { util } from '@kit.ArkTS';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { blockPanelTitleFor, BlockPropertyPanel, PanelImageReplaceContext } from '../components/BlockPropertyPanel';
 import { ShareFlowApi, ShareFlowPanel } from '../components/ShareFlowPanel';
@@ -671,6 +674,8 @@ struct Index {
   private saveTimer: number = -1;
   @State editorDirty: boolean = false;
   @State imagePickerBusy: boolean = false;
+  /** v2.14 14.6：拍照模态进行中（左右栏共享一个相机入口状态）。 */
+  @State cameraPickerBusy: boolean = false;
   @State saveFeedbackMounted: boolean = false;
   @State saveFeedbackOpacity: number = 0;
   private saveFeedbackTimer: number = -1;
@@ -3945,7 +3950,14 @@ struct Index {
   }
 
   private isImagePickerBusy(pane: string): boolean {
-    return pane === 'right' ? this.rightImagePickerBusy : this.imagePickerBusy;
+    // v2.14 14.6：拍照模态打开期间相册入口同样禁用（互斥，避免并发导入附件）。
+    return this.cameraPickerBusy ||
+      (pane === 'right' ? this.rightImagePickerBusy : this.imagePickerBusy);
+  }
+
+  /** v2.14 14.6：拍照入口忙碌 = 相机模态进行中，或该栏已有图片导入在进行。 */
+  private isCameraBusy(pane: string): boolean {
+    return this.cameraPickerBusy || this.isImagePickerBusy(pane);
   }
 
   private paneFilePath(pane: string): string {
@@ -6256,7 +6268,7 @@ struct Index {
     const imageParts: MarkdownImageParts | null = replaceSelectedImage && context !== null ? context.parts : null;
     const requestId: number = isRight ? this.rightOpenRequestId : this.leftOpenRequestId;
     const documentRevision: number = editorBridge.currentDocumentRevision;
-    if (this.imagePickerBusy || this.rightImagePickerBusy) {
+    if (this.imagePickerBusy || this.rightImagePickerBusy || this.cameraPickerBusy) {
       return;
     }
     if (replaceSelectedImage && (imageAnchor === null || imageParts === null || imageRaw.length === 0 ||
@@ -6369,6 +6381,172 @@ struct Index {
         this.rightImagePickerBusy = false;
       } else {
         this.imagePickerBusy = false;
+      }
+    }
+  }
+
+  /**
+   * v2.14 14.2：Web 编辑/预览粘贴命中剪贴板图片（Route A，api_notes AS2）——
+   * base64 字节解码后按 v1.3 图片管线落库并插入 Markdown 引用。
+   * dataB64 空串 = Web 侧读取失败（toast 指向相册入口）。
+   * 图片内容 / 文件名不进任何日志（硬约束 16）。
+   */
+  private async handlePastedImage(pane: string, mime: string, fileName: string,
+    dataB64: string): Promise<void> {
+    const isRight: boolean = pane === 'right';
+    const notePath: string = isRight ? this.rightFilePath : this.currentFilePath;
+    const editorBridge: EditorBridge = isRight ? this.rightEditorBridge : this.editorBridge;
+    const previewBridge: PreviewBridge = isRight ? this.rightPreviewBridge : this.previewBridge;
+    if (this.currentVaultId.length === 0 || notePath.length === 0) {
+      promptAction.showToast({ message: '请先打开一篇笔记' });
+      return;
+    }
+    if (this.experienceMode === 'simple' ? !previewBridge.ready : !editorBridge.ready) {
+      promptAction.showToast({ message: '编辑器尚未就绪，请稍后重试' });
+      return;
+    }
+    if (this.isImagePickerBusy(pane)) {
+      return;
+    }
+    if (dataB64.length === 0) {
+      promptAction.showToast({ message: '粘贴图片失败，可改用「插入图片」从相册插入' });
+      return;
+    }
+    const extension: string = NoteImageService.extensionForPastedImage(mime, fileName);
+    if (extension.length === 0) {
+      promptAction.showToast({ message: '暂不支持此图片格式' });
+      return;
+    }
+    let bytes: Uint8Array = new Uint8Array(0);
+    try {
+      const helper: util.Base64Helper = new util.Base64Helper();
+      bytes = helper.decodeSync(dataB64);
+    } catch (error) {
+      promptAction.showToast({ message: '粘贴图片失败，可改用「插入图片」从相册插入' });
+      return;
+    }
+    if (bytes.length === 0) {
+      promptAction.showToast({ message: '粘贴图片失败，可改用「插入图片」从相册插入' });
+      return;
+    }
+    if (isRight) {
+      this.rightImagePickerBusy = true;
+    } else {
+      this.imagePickerBusy = true;
+    }
+    const vaultId: string = this.currentVaultId;
+    const registry: VaultRegistry = VaultRegistry.get();
+    try {
+      const imported = await NoteImageService.importInMemoryImage(registry, vaultId, notePath,
+        bytes, extension, fileName);
+      const currentPathAfterImport: string = isRight ? this.rightFilePath : this.currentFilePath;
+      if (vaultId !== this.currentVaultId || notePath !== currentPathAfterImport) {
+        NoteImageService.removeImportedImage(registry, vaultId, imported.assetPath);
+        promptAction.showToast({ message: '笔记已切换，图片未插入' });
+        return;
+      }
+      if (this.experienceMode === 'simple') {
+        previewBridge.insertText(imported.markdownReference);
+      } else {
+        editorBridge.insertText(imported.markdownReference);
+      }
+      // v2.15 15.4：插入成功，附件入文搜图索引（静默失败，不阻塞主链路）。
+      VisionIndexSync.indexImageSilently(registry, vaultId, imported.assetPath);
+    } catch (error) {
+      this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
+        '粘贴图片未插入；正文未变化，可重试或改用「插入图片」。');
+    } finally {
+      if (isRight) {
+        this.rightImagePickerBusy = false;
+      } else {
+        this.imagePickerBusy = false;
+      }
+    }
+  }
+
+  /**
+   * v2.14 14.6：cameraPicker 系统相机拍照直落当前笔记附件目录（免相机权限、零新增权限）。
+   * 取消（resultCode = -1）正文零改动；saveUri 用沙箱临时文件 + fileUri.getUriFromPath
+   * （官方样例形态），拍完字节走 importInMemoryImage 落库，临时文件 finally 清理。
+   */
+  private async takePhotoForCurrentNote(pane: string): Promise<void> {
+    const isRight: boolean = pane === 'right';
+    const notePath: string = isRight ? this.rightFilePath : this.currentFilePath;
+    const editorBridge: EditorBridge = isRight ? this.rightEditorBridge : this.editorBridge;
+    const previewBridge: PreviewBridge = isRight ? this.rightPreviewBridge : this.previewBridge;
+    if (this.cameraPickerBusy || this.imagePickerBusy || this.rightImagePickerBusy) {
+      return;
+    }
+    if (this.currentVaultId.length === 0 || notePath.length === 0) {
+      promptAction.showToast({ message: '请先打开一篇笔记' });
+      return;
+    }
+    if (this.experienceMode === 'simple' ? !previewBridge.ready : !editorBridge.ready) {
+      promptAction.showToast({ message: '编辑器尚未就绪，请稍后重试' });
+      return;
+    }
+    this.cameraPickerBusy = true;
+    const vaultId: string = this.currentVaultId;
+    const registry: VaultRegistry = VaultRegistry.get();
+    const tempPath: string = registry.abilityContext().cacheDir +
+      '/camera-picker-' + Date.now() + '.jpg';
+    try {
+      // saveUri 前置：预建已存在的可写空文件（官方要求文件存在，否则保存失败）。
+      const tempFile: fileIo.File = fileIo.openSync(tempPath,
+        fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+      fileIo.closeSync(tempFile);
+      const profile: cameraPicker.PickerProfile = new cameraPicker.PickerProfile();
+      profile.cameraPosition = camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED;
+      profile.saveUri = fileUri.getUriFromPath(tempPath);
+      const result: cameraPicker.PickerResult = await cameraPicker.pick(registry.abilityContext(),
+        [cameraPicker.PickerMediaType.PHOTO], profile);
+      if (result.resultCode !== 0) {
+        return;
+      }
+      const stat: fileIo.Stat = fileIo.statSync(tempPath);
+      if (!stat.isFile || stat.size <= 0) {
+        this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
+          '拍摄照片未插入；正文未变化，可重试或改用「插入图片」。');
+        return;
+      }
+      const currentPath: string = isRight ? this.rightFilePath : this.currentFilePath;
+      if (vaultId !== this.currentVaultId || notePath !== currentPath) {
+        promptAction.showToast({ message: '当前笔记已变化，未导入照片' });
+        return;
+      }
+      const file: fileIo.File = fileIo.openSync(tempPath, fileIo.OpenMode.READ_ONLY);
+      try {
+        const bytes: Uint8Array = new Uint8Array(stat.size);
+        fileIo.readSync(file.fd, bytes);
+        const imported = await NoteImageService.importInMemoryImage(registry, vaultId, notePath,
+          bytes, 'jpg', '');
+        const currentPathAfterImport: string = isRight ? this.rightFilePath : this.currentFilePath;
+        if (vaultId !== this.currentVaultId || notePath !== currentPathAfterImport) {
+          NoteImageService.removeImportedImage(registry, vaultId, imported.assetPath);
+          promptAction.showToast({ message: '笔记已切换，图片未插入' });
+          return;
+        }
+        if (this.experienceMode === 'simple') {
+          previewBridge.insertText(imported.markdownReference);
+        } else {
+          editorBridge.insertText(imported.markdownReference);
+        }
+        // v2.15 15.4：插入成功，附件入文搜图索引（静默失败，不阻塞主链路）。
+        VisionIndexSync.indexImageSilently(registry, vaultId, imported.assetPath);
+      } finally {
+        fileIo.closeSync(file);
+      }
+    } catch (error) {
+      this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
+        '拍摄照片未插入；正文未变化，可重试或改用「插入图片」。');
+    } finally {
+      this.cameraPickerBusy = false;
+      try {
+        if (fileIo.accessSync(tempPath)) {
+          fileIo.unlinkSync(tempPath);
+        }
+      } catch (error) {
+        // 临时文件清理失败可忽略（cacheDir 由系统回收）。
       }
     }
   }
@@ -9599,6 +9777,7 @@ struct Index {
       isPaneEditable: (pane: string): boolean => this.isPaneEditable(pane),
       paneFilePath: (pane: string): string => this.paneFilePath(pane),
       isImagePickerBusy: (pane: string): boolean => this.isImagePickerBusy(pane),
+      isCameraBusy: (pane: string): boolean => this.isCameraBusy(pane),
       toggleFormatMenu: (pane: string): void => { this.toggleFormatMenu(pane); },
       closeFormatMenu: (restoreEditor?: boolean): void => { this.closeFormatMenu(restoreEditor); },
       applyEditorFormat: (kind: string, pane: string): void => { this.applyEditorFormat(kind, pane); },
@@ -9613,6 +9792,7 @@ struct Index {
       tableGridCellFocusId: (pane: string, rows: number, columns: number): string =>
         this.tableGridCellFocusId(pane, rows, columns),
       pickImageForCurrentNote: (pane: string): void => { void this.pickImageForCurrentNote(pane); },
+      takePhotoForCurrentNote: (pane: string): void => { void this.takePhotoForCurrentNote(pane); },
       applyFormatHistoryAction: (action: PreviewEditHistoryAction): void => {
         this.applyFormatHistoryAction(action);
       },
@@ -9695,6 +9875,10 @@ struct Index {
             onLinkCompletion: (id: number, query: string): void => {
               this.provideRightWikiLinkCompletions(id, query);
             },
+            // v2.14 14.2：粘贴命中剪贴板图片（右栏专业模式源码视图）
+            onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+              void this.handlePastedImage('right', mime, fileName, dataB64);
+            },
             onReady: (): void => {
               if (!this.workspaceSessionRestoreStarted) {
                 void this.initializeWorkspaceSession();
@@ -9750,6 +9934,10 @@ struct Index {
             },
             onOcrInsert: (text: string): void => {
               this.insertOcrTextIntoPane('right', text);
+            },
+            // v2.14 14.2：粘贴命中剪贴板图片（右栏简单模式预览）
+            onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+              void this.handlePastedImage('right', mime, fileName, dataB64);
             },
             onEditableContentChange: (content: string): void => {
               this.handleSimplePreviewEdit('right', content);
@@ -9903,6 +10091,10 @@ struct Index {
           onLinkCompletion: (id: number, query: string): void => {
             this.provideWikiLinkCompletions(id, query);
           },
+          // v2.14 14.2：粘贴命中剪贴板图片（左栏专业模式源码视图）
+          onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+            void this.handlePastedImage('left', mime, fileName, dataB64);
+          },
           onReady: (): void => {
             // 页面就绪后补一次内容加载：EditorWebView 的指令队列保证此前收到的
             // setContent 不丢。Web 容器因窗口尺寸变化重建时只重读，不先 flush 空 WebView，
@@ -10022,6 +10214,10 @@ struct Index {
           },
           onOcrInsert: (text: string): void => {
             this.insertOcrTextIntoPane('left', text);
+          },
+          // v2.14 14.2：粘贴命中剪贴板图片（左栏简单模式预览）
+          onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+            void this.handlePastedImage('left', mime, fileName, dataB64);
           },
           onEditableContentChange: (content: string): void => {
             this.handleSimplePreviewEdit('left', content);
