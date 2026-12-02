@@ -2337,8 +2337,7 @@ function configureEditableBlocks(root: HTMLElement, bodyOffset: number): void {
   if (editable && !empty && root.querySelector('.preview-source-block') === null) {
     empty = document.createElement('div')
     empty.className = 'empty'
-    // v1.83：与只读空态占位统一为「空笔记」，两栏开同一篇空笔记不再显示成不一样。
-    empty.dataset.placeholder = '空笔记'
+    // v2.19：空笔记不显示占位文字（干净空白），节点保留为可编辑空态的打字起点。
     empty.dataset.simpleGenerated = 'true'
     root.appendChild(empty)
   } else if (!editable && empty?.dataset.simpleGenerated === 'true') {
@@ -2346,17 +2345,15 @@ function configureEditableBlocks(root: HTMLElement, bodyOffset: number): void {
     return
   }
   if (empty && editable) {
-    // setContent 的空笔记分支先建了 .empty（placeholder=空笔记）；文案 v1.83 已统一，
-    // 这里仍必须补 contenteditable 与源区间属性，否则只读空态节点不会成为打字位置
-    // （2026-11-09 新建笔记光标居中 bug 的修复语义，不随文案统一回退）。
-    empty.dataset.placeholder = '空笔记'
+    // setContent 的空笔记分支先建了 .empty；v2.19 起不显示占位文字，这里仍必须补
+    // contenteditable 与源区间属性，否则空态节点不会成为打字位置（2026-11-09 新建
+    // 笔记光标居中 bug 的修复语义，不随占位撤销回退）。
     empty.setAttribute('contenteditable', 'true')
     empty.setAttribute('data-simple-editable', 'true')
     empty.dataset.sourceFrom = String(bodyOffset)
     empty.dataset.sourceTo = String(sourceText.length)
     empty.dataset.sourceType = 'paragraph'
   } else if (empty) {
-    empty.dataset.placeholder = '空笔记'
     empty.removeAttribute('contenteditable')
     empty.removeAttribute('data-simple-editable')
     delete empty.dataset.sourceFrom
@@ -2863,7 +2860,7 @@ const api: MdPreviewApi = {
     if (tagsHtml.length === 0 && bodyHtml.length === 0) {
       mermaidRenderGeneration++
       mermaidRender = Promise.resolve()
-      el.innerHTML = '<div class="preview-body"><div class="empty" data-placeholder="空笔记"></div></div>'
+      el.innerHTML = '<div class="preview-body"><div class="empty"></div></div>'
       sourceBlockGeometry = []
       observeSourceBlocks()
       configureEditableBlocks(el, bodyOffset)
