@@ -1,12 +1,15 @@
 /*
- * v2.4 关系图谱设计稿契约测试。
+ * v2.4 + v2.13 知识图谱设计稿契约测试。
  *
- * 锁五件事：
- * 1. 结构 —— #graphPage 全屏视图（顶栏返回 + 视角分段 + 画布）、更多菜单「应用」组入口、.window.graph-open 布局；
- * 2. 数据 —— graphData 只取当前库非删除笔记、边为解析后的 resolved 双链、去重去自环、度数累计、不跨库；
- * 3. 渲染 —— 节点带 data-graph-note、当前节点 current、孤岛 orphan、本篇图 dim 非邻域、空态；
- * 4. URL —— view=graph 直达 flag、graphFocus 进 stateUrl / restoreUrl 校验；
- * 5. 红线 —— v2.4 CSS 只引用 token。
+ * v2.4 锁定：#graphPage 全屏视图、graphData 数据口径（当前库 / resolved 双链 / 去重去自环）、
+ * 力导向布局与碰撞分离、graph-open 布局、URL 直达与状态持久化、CSS 只引用 token。
+ * v2.13（三稿「沉浸星系」，2026-12-01）修订：
+ * 1. 更名「知识图谱」+ 笔记栏「在图谱中查看」带中心打开；
+ * 2. 单击选中（不离开）、双击 / 回车打开；详情卡只在选中时出现；
+ * 3. 本篇视角 = BFS 深度 1/2 真裁剪并重排（不是镜头拉近）；
+ * 4. 标题分级（度数前 ~35% 阈值 labelCut）、文件夹配色按序取 6 色不重复；
+ * 5. 筛选（孤立笔记 / 文件夹图例）与查找（match 描边 + 回车选中第一个）；
+ * 6. 面板收进「显示选项」（tools-open），缩略图单屏隐藏，镜头 1.15–1.45。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,19 +19,35 @@ import { readSourceFile } from './lib/source.mjs';
 const html = readSourceFile(new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
 // —— 源级结构断言 ——
-test('graph page gains a full-screen section with header, focus tabs and canvas', () => {
+test('graph page gains an immersive full-screen section with header, tabs, search and stage floats', () => {
   const section = html.match(/<section aria-labelledby="graphTitle"[^>]*>[\s\S]*?<\/section>/)[0];
   assert.match(section, /class="graph-page hidden" id="graphPage"/);
   assert.match(section, /id="closeGraph"/);
-  assert.match(section, /id="graphTitle">关系图谱</);
+  assert.match(section, /id="graphTitle">知识图谱</);
+  assert.match(section, /id="graphScope"/);
   assert.match(section, /id="graphGlobalTab"[^>]*>全库</);
   assert.match(section, /id="graphLocalTab"[^>]*>本篇</);
+  assert.match(section, /id="graphSearch" type="search" placeholder="查找笔记"/);
   assert.match(section, /class="graph-canvas" id="graphCanvas"/);
+  assert.match(section, /id="graphTools"[^>]*aria-controls="graphFilters graphLegend"/);
+  assert.match(section, /id="graphFilters" aria-label="图谱筛选"/);
+  assert.match(section, /data-graph-depth="1"/);
+  assert.match(section, /data-graph-depth="2"/);
+  assert.match(section, /id="graphOrphans"[^>]*>孤立笔记</);
+  assert.match(section, /id="graphLabels"[^>]*>全部标题</);
+  assert.match(section, /id="graphCosmos"[^>]*aria-pressed="true"[^>]*>星图</);
+  assert.match(section, /id="graphReplay"/);
+  assert.match(section, /id="graphLegend"/);
+  assert.match(section, /id="graphMinimap"/);
+  assert.match(section, /id="graphZoomIn"/);
+  assert.match(section, /id="graphZoomOut"/);
+  assert.match(section, /id="graphFit"/);
+  assert.match(section, /class="graph-inspector" id="graphInspector"[^>]*aria-live="polite"/);
 });
 
-test('mobile more menu gains a graph entry after stats in the 应用 group', () => {
+test('mobile more menu gains a 知识图谱 entry after stats in the 应用 group', () => {
   assert.match(html, /id="mobileStatsMeta"><\/small><\/button>[\s\S]*?<button aria-controls="graphPage" id="mobileGraph" type="button">/);
-  assert.match(html, /<span class="menu-label">关系图谱<\/span><\/button>/);
+  assert.match(html, /<span class="menu-label">知识图谱<\/span><\/button>/);
 });
 
 test('.window.graph-open hides sidebar/workspace like stats-open', () => {
@@ -59,7 +78,7 @@ test('v2.4 CSS only references tokens, never scattered colors', () => {
   assert.doesNotMatch(css, /:\s*(?:rgb|hsl)[a-z()0-9,\s%]/i, 'no raw color literals');
 });
 
-// —— 行为测试：最小 DOM 桩 + 真实 v2.4 代码 ——
+// —— 行为测试：最小 DOM 桩 + 真实原型代码 ——
 function lineOf(prefix) {
   const at = html.indexOf(prefix);
   assert.ok(at >= 0, `prototype line found: ${prefix}`);
@@ -79,7 +98,7 @@ function fixture(initial = {}) {
   const nodes = new Map();
   const get = (id) => {
     if (!nodes.has(id)) nodes.set(id, {
-      id, innerHTML: '', textContent: '', open: false, disabled: false, dataset: {}, attrs: {},
+      id, innerHTML: '', textContent: '', value: '', open: false, disabled: false, dataset: {}, attrs: {}, style: {},
       classList: {
         values: new Set(),
         contains(k) { return this.values.has(k); },
@@ -111,6 +130,10 @@ function fixture(initial = {}) {
     selectNote(id) { ctx.selectedId = id; },
     closeGraph() { ctx.graphClosed = true; },
     activeNoteId() { return ctx.current; },
+    // v2.13 renderGraph 链路需要的宿主桩：图例按钮枚举、飞行动画时钟与减少动态效果。
+    document: { querySelectorAll: () => [], activeElement: null },
+    performance: { now: () => 0 },
+    matchMedia: () => ({ matches: true }),
   };
   ctx.currentNotes = () => ctx.notes.filter((n) => n.vault === ctx.activeVault && !n.deleted);
   const context = vm.createContext(ctx);
@@ -122,8 +145,15 @@ function fixture(initial = {}) {
   run(lineOf('function isMarkdownEscaped('));
   run(lineOf('function wikiTargetsIn('));
   run(lineOf('function resolveWikiTarget('));
-  // v2.4 graphData + renderGraph（注释块到 setGraphFocus 前）。
+  // v2.4 + v2.13 graph 实现（graphData … wireGraphInteractions，注释块到 setGraphFocus 前）。
   run(sliceFrom('// v2.4: relation graph', '\nfunction setGraphFocus('));
+  // 视角切换、带中心打开与开闭状态（openGraph 依赖 setGraphFocus 与 graphOpen 声明）。
+  run(lineOf('function setGraphFocus('));
+  run(lineOf('function openGraph('));
+  run(lineOf('let graphOpen=false'));
+  // 画布尺寸桩：布局与 fit 都按画布实际尺寸计算。
+  const canvas = get('graphCanvas');
+  canvas.getBoundingClientRect = () => ({ width: 800, height: 520, left: 0, top: 0, right: 800, bottom: 520 });
   return { get, run, context };
 }
 
@@ -148,19 +178,33 @@ test('renderGraph renders nodes, edges, current and orphan states', () => {
   assert.ok(out.includes('data-graph-note="b"'));
   assert.ok(out.includes('data-graph-note="c"'));
   assert.ok(!out.includes('data-graph-note="d"'), 'other-vault note excluded');
-  assert.ok(out.includes('class="graph-node current"'), 'current note highlighted');
+  assert.ok(out.includes('class="graph-node current labeled"'), 'current note highlighted and labeled');
+  assert.ok(out.includes('class="graph-node labeled"'), 'linked note labeled');
   assert.ok(out.includes('class="graph-node orphan"'), 'orphan note marked');
+  assert.ok(out.includes('class="graph-core"'), 'cosmos node core rendered');
   assert.equal((out.match(/class="graph-edge/g) || []).length, 1, 'one edge rendered');
 });
 
-test('local focus centers on current note and dims non-neighborhood nodes', () => {
-  const f = fixture();
-  f.run("graphFocus='local'");
-  f.run('renderGraph()');
-  const out = f.get('graphCanvas').innerHTML;
-  assert.ok(out.includes('class="graph-node current"'), 'center is current');
-  const cNode = out.match(/<g class="([^"]*)" data-graph-note="c"[^>]*>/)[0];
-  assert.ok(cNode.includes('dim'), 'non-neighborhood node dimmed');
+test('local focus keeps only the depth-D BFS neighborhood and its inner edges', () => {
+  const f = fixture({
+    notes: [
+      { id: 'a', vault: 'local', folder: '', title: '笔记甲', text: '[[笔记乙]]', deleted: false },
+      { id: 'b', vault: 'local', folder: '', title: '笔记乙', text: '[[笔记丙]]', deleted: false },
+      { id: 'c', vault: 'local', folder: '', title: '笔记丙', text: '没有链接', deleted: false },
+      { id: 'd', vault: 'other', folder: '', title: '他库笔记', text: '[[笔记甲]]', deleted: false },
+    ],
+  });
+  f.run("graphFocus='local';graphCenter='a'");
+  f.run('graphDepth=1;renderGraph()');
+  let out = f.get('graphCanvas').innerHTML;
+  assert.ok(out.includes('data-graph-note="a"'));
+  assert.ok(out.includes('data-graph-note="b"'), 'depth 1 keeps the direct neighbor');
+  assert.ok(!out.includes('data-graph-note="c"'), 'depth 1 drops the 2-hop note');
+  assert.equal((out.match(/class="graph-edge/g) || []).length, 1, 'depth 1 keeps only inner edges');
+  f.run('graphDepth=2;renderGraph()');
+  out = f.get('graphCanvas').innerHTML;
+  assert.ok(out.includes('data-graph-note="c"'), 'depth 2 reaches the 2-hop note');
+  assert.equal((out.match(/class="graph-edge/g) || []).length, 2, 'depth 2 keeps both edges');
 });
 
 test('graphLayout clusters linked notes closer than unlinked notes', () => {
@@ -176,13 +220,79 @@ test('renderGraph shows empty state when the vault has no notes', () => {
   assert.ok(f.get('graphCanvas').innerHTML.includes('当前库暂无笔记'));
 });
 
-// —— 2026-11-22 交互增补：悬停高亮 / 节点拖拽 / 画布平移缩放 ——
+test('title tiering labels only the top ~35% most-linked nodes', () => {
+  const f = fixture({
+    notes: [
+      { id: 'a', vault: 'local', folder: '', title: '笔记甲', text: '[[笔记乙]] [[笔记丙]] [[笔记丁]]', deleted: false },
+      { id: 'b', vault: 'local', folder: '', title: '笔记乙', text: '[[笔记丙]]', deleted: false },
+      { id: 'c', vault: 'local', folder: '', title: '笔记丙', text: '没有链接', deleted: false },
+      { id: 'd', vault: 'local', folder: '', title: '笔记丁', text: '没有链接', deleted: false },
+      { id: 'e', vault: 'local', folder: '', title: '笔记戊', text: '没有链接', deleted: false },
+    ],
+  });
+  f.run('renderGraph()');
+  const out = f.get('graphCanvas').innerHTML;
+  const cls = (id) => out.match(new RegExp(`<g class="([^"]*)"[^>]* data-graph-note="${id}"`))[1];
+  assert.match(cls('a'), /labeled/, 'hub a is labeled');
+  assert.match(cls('b'), /labeled/, 'b is labeled');
+  assert.match(cls('c'), /labeled/, 'c is labeled');
+  assert.equal(cls('d'), 'graph-node', 'low-degree d carries no label');
+  assert.equal(cls('e'), 'graph-node orphan', 'orphan e carries no label');
+});
+
+test('folder tones are assigned in sorted folder order and only cycle after 6 folders', () => {
+  const f = fixture({
+    notes: ['a', 'b', 'c'].map((id, i) => ({ id, vault: 'local', folder: ['', '项目', '日记'][i], title: `笔记${id}`, text: '', deleted: false })),
+  });
+  f.run('renderGraph()');
+  let tones = f.run('new Map(graphToneMap)');
+  assert.equal(tones.size, 3, 'three distinct top folders');
+  assert.equal(new Set(tones.values()).size, 3, 'three distinct tones, no repetition');
+  const palette = f.run('GRAPH_TONES');
+  for (const [folder, tone] of tones) assert.ok(palette.includes(tone), `${folder} uses a palette tone`);
+
+  const many = fixture({
+    notes: ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'].map((id) => ({ id, vault: 'local', folder: id, title: `笔记${id}`, text: '', deleted: false })),
+  });
+  many.run('renderGraph()');
+  tones = many.run('new Map(graphToneMap)');
+  assert.equal(tones.size, 8);
+  assert.equal(new Set([...tones.values()].slice(0, 6)).size, 6, 'first six folders get six different tones');
+  assert.equal(tones.get('f7'), tones.get('f1'), 'the 7th folder wraps around to the first tone');
+});
+
+test('search dims non-matching nodes, Enter selects the first match', () => {
+  const f = fixture();
+  f.run("graphQuery='笔记乙';renderGraph()");
+  const out = f.get('graphCanvas').innerHTML;
+  const cls = (id) => out.match(new RegExp(`<g class="([^"]*)"[^>]* data-graph-note="${id}"`))[1];
+  assert.match(cls('b'), /match/, 'matching node is marked');
+  assert.doesNotMatch(cls('a'), /match/, 'non-matching node is not marked');
+  assert.ok(f.get('graphCanvas').classList.contains('searching'), 'searching state dims the rest');
+  assert.match(html, /\$\('graphSearch'\)\.addEventListener\('input',\(\)=>\{graphQuery=\$\('graphSearch'\)\.value;renderGraph\(\);\}\)/);
+  assert.match(html, /graphSearch'\)\.addEventListener\('keydown',e=>\{if\(e\.key==='Enter'\)\{const hit=currentNotes\(\)\.find\(n=>graphQuery\.trim\(\)&&n\.title\.toLowerCase\(\)\.includes\(graphQuery\.trim\(\)\.toLowerCase\(\)\)\);if\(hit\)graphSelect\(hit\.id\)/);
+});
+
+test('folder and orphan filters narrow the canvas and empty-filter state shows', () => {
+  const f = fixture();
+  f.run("graphHiddenFolders.add('根目录');renderGraph()");
+  assert.ok(f.get('graphCanvas').innerHTML.includes('没有符合筛选的笔记'), 'hiding the only folder empties the canvas');
+  assert.match(html, /graphHiddenFolders\.has\(f\)\?graphHiddenFolders\.delete\(f\):graphHiddenFolders\.add\(f\);renderGraph\(\);/, 'legend chips toggle folder visibility');
+
+  const f2 = fixture();
+  f2.run('graphShowOrphans=false;renderGraph()');
+  const out = f2.get('graphCanvas').innerHTML;
+  assert.ok(!out.includes('data-graph-note="c"'), 'orphan note hidden when the switch is off');
+  assert.ok(out.includes('data-graph-note="a"'), 'linked notes stay visible');
+});
+
 test('graph markup is focusable, labeled and wrapped in a pan/zoom viewport group', () => {
   const f = fixture();
   f.run('renderGraph()');
   const out = f.get('graphCanvas').innerHTML;
   assert.ok(out.includes('<g class="graph-view">'), 'canvas content sits inside the viewport group');
-  assert.match(out, /tabindex="0" role="button" aria-label="打开笔记：[^"]+" transform=/, 'nodes carry button semantics and stay keyboard reachable');
+  assert.match(out, /tabindex="0" role="button" aria-label="笔记甲，根目录，1 条链接，当前笔记"/, 'nodes read out title, folder, link count and current state');
+  assert.match(out, /aria-label="笔记丙，根目录，0 条链接"/, 'orphan node also reads out its stats');
   assert.match(out, /data-graph-source="a" data-graph-target="b"/, 'edges carry endpoint ids for live position sync');
 });
 
@@ -200,6 +310,17 @@ test('graph interaction wiring and constants stay guarded in the source', () => 
   assert.match(html, /paint-order:stroke/, 'node labels carve a paper halo so edges pass underneath text');
   assert.match(html, /function graphRadii\(/, 'radius table shared by layout and rendering');
   assert.match(html, /const min=rad\.get\(nodes\[i\]\.id\)\+rad\.get\(nodes\[j\]\.id\)\+20/, 'collision keeps node clearance');
+  // v2.13 三稿守卫
+  assert.match(html, /const GRAPH_TONES=\['var\(--cb-note\)','var\(--cb-tip\)','var\(--cb-warn\)','var\(--cb-purple\)','var\(--cb-danger\)','var\(--cb-gray\)'\]/, 'folder palette is the callout 6-color set in fixed order');
+  assert.match(html, /function graphSelect\(id\)/, 'single click selects without leaving');
+  assert.match(html, /function graphFlyTo\(id\)/);
+  assert.match(html, /Math\.max\(1\.15,Math\.min\(1\.45,s\.view\.scale\)\)/, 'fly-to zoom stays within 1.15–1.45');
+  assert.match(html, /\$\('graphTools'\)\.onclick=\(\)=>\{const open=\$\('graphBody'\)\.classList\.toggle\('tools-open'\)/, 'filters, legend and minimap collapse behind 显示选项');
+  assert.match(html, /classList\.toggle\('has-sel',!!graphSelected\)/, 'inspector card only shows on selection');
+  assert.match(html, /classList\.toggle\('cosmos-page',graphCosmos\)/, 'immersive dark page class follows the cosmos switch');
+  assert.match(html, /function graphInspectorRoom\(W\)\{if\(graphCosmos&&!graphSelected\)return 0/, 'canvas takes the full width when nothing is selected');
+  assert.match(html, /\.window\.phone \.graph-minimap\{display:none\}/, 'minimap hidden on single screen');
+  assert.match(html, /\.cosmos:not\(\.has-sel\) \.graph-inspector\{display:none\}/);
 });
 
 test('graphLayout collision pass keeps dense graphs from overlapping', () => {
@@ -209,7 +330,7 @@ test('graphLayout collision pass keeps dense graphs from overlapping', () => {
   assert.ok(r >= 19.5, `K5 layout keeps node clearance ≥ 20 (got ${r.toFixed(2)})`);
 });
 
-test('graph interactions bind once and support tap, drag, pan, zoom and reset', () => {
+test('interactions: tap selects, drag moves, pan pans, wheel zooms, dblclick opens and resets', () => {
   const f = fixture();
   const canvas = f.get('graphCanvas');
   const listeners = {};
@@ -217,7 +338,8 @@ test('graph interactions bind once and support tap, drag, pan, zoom and reset', 
     getScreenCTM() { return { inverse() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; } }; },
     setPointerCapture() {},
   };
-  canvas.querySelector = (sel) => sel === 'svg' ? svgStub : { attrs: {}, dataset: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const viewGStub = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  canvas.querySelector = (sel) => sel === 'svg' ? svgStub : sel === '.graph-view' ? viewGStub : null;
   canvas.querySelectorAll = () => [];
   canvas.addEventListener = (k, fn) => { (listeners[k] ??= []).push(fn); };
   f.context.DOMPoint = class {
@@ -230,35 +352,44 @@ test('graph interactions bind once and support tap, drag, pan, zoom and reset', 
   f.context.closeGraph = () => { closes += 1; };
 
   f.run('renderGraph()');
-  const s = f.run('graphInteractions');
-  assert.ok(s && s.svg === svgStub, 'interaction state wired to the rendered svg');
   assert.ok(listeners['pointerdown'] && listeners['pointermove'] && listeners['pointerup'] && listeners['wheel'] && listeners['dblclick'], 'pointer, wheel and dblclick handlers bound');
 
-  // 点按（位移小于阈值）打开笔记并退出图谱
   const nodeG = { dataset: { graphNote: 'a' } };
   const onNode = { target: { closest: (sel) => sel === '.graph-node' ? nodeG : null } };
+
+  // 单击（位移小于阈值）只选中，不打开也不退出
   listeners['pointerdown'][0]({ ...onNode, clientX: 300, clientY: 200, pointerId: 1 });
   assert.equal(f.run('graphInteractions.drag.id'), 'a');
   listeners['pointerup'][0]({});
-  assert.equal(selections, 1, 'tap selects the note');
-  assert.equal(closes, 1, 'tap exits the graph view');
+  assert.equal(f.run('graphSelected'), 'a', 'tap selects the node without leaving');
+  assert.equal(selections, 0, 'tap must not open the note');
+  assert.equal(closes, 0, 'tap must not exit the graph');
 
-  // 拖拽（位移超阈值）只挪节点，不触发打开
+  // 双击节点直接打开笔记并退出图谱
+  listeners['dblclick'][0]({ ...onNode });
+  assert.equal(selections, 1, 'double click opens the note');
+  assert.equal(closes, 1, 'double click exits the graph view');
+
+  // 拖拽节点（位移超阈值）只挪位置，不触发选中
+  f.run("graphSelected=''");
   listeners['pointerdown'][0]({ ...onNode, clientX: 300, clientY: 200, pointerId: 1 });
-  listeners['pointermove'][0]({ clientX: 420, clientY: 260, pointerId: 1 });
+  const before = f.run('JSON.stringify(graphInteractions.pos.get("a"))');
+  listeners['pointermove'][0]({ ...onNode, clientX: 420, clientY: 260, pointerId: 1 });
+  const after = f.run('JSON.stringify(graphInteractions.pos.get("a"))');
+  assert.notEqual(before, after, 'drag moves the node');
   listeners['pointerup'][0]({});
-  assert.equal(selections, 1, 'drag beyond threshold must not open the note');
-  assert.equal(closes, 1);
+  assert.equal(f.run('graphSelected'), '', 'drag beyond threshold must not select');
 
   // 拖空白平移画布
+  f.run('graphInteractions.view={x:0,y:0,scale:1}');
   const onBlank = { target: { closest: () => null } };
   listeners['pointerdown'][0]({ ...onBlank, clientX: 100, clientY: 100, pointerId: 1 });
   assert.ok(canvas.classList.contains('grabbing'), 'pan shows the grabbing cursor state');
-  listeners['pointermove'][0]({ clientX: 160, clientY: 140, pointerId: 1 });
+  listeners['pointermove'][0]({ ...onBlank, clientX: 160, clientY: 140, pointerId: 1 });
   let view = f.run('graphInteractions.view');
   assert.equal(view.x, 60);
   assert.equal(view.y, 40);
-  assert.match(f.run('graphInteractions.viewG').attrs.transform, /translate\(60\.00,40\.00\) scale\(1\.0000\)/, 'viewport group transform follows the pan');
+  assert.match(viewGStub.attrs.transform, /translate\(60\.00,40\.00\) scale\(1\.0000\)/, 'viewport group transform follows the pan');
   listeners['pointerup'][0]({});
   assert.ok(!canvas.classList.contains('grabbing'));
 
@@ -275,9 +406,25 @@ test('graph interactions bind once and support tap, drag, pan, zoom and reset', 
   view = f.run('graphInteractions.view');
   assert.deepEqual({ x: view.x, y: view.y, scale: view.scale }, { x: 0, y: 0, scale: 1 }, 'double click resets the viewport');
 
-  // 重绘只重建状态，不重复绑事件；视口随重绘复位
+  // 重绘只重建状态，不重复绑事件；视口在重绘间保留
   f.run('renderGraph()');
   assert.equal(listeners['pointerdown'].length, 1, 'listeners bind once per canvas');
   view = f.run('graphInteractions.view');
-  assert.deepEqual({ x: view.x, y: view.y, scale: view.scale }, { x: 0, y: 0, scale: 1 }, 're-render resets the viewport');
+  assert.deepEqual({ x: view.x, y: view.y, scale: view.scale }, { x: 0, y: 0, scale: 1 }, 're-render preserves the viewport');
+});
+
+test('note pane menus open the graph centered on that pane note', () => {
+  assert.match(html, /<button id="leftBacklinks">查看反链<\/button><button id="leftGraph">在图谱中查看<\/button>/);
+  assert.match(html, /<button id="rightBacklinks">查看反链<\/button><button id="rightGraph">在图谱中查看<\/button>/);
+  assert.match(html, /\$\('leftGraph'\)\.onclick=\(\)=>\{\$\('leftMore'\)&&\(\$\('leftMore'\)\.open=false\);if\(current\)openGraph\(true,current\);\}/);
+  assert.match(html, /\$\('rightGraph'\)\.onclick=\(\)=>\{\$\('rightMore'\)&&\(\$\('rightMore'\)\.open=false\);if\(reference\)openGraph\(true,reference\);\}/);
+  assert.match(html, /function openGraph\(push=true,centerId\)\{if\(graphOpen\)return;graphSelected=centerId\|\|''/);
+  assert.match(html, /if\(centerId\)\{graphCenter=centerId;graphFocus='local';\}/);
+
+  const f = fixture();
+  f.run("openGraph(false,'b')");
+  assert.equal(f.run('graphSelected'), 'b', 'opens with the pane note pre-selected');
+  assert.equal(f.run('graphFocus'), 'local', 'opens in 本篇 perspective');
+  assert.equal(f.run('graphCenter'), 'b', 'the pane note is the BFS center');
+  assert.equal(f.run('graphOpen'), true);
 });
