@@ -3376,3 +3376,33 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 现役路由为 **router 多 @Entry 页**：`pages/Index`（主工作区）+ `pages/ApplicationBackupRecoveryPage`（备份恢复，独立 windowStage 加载）+ `pages/ExternalDirProbePage`（v1.5 临时核实页）+ `pages/MarkdownFileOpenPage`（md 打开预览）——无「左列表右详情」可分的路由对；`SyncPage.ets` 是未注册 main_pages 的遗留死代码。
 - 若走开启路线：`routerSplit` + `homePage: "pages/Index"` + 工具页入 `fullScreenPages`；主要适配成本在断点——`windowSizeChange` 按整窗宽计算，Index 被置于左半屏时 md/lg 判定与实际半宽不符，需 `enableReducedContainerSize: true`（虚拟容器）或 `isEasySplit()` 运行时修正，成本 M。
 - 若走关闭路线：仅配 `wideWindowMode`/`squareWindowMode` = `original`，防御市场 / 云端误配兼容方案，成本 S。⚠️ 未核实项：华为云侧是否会为「已上架未配置 easyGo」的应用远程下发平行视界（EMUI 时代惯例，HarmonyOS NEXT 行为未记载）——这是是否值得做显式关闭的唯一动因。
+
+---
+
+## AS 组：剪贴板图片粘贴与 cameraPicker 拍照（2026-12-02 v2.14 前置 spike，本地官方文档库核实；落码未开始）
+
+> 背景：[v2.14](../../releases/v2.14/需求文档.md) 14.1 要求先裁定粘贴路线再落码。来源为本机官方文档库（API 参考 + ArkWeb 剪贴板开发指南 + cameraPicker 指南/FAQ），未经官方 Agent 问答；运行时表现未验证。**2026-12-02 用户拍板本版暂停**，结论先存档，恢复落码时以本组为准。
+
+### AS1 ✅ pasteboard 读取方向的权限管控（Route B 否决依据）
+
+- 读取接口均 `@since 9`：`SystemPasteboard.getData()`（Promise）/ `getDataSync()`、记录类型 `MIMETYPE_PIXELMAP`（`'pixelMap'`）、`PasteDataRecord.pixelMap`。
+- **读取需权限**（API 参考明写）：「应用使用自定义控件访问剪贴板内容需申请访问剪贴板权限…需要权限： `ohos.permission.READ_PASTEBOARD`」——**本工程 Web 编辑器属自定义控件，走原生读取必须声明该 user_grant 权限**。
+- 免权限路线只有安全控件：粘贴控件（`paste_button`）由用户点击授权当次粘贴，或系统级粘贴菜单。
+- **裁定**：v2.14 需求 14.1 的 **Route B（paste 事件触发 + 原生 `getData()` 取 pixelMap 编码落库）否决**——需要 `READ_PASTEBOARD`，违反硬约束 13 零新增权限。
+
+### AS2 ⚠️ ArkWeb 内用户粘贴手势的免权限链路（Route A 依据；真机待验项）
+
+- ArkWeb 剪贴板指南：**编程式读取全部要权限**——`WebviewController.paste()` / `pasteAndMatchStyle()`、页面内 W3C 异步 `read()` / `readText()` 均标注需 `READ_PASTEBOARD`。
+- **用户粘贴手势不在权限管控清单**：长按系统粘贴菜单、外接键盘 Ctrl+V 由 ArkWeb 内部处理并派发页面 `paste` 事件（本工程文本粘贴 [v1.7](../../releases/历史版本归档.md#v17-需求文档)、TSV [v1.14](../../releases/历史版本归档.md#v114-需求文档) 一直在用、真机已验）。
+- **裁定**：**Route A（Web 侧 `paste` 事件从 `clipboardData` 取图片字节 → base64 经既有桥传原生 → 落库管线）为唯一路线**，简单 / 专业两模式同路（mdpreview 直代理方法、mdeditor `postMessage` JSON 事件，与既有 `onEditableContentChange` 整文 base64 传输同构）。
+- ⚠️ **XT2 真机验收项**：系统剪贴板为 PixelMap（图库「复制图片」、截图复制）时，ArkWeb `paste` 事件 `clipboardData` 是否携带图片数据（`files` / `items` 的 image/* 项）未记载、模拟器不可靠——设计须兜底：无图片项时回落纯文本 / TSV 既有行为，行为零变化。
+- 既有事实（无需重验）：用户手势粘贴文本免权限已在生产验证；本组不引入 `READ_PASTEBOARD`，模拟器/文档均无法替代真机对图片项的验证。
+
+### AS3 ✅ cameraPicker 拍照（14.6 落码依据）
+
+- `@ohos.multimedia.cameraPicker` 的 `pick(context, [PickerMediaType.PHOTO], PickerProfile): Promise<PickerResult>`，`@since 11`；**官方指南/FAQ 确认无需相机权限**；必须在 UIAbility 内调用（传 `context`）。
+- `PickerProfile.saveUri` 可选：**传入时目标文件必须已存在且可写（需预建空文件）**，照片不进公共媒体库、`resultUri` 即该路径；不传则自动存公共媒体库（回退路线，见 v2.14 §3 14.6）。
+- `PickerResult.resultCode`：`0` 成功 / `-1` 失败；取消同样返回 `-1`。
+- 拍摄格式为 JPEG（FAQ 明写不支持 HEIF）→ 附件扩展名固定 `.jpg`。
+- ⚠️ XT2 真机验收项：宽屏展开态启动 picker 后折叠会被自动推后台（SDK 注释记载），回前台恢复行为照实记录。
+- 落码设计（拟，未实施）：`saveUri` 指向应用沙箱 `cacheDir` 临时空文件 → 拍摄确认（`resultCode === 0`）→ 校验非空 → 字节走 `NoteImageService` 内存导入管线落库（沙箱 / 外部库统一）→ 插引用 → 清理临时文件；`saveUri` 无法直写外部授权目录，故对两种库形态统一「先落沙箱临时、再进库」。
