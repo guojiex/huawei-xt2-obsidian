@@ -3415,4 +3415,13 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - `PickerResult.resultCode`：`0` 成功 / `-1` 失败；取消同样返回 `-1`。
 - 拍摄格式为 JPEG（FAQ 明写不支持 HEIF）→ 附件扩展名固定 `.jpg`。
 - ⚠️ XT2 真机验收项：宽屏展开态启动 picker 后折叠会被自动推后台（SDK 注释记载），回前台恢复行为照实记录。
-- 落码设计（拟，未实施）：`saveUri` 指向应用沙箱 `cacheDir` 临时空文件 → 拍摄确认（`resultCode === 0`）→ 校验非空 → 字节走 `NoteImageService` 内存导入管线落库（沙箱 / 外部库统一）→ 插引用 → 清理临时文件；`saveUri` 无法直写外部授权目录，故对两种库形态统一「先落沙箱临时、再进库」。
+- **落码核实（2026-12-02 实现，v2.14）：** 与拟议设计一致——`saveUri` 指向应用沙箱
+  `cacheDir` 临时空文件（`fileIo.openSync(path, READ_WRITE | CREATE)` 预建后 `closeSync`），
+  URI 由 `fileUri.getUriFromPath(tempPath)` 生成；拍摄确认（`resultCode === 0`）→
+  `statSync` 校验非空 → `READ_ONLY` 打开 `readSync` 读字节 → `NoteImageService.importInMemoryImage`
+  走 v1.3 内存管线落库（沙箱 / 外部库统一）→ 插引用 → `finally` 清理临时文件。
+  SDK 声明补充核实：`pick(context, mediaTypes, pickerProfile)` 的 **profile 形参必填**
+  （无两参重载），`PickerProfile` 必须给 `cameraPosition`（用
+  `camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED` 占位）；`@kit.CameraKit`
+  同时导出 `camera` 与 `cameraPicker` 两个命名空间，`cameraPosition` 枚举在 `camera`
+  命名空间下。`saveUri` 无法直写外部授权目录，对两种库形态统一「先落沙箱临时、再进库」。
