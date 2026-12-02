@@ -436,7 +436,7 @@ test('Index：两栏 PreviewWebView 都接 onNoteTagClick', () => {
 test('PreviewWebView：javaScriptProxy 注册 onNoteTagClick + base64 解码', () => {
   assert.match(previewSource, /onNoteTagClick\(tagB64: string\): void/);
   assert.ok(previewSource.includes('this.onNoteTagClick(BridgeCodec.decode(tagB64))'));
-  assert.ok(previewSource.includes("'onNoteTagClick']")); // proxy 方法名注册
+  assert.ok(previewSource.includes("'onNoteTagClick'")); // proxy 方法名注册（v2.15 起列表不再以其结尾）
   assert.match(previewSource, /onNoteTagClick: \(tag: string\) => void/);
 });
 

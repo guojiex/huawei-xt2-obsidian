@@ -28,6 +28,7 @@ import { VaultRegistry } from './VaultRegistry';
 import { VaultAccess, VaultDirChild, isVaultNoteName } from './VaultAccess';
 import { FullTextSearchService } from './FullTextSearchService';
 import { WikiLinkService } from './WikiLinkService';
+import { VisionIndexSync } from './VisionIndexSync';
 
 const TRASH_DOMAIN: number = 0x0005;
 const TRASH_TAG: string = 'TrashService';
@@ -167,6 +168,9 @@ export class TrashService {
     }
     FullTextSearchService.noteRemoved(vaultId, relPath, false);
     WikiLinkService.pathRemoved(vaultId);
+    // v2.15 15.4：笔记已出文件树，把它独占引用的图片移出文搜图索引
+    //（图片文件保留在库内；还原时对称重建）。
+    VisionIndexSync.deindexExclusiveImagesOfTrashedNote(registry, vaultId, relPath, content);
     hilog.info(TRASH_DOMAIN, TRASH_TAG, '项目已移入回收站');
     return target;
   }
@@ -403,6 +407,8 @@ export class TrashService {
       fileIo.unlinkSync(registry.absoluteInTrash(vaultId, trashRel));
       FullTextSearchService.noteRestored(vaultId, trashRel);
       WikiLinkService.pathAdded(vaultId);
+      // v2.15 15.4：笔记已回文件树，把它独占引用的图片重建文搜图索引（移入时的对称回程）。
+      VisionIndexSync.reindexExclusiveImagesOfRestoredNote(registry, vaultId, trashRel, content);
       hilog.info(TRASH_DOMAIN, TRASH_TAG, '回收站项目已恢复');
       return trashRel;
     });

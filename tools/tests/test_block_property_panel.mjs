@@ -150,6 +150,7 @@ const copyMethodsCode = transformSync(
 function makeApp() {
   const notices = []
   const removedImageAssets = []
+  const indexedImageAssets = []
   let importPickedImage = async () => ({
     markdownReference: '![new](attachments/new.png)',
     assetPath: 'attachments/new.png'
@@ -176,6 +177,10 @@ function makeApp() {
       selectedUri: (uris) => uris.length > 0 ? uris[0] : '',
       importPickedImage: (...args) => importPickedImage(...args),
       removeImportedImage: (...args) => removedImageAssets.push(args)
+    },
+    // v2.15：文搜图索引挂点（失败不阻塞导入主链路，harness 只记录入索引调用）。
+    VisionIndexSync: {
+      indexImageSilently: (...args) => indexedImageAssets.push(args[2] ?? '')
     },
     photoAccessHelper: {
       PhotoSelectOptions: class {},
@@ -216,6 +221,7 @@ function makeApp() {
   Object.assign(app, {
     notices,
     removedImageAssets,
+    indexedImageAssets,
     setImageImport(handler) { importPickedImage = handler },
     setWikiFiles(files) { wikiFiles = files },
     experienceMode: 'simple',

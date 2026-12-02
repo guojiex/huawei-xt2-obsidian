@@ -3324,20 +3324,23 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 语言：简体中文 / 英文 / 日文 / 韩文 / 繁体中文；**印刷体为主、手写弱**；单图文本 ≤ 10000 字符；拍摄倾角 < 30°。
 - 输入 `VisionInfo.pixelMap`：**仅支持 RGBA_8888 的 PixelMap**；图像 100px < 高 < 15210px、100px < 宽 < 10000px、高宽比 ≤ 10:1，建议 720p 以上。
 - 输出 `TextBlock` → `TextLine` → `TextWord` 三级，每级带 `value` 与 `cornerPoints` 顺时针外框坐标；`TextRecognitionConfiguration.isDirectionDetectionSupported` 默认 true（朝向检测，可关省性能）。
-- 分析器模式：`TextRecognitionAnalyzer.create()` / `destroy()` 生命周期配对（官方示例在 aboutToAppear / aboutToDisappear）。
+- ~~分析器模式：`TextRecognitionAnalyzer.create()` / `destroy()` 生命周期配对~~（**2026-12-01 按本机 SDK `@hms.ai.ocr.textRecognition.d.ts` 修正**：**无 Analyzer 类**，是 namespace 函数式 API——`textRecognition.init()`（`@since 12`）→ `recognizeText(visionInfo: VisionInfo, config?: TextRecognitionConfiguration)` → `release()`；与旧版 analyzer 模式（`create()/destroy()`，API 9 已废弃）不同，勿混用）。
+- 错误码（d.ts 声明）：`200` 参数校验失败/超时、`1001400001` 内存不足、`1001400002` 引擎加载失败。init/recognizeText/release 均 Promise。
 
 ### AQ2 ✅ textSearchImage（通过文本搜索图片，系统级文搜图）——`@since 26.0.0`
 
 - `@kit.CoreVisionKit` 的 `textSearchImage`，**仅 Stage 模型**；下限提升前不可用，提升后解禁。
-- 接入模型（官方开发指南）：`init()` 初始化 → `insertImage(imagePath, scope)` 将图片特征插入系统数据库（imagePath 为**沙箱路径**，scope 由应用自定义，可按库分域）→ `search(query, scope, topKey)` 返回图片沙箱路径 + 作用域 + **相似度**列表 → `deleteImage(imagePath, scope)` 单图删除、`clearData()` **清全部**。
+- 接入模型（官方开发指南 + 本机 SDK `@hms.ai.vision.textSearchImage.d.ts`，2026-12-01 核）：`init()` 初始化 → `insertImage(imagePath, scope)` 将图片特征插入系统数据库（imagePath 为**沙箱绝对路径**，scope 由应用自定义，可按库分域）→ `search(query, scope, topKey?)` 返回图片沙箱路径 + 作用域 + **相似度**列表 → `deleteImage(imagePath, scope)` 单图删除、`clearData()` **清全部**。
+- **SDK 实测约束（d.ts 声明，2026-12-01）**：scope **1-32 位、仅字母数字**——本工程 vaultId（`vault-<ts>-<n>` 含连字符）必须映射：`vaultId.replace(/[^a-zA-Z0-9]/g, '')` ≈ 20 字符，格式固定可逆；imagePath 1-128 字符；`topKey` 0-100 默认 100；相似度取值 [-1, 1]（`TextSearchResult.imageInfo.similarity`）。
+- 错误码（d.ts 声明）：`1013100001` 图片路径无效、`1013100002` 服务异常、`1013100003` 能力更新（`clearData()` 后重试）。
 - 图片约束：100px < 高/宽 < 10000px，高宽比 ≤ 10:1，建议 720p 以上。
-- ⚠️ 未核实项（v2.15 15.1 spike 承接）：索引是否跨 init 会话持久、重复 insert 幂等性、单库删除的正确清理姿势（`clearData` 清全部、疑似不能按 scope 清）、init 时机与耗时、`search` 无结果时的返回形态。
+- ⚠️ 未核实项（文档/SDK 均无法核实，**XT2 真机验收项**）：索引是否跨 init 会话持久、重复 insert 幂等性、init 时机与耗时、`search` 无结果时的返回形态、1013100003 的实际表现。设计需容忍「索引每次冷启动重建」与「索引跨会话持久」两种情况。
 
 ### AQ3 ✅ imageSuperResolution（图像超分）——`@since 26.0.0`
 
-- `@kit.CoreVisionKit` 的 `imageSuperResolution`：`ImageSRAnalyzer.create()` / `destroy()` + 逐图处理，输入输出 PixelMap。
-- 约束：16px < 高/宽 < 2048px，高宽比无要求；**官方建议处理 1024×1024 以下**，高分辨率可能出现处理超时。
-- 适用于提升图片质量、修复老照片类场景；具体方法签名与超时错误码落码前按本机 SDK 核。
+- `@kit.CoreVisionKit` 的 `imageSuperResolution`（本机 SDK `@hms.ai.vision.imageSuperResolution.d.ts`，2026-12-01 核）：**`ImageSRAnalyzer.create()` → `Promise<ImageSRAnalyzer>`**（静态方法）→ `process(request: visionBase.Request)` → `Promise<visionBase.Response>`，`Response.pixelMap` 为增强结果（`visionBase.Response` 其余字段可空）→ `destroy()` 释放。与 OCR 不同，这一能力**保留 Analyzer 实例模式**。
+- 约束：16px < 高/宽 < 2048px，高宽比无要求；**官方建议处理 1024×1024 以下**，高分辨率可能出现处理超时。输入仅支持 RGBA_8888 PixelMap。
+- 错误码（d.ts 声明）：`1018700001`（参数错误 / 超时 / 内存不足 / 引擎异常统一码）。
 
 ### AQ4 ⚠️ Kit 级边界（三能力共用，影响验收方式）
 

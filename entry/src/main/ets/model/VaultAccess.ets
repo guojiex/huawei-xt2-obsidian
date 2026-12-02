@@ -227,6 +227,15 @@ export interface VaultAccess {
   removeDir(relPath: string): void;
 
   rename(from: string, to: string): void;
+
+  /**
+   * v2.15 文搜图（textSearchImage 只收沙箱绝对路径，AQ2）：库内相对路径 → 沙箱绝对路径。
+   * 拿不到（该形态不支持，如外部授权目录）返回 null，不抛；上层据此跳过索引，不按 kind 分叉。
+   */
+  absolutePathFor(relPath: string): string | null;
+
+  /** 沙箱绝对路径 → 库内相对路径；不在本库内或不支持返回 null，不抛。 */
+  relPathForAbsolute(absPath: string): string | null;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -629,6 +638,29 @@ export class SandboxVaultAccess implements VaultAccess {
     this.fsImpl.renameSync(this.abs(from), this.abs(to));
   }
 
+  absolutePathFor(relPath: string): string | null {
+    try {
+      return this.root.resolve(relPath);
+    } catch {
+      return null;
+    }
+  }
+
+  relPathForAbsolute(absPath: string): string | null {
+    let rootAbs: string;
+    try {
+      rootAbs = this.root.resolve('');
+    } catch {
+      return null;
+    }
+    const prefix: string = rootAbs.endsWith('/') ? rootAbs : rootAbs + '/';
+    if (!absPath.startsWith(prefix)) {
+      return null;
+    }
+    const rel: string = absPath.substring(prefix.length);
+    return rel.length > 0 ? rel : null;
+  }
+
   /* --- 内部 --- */
 
   /** 原始子项名（不做过滤）；列不到就当空目录，避免把 UI 拖崩。 */
@@ -1001,6 +1033,15 @@ export class ExternalVaultAccess implements VaultAccess {
         throwExternalFailure(raw, '重命名');
       }
     });
+  }
+
+  /** 外部授权目录没有沙箱绝对路径（硬约束 14）：文搜图索引对其自然跳过。 */
+  absolutePathFor(relPath: string): string | null {
+    return null;
+  }
+
+  relPathForAbsolute(absPath: string): string | null {
+    return null;
   }
 
   /**

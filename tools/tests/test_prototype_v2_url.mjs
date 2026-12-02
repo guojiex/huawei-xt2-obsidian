@@ -296,9 +296,44 @@ test('quick search aggregates filename and content matches without mode tabs',()
  f.run('renderQuickSearch()');
  assert(!f.get('quickSearchEmpty').classList.contains('hidden'));
  assert.equal(f.get('quickSearchEmpty').textContent,'没有匹配的笔记');
- f.get('quickSearchInput').value='';
- f.run('renderQuickSearch()');
- assert.equal(f.get('quickSearchLabel').textContent,'最近打开');
+  f.get('quickSearchInput').value='';
+  f.run('renderQuickSearch()');
+  assert.equal(f.get('quickSearchLabel').textContent,'最近打开');
+});
+test('image viewer AI tools demo and seaside image hit (v2.15)',()=>{
+  const f=fixture();
+  // 图片命中段：示例词「海边」触发（真机由 textSearchImage 提供）
+  f.run("notes.push({id:'seaside_demo',vault:'reading',title:'海边随记',folder:'',tag:'',text:'![海边](attachments/海边.jpg)',deleted:false})");
+  f.run('openQuickSearch()');
+  f.get('quickSearchInput').value='海边';
+  f.run('renderQuickSearch()');
+  const results=f.get('quickSearchResults').innerHTML;
+  assert(results.includes('图片命中')&&results.includes('attachments/海边.jpg'));
+  // 查看器工具位：提取文字 → 结果面板 → 插入笔记
+  f.run("openImageViewer({src:'data:image/png;base64,x',alt:'海边',focus(){}})");
+  assert(f.get('imageViewerDialog').open);
+  f.get('ocrImageButton').onclick();
+  assert(!f.get('ocrResultPanel').classList.contains('hidden'));
+  assert(f.get('ocrResultText').textContent.length>0);
+  const before=f.run('note(current).text');
+  f.get('ocrInsertButton').onclick();
+  assert(f.run('note(current).text').length>before.length);
+  assert(!f.get('imageViewerDialog').open);
+  // 增强清晰度：确认面板 → 取消保持零变化 → 再次确认保存
+  f.run("openImageViewer({src:'data:image/png;base64,x',alt:'海边',focus(){}})");
+  f.get('enhanceImageButton').onclick();
+  assert(!f.get('enhancePanel').classList.contains('hidden'));
+  f.get('enhanceCancelButton').onclick();
+  assert(f.get('enhancePanel').classList.contains('hidden'));
+  f.get('enhanceImageButton').onclick();
+  f.get('enhanceSaveButton').onclick();
+  assert(!f.get('imageViewerDialog').open);
+  // 关闭查看器后工具面板复位
+  f.run("openImageViewer({src:'data:image/png;base64,x',alt:'海边',focus(){}})");
+  f.get('ocrImageButton').onclick();
+  f.get('closeImageViewer').onclick();
+  assert(f.get('ocrResultPanel').classList.contains('hidden'));
+  assert(f.get('enhancePanel').classList.contains('hidden'));
 });
 test('URL overrides other browser width preferences and keeps collapsed folders and scroll position',()=>{
  const f=fixture();f.run("folderState['reading/10_写作']=false;$('writingScroll').scrollTop=120;syncUrl()");const storage=new Map([['xt2-prototype-v2-widths',JSON.stringify({nav:.7,content:.2})]]);const g=fixture(f.href(),storage);assert.equal(g.run('widths.nav'),.3333);assert.equal(g.run("folderState['reading/10_写作']"),false);assert.equal(g.get('writingScroll').scrollTop,120);

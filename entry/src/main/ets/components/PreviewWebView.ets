@@ -396,6 +396,20 @@ class PreviewNativeProxy {
   simpleFormatUnsupportedHandler: () => void = () => {};
   simpleTextFocusChangeHandler: (focused: boolean) => void = (_focused: boolean) => {};
   noteTagClickHandler: (tagB64: string) => void = (_tagB64: string) => {};
+  /** v2.15 15.2：查看器 OCR 请求（requestId + 库内相对图片路径） */
+  imageOcrRequestHandler: (requestId: number, relPath: string) => void =
+    (_requestId: number, _relPath: string) => {};
+  /** v2.15 15.3：查看器超分请求（requestId + 库内相对图片路径） */
+  imageSuperResRequestHandler: (requestId: number, relPath: string) => void =
+    (_requestId: number, _relPath: string) => {};
+  /** v2.15 15.3：超分结果确认保存（requestId 与 requestImageSuperRes 配对） */
+  enhancedImageConfirmHandler: (requestId: number) => void = (_requestId: number) => {};
+  /** v2.15 15.3：放弃增强结果（requestId 配对；ArkTS 侧释放暂存 PixelMap） */
+  enhancedImageCancelHandler: (requestId: number) => void = (_requestId: number) => {};
+  /** v2.15 15.2：OCR 文本复制（走系统剪贴板） */
+  ocrCopyHandler: (text: string) => void = (_text: string) => {};
+  /** v2.15 15.2：OCR 文本插入正文（走既有 insertText 链路） */
+  ocrInsertHandler: (text: string) => void = (_text: string) => {};
 
   readAsset(relB64: string): string {
     return this.readAssetHandler(relB64);
@@ -512,6 +526,56 @@ class PreviewNativeProxy {
   /** v2.11 211.5：预览标签 chip 点击（base64 标签值），Index 侧消费进入标签过滤。 */
   onNoteTagClick(tagB64: string): void {
     this.noteTagClickHandler(tagB64);
+  }
+
+  /** v2.15 15.2：Web 侧查看器 OCR 请求；requestId 非法直接忽略（结果无法配对）。 */
+  requestImageOcr(requestId: number, relB64: string): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.imageOcrRequestHandler(requestId, BridgeCodec.decode(relB64));
+  }
+
+  /** v2.15 15.3：Web 侧查看器超分请求；requestId 非法直接忽略。 */
+  requestImageSuperRes(requestId: number, relB64: string): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.imageSuperResRequestHandler(requestId, BridgeCodec.decode(relB64));
+  }
+
+  /** v2.15 15.3：确认保存增强图（两阶段第二段；ArkTS 侧落盘并回写引用）。 */
+  confirmSaveEnhancedImage(requestId: number): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.enhancedImageConfirmHandler(requestId);
+  }
+
+  /** v2.15 15.3：取消/放弃增强图（ArkTS 侧释放暂存 PixelMap）。 */
+  cancelEnhancedImage(requestId: number): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.enhancedImageCancelHandler(requestId);
+  }
+
+  /** v2.15 15.2：OCR 面板「复制」；解码失败静默（面板停在当前状态，可重按）。 */
+  copyOcrText(textB64: string): void {
+    try {
+      this.ocrCopyHandler(BridgeCodec.decode(textB64));
+    } catch {
+      return;
+    }
+  }
+
+  /** v2.15 15.2：OCR 面板「插入笔记」；解码失败静默。 */
+  insertOcrText(textB64: string): void {
+    try {
+      this.ocrInsertHandler(BridgeCodec.decode(textB64));
+    } catch {
+      return;
+    }
   }
 }
 
@@ -699,6 +763,33 @@ class PreviewImpl {
 
   setShareCaptureScrollTop(id: number, top: number): void {
     this.enqueue(`window.__mdpreview.setShareCaptureScrollTop(${id},${top})`);
+  }
+
+  /** v2.15 15.2：OCR 结果回送（textB64/messageB64 均为 base64，插值安全）。 */
+  deliverImageOcrResult(requestId: number, ok: boolean, textB64: string, messageB64: string): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.enqueue(`window.__mdpreview.onImageOcrResult(${requestId},${ok},'${textB64}','${messageB64}')`);
+  }
+
+  /**
+   * v2.15 15.3：超分结果回送。dataUri 为 data:image/*;base64, 字面量，
+   * 仅含安全字符可直接插值；体积可达数 MB，与 setContent 全文 b64 同链路（已验证可行）。
+   */
+  deliverImageSuperResResult(requestId: number, ok: boolean, dataUri: string, messageB64: string): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.enqueue(`window.__mdpreview.onImageSuperResResult(${requestId},${ok},'${dataUri}','${messageB64}')`);
+  }
+
+  /** v2.15 15.3：增强图保存结果回送。 */
+  deliverEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void {
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return;
+    }
+    this.enqueue(`window.__mdpreview.onEnhancedImageSaved(${requestId},${ok},'${messageB64}')`);
   }
 
   /** Install a fixed click delegate; link targets travel through the existing JS proxy. */
@@ -905,6 +996,21 @@ export class PreviewBridge {
 
   insertText(text: string): void {
     this.impl?.insertText(text);
+  }
+
+  /** v2.15 15.2：OCR 结果回送 Web（Index 侧处理后调用）。 */
+  deliverImageOcrResult(requestId: number, ok: boolean, textB64: string, messageB64: string): void {
+    this.impl?.deliverImageOcrResult(requestId, ok, textB64, messageB64);
+  }
+
+  /** v2.15 15.3：超分结果回送 Web（dataUri 直传，Web 侧直接展示）。 */
+  deliverImageSuperResResult(requestId: number, ok: boolean, dataUri: string, messageB64: string): void {
+    this.impl?.deliverImageSuperResResult(requestId, ok, dataUri, messageB64);
+  }
+
+  /** v2.15 15.3：增强图保存结果回送 Web。 */
+  deliverEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void {
+    this.impl?.deliverEnhancedImageSaved(requestId, ok, messageB64);
   }
 
   requestEditableContent(): Promise<string> {
@@ -1131,6 +1237,20 @@ export struct PreviewWebView {
   onSimpleTextFocusChange: (focused: boolean) => void = (_focused: boolean) => {};
   /** v2.11 211.5：预览标签 chip 点击回调，参数为标签书写形式（不含 #）。 */
   onNoteTagClick: (tag: string) => void = (_tag: string) => {};
+  /** v2.15 15.2：查看器 OCR 请求（relPath 为库内相对路径，已解码）。 */
+  onImageOcrRequest: (requestId: number, relPath: string) => void =
+    (_requestId: number, _relPath: string) => {};
+  /** v2.15 15.3：查看器超分请求（relPath 为库内相对路径，已解码）。 */
+  onImageSuperResRequest: (requestId: number, relPath: string) => void =
+    (_requestId: number, _relPath: string) => {};
+  /** v2.15 15.3：超分结果确认保存（Index 侧落盘 + 回写引用 + 刷新）。 */
+  onEnhancedImageConfirm: (requestId: number) => void = (_requestId: number) => {};
+  /** v2.15 15.3：放弃增强结果（Index 侧释放暂存 PixelMap）。 */
+  onEnhancedImageCancel: (requestId: number) => void = (_requestId: number) => {};
+  /** v2.15 15.2：OCR 文本复制（Index 侧走系统剪贴板）。 */
+  onOcrCopy: (text: string) => void = (_text: string) => {};
+  /** v2.15 15.2：OCR 文本插入正文（Index 侧走既有 insertText 链路）。 */
+  onOcrInsert: (text: string) => void = (_text: string) => {};
   onLockedContentTap: (anchor: PreviewBlockAnchor | null) => void =
     (_anchor: PreviewBlockAnchor | null) => {};
   /** Web 组件标识，供单张长图的视口分段截图定位。 */
@@ -1244,6 +1364,25 @@ export struct PreviewWebView {
     this.proxy.noteTagClickHandler = (tagB64: string): void => {
       this.handleNoteTagClick(tagB64);
     };
+    // v2.15 图片 AI 工具箱：Web 侧请求转发给父级（relB64 已在 Proxy 层解码为 relPath）
+    this.proxy.imageOcrRequestHandler = (requestId: number, relPath: string): void => {
+      this.onImageOcrRequest(requestId, relPath);
+    };
+    this.proxy.imageSuperResRequestHandler = (requestId: number, relPath: string): void => {
+      this.onImageSuperResRequest(requestId, relPath);
+    };
+    this.proxy.enhancedImageConfirmHandler = (requestId: number): void => {
+      this.onEnhancedImageConfirm(requestId);
+    };
+    this.proxy.enhancedImageCancelHandler = (requestId: number): void => {
+      this.onEnhancedImageCancel(requestId);
+    };
+    this.proxy.ocrCopyHandler = (text: string): void => {
+      this.onOcrCopy(text);
+    };
+    this.proxy.ocrInsertHandler = (text: string): void => {
+      this.onOcrInsert(text);
+    };
     this.bridge.onEditableContentChange = (content: string): void => {
       this.onEditableContentChange(content);
     };
@@ -1353,7 +1492,8 @@ export struct PreviewWebView {
           'onLockedBlockSelection', 'onPreviewZoomChange', 'onCodeBlockEdit', 'onTableActionMessage',
           'onCodeBlockEditingChange',
           'onCopyCodeBlockContent', 'onCodeBlockCopyFailed', 'onSimpleFormatUnsupported', 'onSimpleTextFocusChange',
-          'onNoteTagClick']);
+          'onNoteTagClick', 'requestImageOcr', 'requestImageSuperRes',
+          'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText']);
       this.proxyRegistered = true;
       hilog.info(PREVIEW_DOMAIN, PREVIEW_TAG, '__arkts 代理已注册（readAsset）');
     } catch (_error) {

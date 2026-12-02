@@ -50,6 +50,9 @@ test('restore rejects an occupied original path before reading or replacing the 
     },
     FullTextSearchService: { noteRestored() { calls.push('search-restored'); } },
     WikiLinkService: { pathAdded() { calls.push('wiki-path-added'); } },
+    VisionIndexSync: {
+      reindexExclusiveImagesOfRestoredNote() { calls.push('vision-reindex'); }
+    },
     hilog: { info() { calls.push('log-restored'); } },
     TRASH_DOMAIN: 0,
     TRASH_TAG: 'TrashService'

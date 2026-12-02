@@ -23,7 +23,7 @@ import { Breakpoint } from '../model/Breakpoint';
 import { FocusRequest } from '../common/FocusRequest';
 import { SAMPLE_VAULT_ID, sanitizeVaultName, VaultEntry } from '../model/Vault';
 import { GIT_IMPORTING_SUFFIX, VaultRegistry } from '../model/VaultRegistry';
-import { VaultDirChild } from '../model/VaultAccess';
+import { VaultAccess, VaultDirChild } from '../model/VaultAccess';
 import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
@@ -125,6 +125,12 @@ import { ApplicationBackupOutcome, ApplicationBackupService } from '../model/App
 import { AgentConfigStore } from '../model/AgentConfigStore';
 import { SearchOutcome, TagCountRow } from '../model/SearchStore';
 import { CrossVaultSearchOutcome, CrossVaultSearchService } from '../model/CrossVaultSearchService';
+import { CoreVisionService, SuperResPreview } from '../model/CoreVisionService';
+import { VisionImageHit } from '../model/CoreVisionTypes';
+import { ImageReferenceScan } from '../model/ImageReferenceScan';
+import { VisionIndexSync } from '../model/VisionIndexSync';
+import { BridgeCodec } from '../common/BridgeCodec';
+import { textSearchImage } from '@kit.CoreVisionKit';
 import {
   ExternalDirectoryGrant,
   ExternalDirectorySelection,
@@ -261,6 +267,28 @@ interface TableEditUndoState {
 interface NoteNavEntry {
   pane: string;
   path: string;
+}
+
+/**
+ * v2.15 15.2/15.3：查看器图片工具请求上下文 —— requestId 配对，
+ * 超分「增强预览 → 确认保存」两阶段之间持有增强 PixelMap 的内存句柄。
+ */
+class ImageToolRequestContext {
+  pane: string;
+  vaultId: string;
+  notePath: string;
+  /** 发起增强时的原图库内相对路径（web 侧 vaultRelB64 解码产物，与引用扫描同口径）。 */
+  imageRelPath: string;
+  /** CoreVisionService 暂存的增强结果句柄；确认 / 取消 / 失败时归还。 */
+  pixelMapId: number;
+
+  constructor(pane: string, vaultId: string, notePath: string, imageRelPath: string, pixelMapId: number) {
+    this.pane = pane;
+    this.vaultId = vaultId;
+    this.notePath = notePath;
+    this.imageRelPath = imageRelPath;
+    this.pixelMapId = pixelMapId;
+  }
 }
 
 /** v2.9 链接跳转返回历史上限：超出丢最旧一条（会话级内存态，不持久化）。 */
@@ -661,6 +689,8 @@ struct Index {
   /** 「以编辑区为准」一次性放行键（v1.70 AC-01）：仅下一次对应栏保存尝试有效，保存结束即清除。 */
   private editorMismatchApprovalKey: string = '';
   private lastDraftRecoveryNoticeKey: string = '';
+  /** v2.15 图片工具：requestId → 请求上下文（超分两阶段之间持有增强结果句柄）。 */
+  private imageToolContexts: Map<number, ImageToolRequestContext> = new Map();
 
   /**
    * M3 预览（3.1/3.2）：marked 渲染器跑在 PreviewWebView 里，本页做「编辑 → 预览」联动。
@@ -738,6 +768,12 @@ struct Index {
       void this.loadAgentKitSlot();
     }
     this.refreshFromRegistry();
+    // v2.15 15.4：文搜图索引同步失败 → RecentError（不阻塞附件落库主链路；不带路径，硬约束 16）。
+    VisionIndexSync.setFailureListener((kind: string, code: number): void => {
+      this.recordBackgroundFailure('note', 'save', 'unknown', 'completed_with_warning', 'retry', code,
+        kind === 'insert' ? '附件图片写入文搜图索引失败，可在下次落库时重建'
+          : '附件图片移出文搜图索引失败');
+    });
     this.ensureEditorPreferenceStore();
     this.showLineNumbers = (this.editorPreferenceStore as EditorPreferenceStore).showLineNumbers();
     this.followPreviewEnabled = (this.editorPreferenceStore as EditorPreferenceStore).followPreview();
@@ -6314,6 +6350,8 @@ struct Index {
         if (context !== null) {
           context.onImageReplaced(replacement);
         }
+        // v2.15 15.4：替换成功，附件入文搜图索引（静默失败，不阻塞主链路）。
+        VisionIndexSync.indexImageSilently(registry, vaultId, imported.assetPath);
         return;
       }
       if (this.experienceMode === 'simple') {
@@ -6321,6 +6359,8 @@ struct Index {
       } else {
         editorBridge.insertText(imported.markdownReference);
       }
+      // v2.15 15.4：插入成功，附件入文搜图索引（静默失败，不阻塞主链路）。
+      VisionIndexSync.indexImageSilently(registry, vaultId, imported.assetPath);
     } catch (error) {
       this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
         '图片导入或引用插入未完成；请重新打开笔记并检查附件后，再决定是否重试。');
@@ -6331,6 +6371,249 @@ struct Index {
         this.imagePickerBusy = false;
       }
     }
+  }
+
+  /** v2.15：取扩展名（小写、不含点）；无扩展名返回空串。 */
+  private imageFileExtension(relPath: string): string {
+    const slash: number = relPath.lastIndexOf('/');
+    const dot: number = relPath.lastIndexOf('.');
+    if (dot <= slash) {
+      return '';
+    }
+    return relPath.substring(dot + 1).toLowerCase();
+  }
+
+  private parentDirectoryOf(path: string): string {
+    const slash: number = path.lastIndexOf('/');
+    return slash >= 0 ? path.substring(0, slash) : '';
+  }
+
+  /**
+   * v2.15：库内相对路径 → 沙箱绝对路径（Core Vision Kit 只吃沙箱绝对路径，AQ1/AQ3）。
+   * 外部授权库没有绝对路径，返回 null —— 整条图片工具链隐式仅沙箱库，
+   * 上层不按 vault kind 分叉（硬约束 14）。
+   */
+  private vaultAbsolutePathFor(vaultId: string, relPath: string): string | null {
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return null;
+    }
+    try {
+      return VaultRegistry.get().accessFor(vaultId).absolutePathFor(relPath);
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  /** v2.15 15.2：查看器「提取文字」—— 识别 → 结果回推（正文零改动；失败通用文案）。 */
+  private async handleImageOcrRequest(pane: string, requestId: number, relPath: string): Promise<void> {
+    const bridge: PreviewBridge = this.previewBridgeForPane(pane);
+    const vaultId: string = this.currentVaultId;
+    const notePath: string = this.paneFilePath(pane);
+    if (vaultId.length === 0 || notePath.length === 0) {
+      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('当前笔记不可用'));
+      return;
+    }
+    const absPath: string | null = this.vaultAbsolutePathFor(vaultId, relPath);
+    if (absPath === null || absPath.length === 0) {
+      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('图片不可用，无法识别'));
+      return;
+    }
+    try {
+      const text: string = await CoreVisionService.recognizeImageText(absPath);
+      bridge.deliverImageOcrResult(requestId, true, BridgeCodec.encode(text), '');
+    } catch (_error) {
+      // 识别失败正文零改动；失败细节不跨桥（隐私红线，硬约束 16）。
+      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('识别失败，请重试'));
+    }
+  }
+
+  /** v2.15 15.3：查看器「增强清晰度」—— 增强预览回推（原文件不动；确认保存为第二阶段）。 */
+  private async handleImageSuperResRequest(pane: string, requestId: number,
+    relPath: string): Promise<void> {
+    const bridge: PreviewBridge = this.previewBridgeForPane(pane);
+    const vaultId: string = this.currentVaultId;
+    const notePath: string = this.paneFilePath(pane);
+    if (vaultId.length === 0 || notePath.length === 0) {
+      bridge.deliverImageSuperResResult(requestId, false, '', BridgeCodec.encode('当前笔记不可用'));
+      return;
+    }
+    const absPath: string | null = this.vaultAbsolutePathFor(vaultId, relPath);
+    if (absPath === null || absPath.length === 0) {
+      bridge.deliverImageSuperResResult(requestId, false, '', BridgeCodec.encode('图片不可用，无法增强'));
+      return;
+    }
+    try {
+      const preferPng: boolean = this.imageFileExtension(relPath) === 'png';
+      const preview: SuperResPreview = await CoreVisionService.enhanceImage(absPath, preferPng);
+      this.imageToolContexts.set(requestId,
+        new ImageToolRequestContext(pane, vaultId, notePath, relPath, preview.pixelMapId));
+      bridge.deliverImageSuperResResult(requestId, true, preview.dataUri, '');
+    } catch (_error) {
+      // 超时 / 失败：原图与引用零变化（增强结果未落盘），仅提示可重试。
+      bridge.deliverImageSuperResResult(requestId, false, '',
+        BridgeCodec.encode('增强失败，原图未变化，可重试'));
+    }
+  }
+
+  /**
+   * v2.15 15.3：确认保存增强结果 —— 引用扫描在写附件**之前**（无引用直接失败，
+   * 零半状态）→ v1.3 管线落库 → saveNoteIfUnchanged 更新引用（AtomicFile + STALE 守卫）
+   * → 入文搜图索引 → 刷新工作区。任何一步失败清理刚写的附件，原图与引用保持零变化。
+   */
+  private async handleEnhancedImageConfirm(requestId: number): Promise<void> {
+    const context: ImageToolRequestContext | undefined = this.imageToolContexts.get(requestId);
+    if (context === undefined) {
+      // 未知请求（上下文已被取消 / 清理），无配对面可回。
+      return;
+    }
+    this.imageToolContexts.delete(requestId);
+    const bridge: PreviewBridge = this.previewBridgeForPane(context.pane);
+    const registry: VaultRegistry = VaultRegistry.get();
+    if (context.vaultId !== this.currentVaultId ||
+      context.notePath !== this.paneFilePath(context.pane)) {
+      void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
+      bridge.deliverEnhancedImageSaved(requestId, false,
+        BridgeCodec.encode('当前笔记已变化，未保存增强图'));
+      return;
+    }
+    if (WorkspaceEditGuard.isUnsaved(context.vaultId, context.notePath)) {
+      // 未保存编辑在后续自动保存时会覆盖引用更新，先拒绝（用户保存后可重试）。
+      void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
+      bridge.deliverEnhancedImageSaved(requestId, false,
+        BridgeCodec.encode('当前笔记有未保存的修改，请先保存后再保存增强图'));
+      return;
+    }
+    let importedAssetPath: string = '';
+    try {
+      const expected: string | null = NoteService.tryReadNote(registry, context.vaultId, context.notePath);
+      if (expected === null) {
+        void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
+        bridge.deliverEnhancedImageSaved(requestId, false,
+          BridgeCodec.encode('当前笔记读取失败，未保存增强图'));
+        return;
+      }
+      const noteDir: string = this.parentDirectoryOf(context.notePath);
+      if (!ImageReferenceScan.isReferenced(expected, noteDir, context.imageRelPath)) {
+        // 引用扫描先行：磁盘上已无该图引用，写附件只会制造孤儿 → 直接失败，不落任何文件。
+        void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
+        bridge.deliverEnhancedImageSaved(requestId, false,
+          BridgeCodec.encode('图片引用已变化，未保存增强图'));
+        return;
+      }
+      const preferPng: boolean = this.imageFileExtension(context.imageRelPath) === 'png';
+      const bytes: Uint8Array =
+        await CoreVisionService.takeEnhancedBytes(context.pixelMapId, preferPng);
+      if (bytes.length === 0) {
+        bridge.deliverEnhancedImageSaved(requestId, false,
+          BridgeCodec.encode('增强结果已失效，请重新增强'));
+        return;
+      }
+      const imported = await NoteImageService.importEnhancedImage(registry, context.vaultId,
+        context.notePath, bytes, preferPng ? 'png' : 'jpg');
+      importedAssetPath = imported.assetPath;
+      const newContent: string = ImageReferenceScan.updateReferences(expected, noteDir,
+        context.imageRelPath, imported.assetPath);
+      await NoteService.saveNoteIfUnchanged(registry, context.vaultId, context.notePath,
+        expected, newContent);
+      VisionIndexSync.indexImageSilently(registry, context.vaultId, imported.assetPath);
+      await this.refreshWorkspaceAfterXiaoyi();
+      bridge.deliverEnhancedImageSaved(requestId, true, BridgeCodec.encode('已保存增强图并更新引用'));
+    } catch (error) {
+      if (importedAssetPath.length > 0) {
+        // 保存引用失败：清掉刚写的附件半成品，原图与原引用保持零变化。
+        NoteImageService.removeImportedImage(registry, context.vaultId, importedAssetPath);
+      }
+      this.recordBackgroundFailure('note', 'save', 'unknown', 'not_completed', 'retry');
+      bridge.deliverEnhancedImageSaved(requestId, false,
+        BridgeCodec.encode('保存增强图失败，原图与引用未变化，可重试'));
+    }
+  }
+
+  /** v2.15 15.3：取消保存增强结果 —— 释放暂存 PixelMap，原图与引用零变化。 */
+  private handleEnhancedImageCancel(requestId: number): void {
+    const context: ImageToolRequestContext | undefined = this.imageToolContexts.get(requestId);
+    if (context === undefined) {
+      return;
+    }
+    this.imageToolContexts.delete(requestId);
+    void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
+  }
+
+  /**
+   * v2.15 15.2：OCR「插入笔记」—— 走既有 insertText 链路（简单模式预览、专业模式编辑器），
+   * 保证插入的文本与编辑 / 保存来自同一编辑状态。
+   */
+  private insertOcrTextIntoPane(pane: string, text: string): void {
+    if (text.length === 0) {
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const notePath: string = this.paneFilePath(pane);
+    if (vaultId.length === 0 || notePath.length === 0) {
+      promptAction.showToast({ message: '当前笔记不可用，未插入' });
+      return;
+    }
+    const editorBridge: EditorBridge = this.editorBridgeForPane(pane);
+    const previewBridge: PreviewBridge = this.previewBridgeForPane(pane);
+    if (this.experienceMode === 'simple' ? !previewBridge.ready : !editorBridge.ready) {
+      promptAction.showToast({ message: '编辑器尚未就绪，请稍后重试' });
+      return;
+    }
+    const insertion: string = '\n' + text + '\n';
+    if (this.experienceMode === 'simple') {
+      previewBridge.insertText(insertion);
+    } else {
+      editorBridge.insertText(insertion);
+    }
+  }
+
+  /**
+   * v2.15 15.4：文搜图检索当前库（scope=vaultId）—— 命中按 relPath 去重（容忍
+   * AQ2 未核实的重复 insert 幂等性）并补全引用笔记；外部库无索引自然返回空。
+   * 失败抛错，由快切面板降级提示。
+   */
+  private async searchVaultImages(query: string): Promise<VisionImageHit[]> {
+    const vaultId: string = this.currentVaultId;
+    const trimmed: string = query.trim();
+    if (vaultId.length === 0 || trimmed.length === 0) {
+      return [];
+    }
+    const registry: VaultRegistry = VaultRegistry.get();
+    const access: VaultAccess = registry.accessFor(vaultId);
+    const images: textSearchImage.ImageObject[] =
+      await CoreVisionService.searchImagesByText(trimmed, vaultId);
+    const notes: string[] = FileTree.allNotesOf(access);
+    const noteContents: string[] = [];
+    const noteDirs: string[] = [];
+    for (let i = 0; i < notes.length; i++) {
+      noteContents.push(NoteService.tryReadNote(registry, vaultId, notes[i]) ?? '');
+      noteDirs.push(this.parentDirectoryOf(notes[i]));
+    }
+    const hits: VisionImageHit[] = [];
+    const seenRelPaths: string[] = [];
+    const limit: number = Math.min(images.length, 30);
+    for (let i = 0; i < limit; i++) {
+      const relPath: string | null = access.relPathForAbsolute(images[i].imagePath);
+      if (relPath === null || relPath.length === 0 || seenRelPaths.indexOf(relPath) >= 0) {
+        continue;
+      }
+      seenRelPaths.push(relPath);
+      let noteRelPath: string = '';
+      for (let j = 0; j < notes.length; j++) {
+        if (noteContents[j].length > 0 &&
+          ImageReferenceScan.isReferenced(noteContents[j], noteDirs[j], relPath)) {
+          noteRelPath = notes[j];
+          break;
+        }
+      }
+      const hit: VisionImageHit = {
+        imageRelPath: relPath,
+        similarity: images[i].similarity,
+        noteRelPath: noteRelPath
+      };
+      hits.push(hit);
+    }
+    return hits;
   }
 
   /** 状态栏右侧读数：形态 · vp · FS:N（有折痕时追加 · C:x,y，px 在此换算成 vp） */
@@ -6602,6 +6885,14 @@ struct Index {
           }
         },
         (): void => {
+          // v2.15 15.4：整库删除前清文搜图索引 —— 必须赶在 reg.remove 之前收口
+          //（注册表移除后 accessFor(id) 即失效，路径无法再解析；索引失败不阻塞删库）。
+          try {
+            VisionIndexSync.deleteImagesSilently(reg, id,
+              VisionIndexSync.imageRelPathsUnder(reg.accessFor(id).snapshot(), '', true));
+          } catch (_indexError) {
+            hilog.warn(DOMAIN, TAG, '删库前清理文搜图索引失败');
+          }
           AgentRuntime.forgetVault(id, reg);
           reg.remove(id);
           // 注册表已移除该库。必须**同步**、且赶在 refreshFromRegistry() 触发重渲染之前
@@ -7585,6 +7876,10 @@ struct Index {
             onVaultStart: (vaultName: string) => void): Promise<CrossVaultSearchOutcome> => {
             return CrossVaultSearchService.run(VaultRegistry.get(), this.vaults,
               this.currentVaultId, query, mode, onVaultStart);
+          },
+          // v2.15 15.4：文搜图检索当前库（scope=vaultId，不做跨库）。
+          searchImages: (query: string): Promise<VisionImageHit[]> => {
+            return this.searchVaultImages(query);
           },
           cancelAllVaultSearch: (): void => {
             CrossVaultSearchService.cancel();
@@ -9437,6 +9732,25 @@ struct Index {
             onWikiLinkClick: (target: string): void => { void this.handleWikiLinkClick(target, 'right'); },
             onVaultLinkClick: (href: string): void => { this.handleVaultLinkClick(href, 'right'); },
             onNoteTagClick: (tag: string): void => { this.handleNoteTagClick(tag); },
+            // v2.15 图片 AI 工具箱（15.2/15.3）
+            onImageOcrRequest: (requestId: number, relPath: string): void => {
+              void this.handleImageOcrRequest('right', requestId, relPath);
+            },
+            onImageSuperResRequest: (requestId: number, relPath: string): void => {
+              void this.handleImageSuperResRequest('right', requestId, relPath);
+            },
+            onEnhancedImageConfirm: (requestId: number): void => {
+              void this.handleEnhancedImageConfirm(requestId);
+            },
+            onEnhancedImageCancel: (requestId: number): void => {
+              this.handleEnhancedImageCancel(requestId);
+            },
+            onOcrCopy: (text: string): void => {
+              void this.copyTextToPasteboard(text, '文字');
+            },
+            onOcrInsert: (text: string): void => {
+              this.insertOcrTextIntoPane('right', text);
+            },
             onEditableContentChange: (content: string): void => {
               this.handleSimplePreviewEdit('right', content);
             },
@@ -9689,6 +10003,25 @@ struct Index {
           },
           onNoteTagClick: (tag: string): void => {
             this.handleNoteTagClick(tag);
+          },
+          // v2.15 图片 AI 工具箱（15.2/15.3）
+          onImageOcrRequest: (requestId: number, relPath: string): void => {
+            void this.handleImageOcrRequest('left', requestId, relPath);
+          },
+          onImageSuperResRequest: (requestId: number, relPath: string): void => {
+            void this.handleImageSuperResRequest('left', requestId, relPath);
+          },
+          onEnhancedImageConfirm: (requestId: number): void => {
+            void this.handleEnhancedImageConfirm(requestId);
+          },
+          onEnhancedImageCancel: (requestId: number): void => {
+            this.handleEnhancedImageCancel(requestId);
+          },
+          onOcrCopy: (text: string): void => {
+            void this.copyTextToPasteboard(text, '文字');
+          },
+          onOcrInsert: (text: string): void => {
+            this.insertOcrTextIntoPane('left', text);
           },
           onEditableContentChange: (content: string): void => {
             this.handleSimplePreviewEdit('left', content);

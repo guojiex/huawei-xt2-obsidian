@@ -267,14 +267,38 @@ const html = `<!doctype html>
     background: var(--image-viewer-bg);
   }
   .image-viewer.hidden { display: none; }
-  .image-viewer-toolbar { display: flex; justify-content: flex-end; flex: none; }
-  #image-viewer-close {
+  .image-viewer-toolbar { display: flex; justify-content: flex-end; gap: var(--s2); flex: none; }
+  .image-viewer-toolbar button {
     min-height: var(--touch); padding: 0 var(--s3); border: var(--stroke) solid var(--line);
     border-radius: var(--small-r); background: var(--paper); color: var(--ink);
     font: inherit;
   }
+  .image-viewer-toolbar button:disabled { opacity: .45; }
+  .image-viewer-toolbar button[hidden] { display: none; }
   .image-viewer-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   #image-viewer-full { display: block; max-width: 100%; width: auto; height: auto; margin: 0 auto; }
+  /* v2.15 图片 AI 工具箱：OCR 结果面板与超分保存条（浮层，不与滚动区抢空间）。 */
+  .image-viewer-panel {
+    flex: none; max-height: 40%; overflow: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; gap: var(--s2);
+    padding: var(--s3); border: var(--stroke) solid var(--line);
+    border-radius: var(--small-r); background: var(--paper); color: var(--ink);
+  }
+  .image-viewer-panel.hidden { display: none; }
+  .image-viewer-panel-bar { display: flex; align-items: center; gap: var(--s2); flex: none; }
+  .image-viewer-panel-bar span { font-size: var(--small); color: var(--muted); flex: 1; }
+  .image-viewer-panel-bar button {
+    min-height: var(--touch); padding: 0 var(--s3); border: var(--stroke) solid var(--line);
+    border-radius: var(--small-r); background: var(--paper); color: var(--ink);
+    font: inherit; font-size: var(--small);
+  }
+  .image-viewer-panel-bar button:disabled { opacity: .45; }
+  .image-viewer-panel-bar button[hidden] { display: none; }
+  #image-viewer-ocr-text {
+    margin: 0; white-space: pre-wrap; word-break: break-word;
+    font: inherit; font-size: var(--body); line-height: var(--leading);
+  }
+  #image-viewer-ocr-text.hidden { display: none; }
   #content a { color: var(--blue); text-decoration: none; }
   #content input[type="checkbox"] { accent-color: var(--blue); width: 15px; height: 15px; vertical-align: -2px; margin-right: var(--s1); }
   /* 空笔记占位不居中、不下沉（2026-11-09 修复）：可编辑态就是正文起点，必须贴顶左对齐，
@@ -347,9 +371,29 @@ ${previewZoomOptions}
   </button>
 </div>
 <div id="image-viewer" class="image-viewer hidden" role="dialog" aria-modal="true" aria-label="完整图片">
-  <div class="image-viewer-toolbar"><button id="image-viewer-close">关闭图片</button></div>
+  <div class="image-viewer-toolbar">
+    <button id="image-viewer-ocr" type="button" title="识别图片中的文字" hidden>提取文字</button>
+    <button id="image-viewer-superres" type="button" title="增强图片清晰度" hidden>增强清晰度</button>
+    <button id="image-viewer-close" type="button">关闭图片</button>
+  </div>
   <div id="image-viewer-scroll" class="image-viewer-scroll" tabindex="0" aria-label="完整图片，可滚动查看">
     <img id="image-viewer-full" alt="">
+  </div>
+  <div id="image-viewer-ocr-panel" class="image-viewer-panel hidden" role="region" aria-label="文字识别结果">
+    <div class="image-viewer-panel-bar">
+      <span id="image-viewer-ocr-status">识别中…</span>
+      <button id="image-viewer-ocr-copy" type="button" disabled>复制</button>
+      <button id="image-viewer-ocr-insert" type="button" disabled>插入笔记</button>
+      <button id="image-viewer-ocr-close" type="button">收起</button>
+    </div>
+    <pre id="image-viewer-ocr-text" class="hidden"></pre>
+  </div>
+  <div id="image-viewer-superres-bar" class="image-viewer-panel hidden" role="region" aria-label="增强结果">
+    <div class="image-viewer-panel-bar">
+      <span id="image-viewer-superres-status">增强中…</span>
+      <button id="image-viewer-superres-save" type="button" hidden>保存增强版</button>
+      <button id="image-viewer-superres-cancel" type="button">取消</button>
+    </div>
   </div>
 </div>
 <script>

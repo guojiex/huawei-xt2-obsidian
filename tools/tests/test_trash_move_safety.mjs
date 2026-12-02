@@ -87,6 +87,11 @@ function createHarness(options = {}) {
     },
     FullTextSearchService: { noteRemoved() { calls.push('search-removed'); } },
     WikiLinkService: { pathRemoved() { calls.push('wiki-removed'); } },
+    VisionIndexSync: {
+      deindexExclusiveImagesOfTrashedNote(_registry, _vaultId, relPath, content) {
+        calls.push(`vision-deindex:${relPath}:${content.length}`);
+      }
+    },
     hilog: {
       info() { calls.push('log-trashed'); },
       warn() { calls.push('log-verify-mismatch'); }

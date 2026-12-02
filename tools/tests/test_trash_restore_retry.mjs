@@ -74,6 +74,9 @@ function createHarness(options = {}) {
     },
     FullTextSearchService: { noteRestored() { calls.push('search-restored'); } },
     WikiLinkService: { pathAdded() { calls.push('wiki-path-added'); } },
+    VisionIndexSync: {
+      reindexExclusiveImagesOfRestoredNote() { calls.push('vision-reindex'); }
+    },
     hilog: {
       info() { calls.push('log-restored'); },
       warn() { calls.push('log-restore-mismatch'); }

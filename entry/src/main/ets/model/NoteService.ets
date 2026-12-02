@@ -20,6 +20,8 @@ import { FileTree } from './FileTree';
 import { NoteDraftService } from './NoteDraftService';
 import { FullTextSearchService } from './FullTextSearchService';
 import { WikiLinkService, WikiLinkUpdateReport } from './WikiLinkService';
+import { VaultAccess } from './VaultAccess';
+import { VisionIndexSync } from './VisionIndexSync';
 
 const NOTE_DOMAIN: number = 0x0003;
 const NOTE_TAG: string = 'NoteService';
@@ -347,6 +349,9 @@ export class NoteService {
     if (stat === null) {
       throw new Error('目标不存在或当前无法访问');
     }
+    // v2.15 15.4：删除前收好被删子树里的图片索引路径（删后就扫不到了），删除成功后同步清索引。
+    const removedImageRelPaths: string[] = VisionIndexSync.imageRelPathsUnder(
+      access.snapshot(), relPath, stat.isDir);
     if (stat.isDir) {
       // Both adapters remove the complete subtree, including hidden entries and attachments,
       // matching the existing confirmed permanent-delete behavior.
@@ -354,6 +359,7 @@ export class NoteService {
     } else {
       access.remove(relPath);
     }
+    VisionIndexSync.deleteImagesSilently(registry, vaultId, removedImageRelPaths);
     FullTextSearchService.noteRemoved(vaultId, relPath, stat.isDir);
     WikiLinkService.pathRemoved(vaultId);
     await NoteDraftService.discardPath(registry, vaultId, relPath);
@@ -391,6 +397,9 @@ export class NoteService {
       : NoteService.uniqueRelPath(registry, vaultId, target);
     const copiedDrafts: boolean = await NoteDraftService.copySubtree(
       registry, vaultId, relPath, vaultId, unique, isDir);
+    // v2.15 15.4：改名前收好子树里的图片索引路径，成功后按 from→to 重建索引。
+    const imageRelPathsBefore: string[] = VisionIndexSync.imageRelPathsUnder(
+      registry.accessFor(vaultId).snapshot(), relPath, isDir);
     try {
       registry.accessFor(vaultId).rename(relPath, unique);
     } catch (error) {
@@ -407,6 +416,7 @@ export class NoteService {
     }
     FullTextSearchService.pathRetargeted(vaultId, relPath, unique, isDir);
     WikiLinkService.pathRetargeted(vaultId);
+    NoteService.syncImageIndexRetarget(registry, vaultId, relPath, unique, isDir, imageRelPathsBefore);
     const referenceUpdates: WikiLinkUpdateReport = await WikiLinkService.rewriteReferences(
       registry, vaultId, relPath, unique, isDir, async (path: string, content: string): Promise<void> => {
         await NoteService.saveNote(registry, vaultId, path, content);
@@ -445,6 +455,9 @@ export class NoteService {
       : NoteService.uniqueRelPath(registry, vaultId, target);
     const copiedDrafts: boolean = await NoteDraftService.copySubtree(
       registry, vaultId, relPath, vaultId, unique, isDir);
+    // v2.15 15.4：移动前收好子树里的图片索引路径，成功后按 from→to 重建索引。
+    const imageRelPathsBefore: string[] = VisionIndexSync.imageRelPathsUnder(
+      registry.accessFor(vaultId).snapshot(), relPath, isDir);
     try {
       registry.accessFor(vaultId).rename(relPath, unique);
     } catch (error) {
@@ -461,11 +474,26 @@ export class NoteService {
     }
     FullTextSearchService.pathRetargeted(vaultId, relPath, unique, isDir);
     WikiLinkService.pathRetargeted(vaultId);
+    NoteService.syncImageIndexRetarget(registry, vaultId, relPath, unique, isDir, imageRelPathsBefore);
     const referenceUpdates: WikiLinkUpdateReport = await WikiLinkService.rewriteReferences(
       registry, vaultId, relPath, unique, isDir, async (path: string, content: string): Promise<void> => {
         await NoteService.saveNote(registry, vaultId, path, content);
       });
     hilog.info(NOTE_DOMAIN, NOTE_TAG, '移动完成');
     return { path: unique, referenceUpdates: referenceUpdates };
+  }
+
+  /** v2.15 15.4：改名 / 移动成功后把图片索引从旧路径迁到新路径（静默失败）。 */
+  private static syncImageIndexRetarget(registry: VaultRegistry, vaultId: string, fromRel: string,
+    toRel: string, isDir: boolean, imageRelPathsBefore: string[]): void {
+    if (imageRelPathsBefore.length === 0) {
+      return;
+    }
+    const imageRelPathsAfter: string[] = [];
+    for (let i = 0; i < imageRelPathsBefore.length; i++) {
+      imageRelPathsAfter.push(VisionIndexSync.retargetRelPath(
+        fromRel, toRel, imageRelPathsBefore[i], isDir));
+    }
+    VisionIndexSync.retargetImagesSilently(registry, vaultId, imageRelPathsBefore, imageRelPathsAfter);
   }
 }

@@ -73,6 +73,12 @@ declare global {
       onSimpleFormatUnsupported?: () => void
       onSimpleTextFocusChange?: (focused: boolean) => void
       onNoteTagClick?: (tagB64: string) => void
+      requestImageOcr?: (requestId: number, relB64: string) => void
+      requestImageSuperRes?: (requestId: number, relB64: string) => void
+      confirmSaveEnhancedImage?: (requestId: number) => void
+      cancelEnhancedImage?: (requestId: number) => void
+      copyOcrText?: (textB64: string) => void
+      insertOcrText?: (textB64: string) => void
     }
   }
 }
@@ -116,6 +122,10 @@ interface MdPreviewApi {
   appendShareWatermark(id: number): void
   prepareShareCapturePages(id: number, pageCount: number): void
   setShareCaptureScrollTop(id: number, top: number): void
+  /** v2.15 图片 AI 工具箱回呼：OCR / 超分结果与保存结果（ArkTS → Web，requestId 配对）。 */
+  onImageOcrResult(requestId: number, ok: boolean, textB64: string, messageB64: string): void
+  onImageSuperResResult(requestId: number, ok: boolean, dataUri: string, messageB64: string): void
+  onEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void
 }
 
 // ---------- base64（浏览器侧，处理 UTF-8，与 mdeditor 同款） ----------
@@ -274,6 +284,7 @@ function localizeImages(root: HTMLElement): void {
           img.src = dataUri
           img.dataset.shareLocal = 'true'
           img.classList.add('preview-local-image')
+          img.dataset.vaultRelB64 = b64encode(rel)
           img.tabIndex = 0
           img.setAttribute('role', 'button')
           if (img.alt.length === 0) {
@@ -326,6 +337,8 @@ function openImage(image: HTMLImageElement): void {
   const scroll = document.getElementById('image-viewer-scroll') as HTMLElement
   scroll.scrollTop = 0
   viewer.classList.remove('hidden')
+  resetImageViewerToolbox()
+  applyImageViewerToolContext(image)
   notifyImageViewerChange(true)
   document.getElementById('image-viewer-close')?.focus()
 }
@@ -335,6 +348,7 @@ function closeImageViewer(): void {
   if (viewer.classList.contains('hidden')) {
     return
   }
+  discardPendingEnhancedImage()
   viewer.classList.add('hidden')
   const fullImage = document.getElementById('image-viewer-full') as HTMLImageElement
   fullImage.removeAttribute('src')
@@ -345,6 +359,292 @@ function closeImageViewer(): void {
   const content = document.getElementById('content') as HTMLElement
   content.scrollTop = imageReturnScrollTop
   imageReturnTarget = null
+}
+
+// ---------- v2.15 图片 AI 工具箱（OCR / 超分；桥能力缺失时工具位隐藏） ----------
+const SUPER_RES_MIN_EDGE = 16
+const SUPER_RES_MAX_EDGE = 2048
+
+let viewerRelB64 = ''
+let viewerOriginalSrc = ''
+let viewerOcrRequestId = -1
+let viewerOcrText = ''
+let superResRequestId = -1
+let superResActive = false
+let superResBusy = false
+let nextImageToolRequestId = 1
+
+function imageToolBridgeAvailable(): boolean {
+  const arkts = window.__arkts
+  return viewerRelB64.length > 0 && arkts !== undefined &&
+    typeof arkts.requestImageOcr === 'function' &&
+    typeof arkts.requestImageSuperRes === 'function'
+}
+
+function resetImageViewerToolbox(): void {
+  viewerRelB64 = ''
+  viewerOriginalSrc = ''
+  viewerOcrRequestId = -1
+  viewerOcrText = ''
+  superResRequestId = -1
+  superResActive = false
+  superResBusy = false
+  const ocrPanel = document.getElementById('image-viewer-ocr-panel')
+  const superResBar = document.getElementById('image-viewer-superres-bar')
+  ocrPanel?.classList.add('hidden')
+  superResBar?.classList.add('hidden')
+}
+
+function applyImageViewerToolContext(image: HTMLImageElement): void {
+  viewerRelB64 = image.dataset.vaultRelB64 ?? ''
+  viewerOriginalSrc = image.src
+  const ocrButton = document.getElementById('image-viewer-ocr') as HTMLButtonElement | null
+  const superResButton = document.getElementById('image-viewer-superres') as HTMLButtonElement | null
+  if (ocrButton === null || superResButton === null) {
+    return
+  }
+  const available = imageToolBridgeAvailable()
+  ocrButton.hidden = !available
+  superResButton.hidden = !available
+  if (!available) {
+    return
+  }
+  ocrButton.disabled = false
+  ocrButton.title = '识别图片中的文字'
+  const width = image.naturalWidth
+  const height = image.naturalHeight
+  const eligible = width > SUPER_RES_MIN_EDGE && width < SUPER_RES_MAX_EDGE &&
+    height > SUPER_RES_MIN_EDGE && height < SUPER_RES_MAX_EDGE
+  superResButton.disabled = !eligible
+  superResButton.title = eligible
+    ? '增强图片清晰度'
+    : `图片尺寸需大于 ${SUPER_RES_MIN_EDGE}px 且小于 ${SUPER_RES_MAX_EDGE}px`
+}
+
+function discardPendingEnhancedImage(): void {
+  if (!superResActive) {
+    return
+  }
+  const arkts = window.__arkts
+  if (arkts && typeof arkts.cancelEnhancedImage === 'function' && superResRequestId > 0) {
+    arkts.cancelEnhancedImage(superResRequestId)
+  }
+  const fullImage = document.getElementById('image-viewer-full') as HTMLImageElement
+  if (viewerOriginalSrc.length > 0) {
+    fullImage.src = viewerOriginalSrc
+  }
+  superResActive = false
+  document.getElementById('image-viewer-superres-bar')?.classList.add('hidden')
+}
+
+function setImageToolButtonsDisabled(disabled: boolean): void {
+  const ocrButton = document.getElementById('image-viewer-ocr') as HTMLButtonElement | null
+  const superResButton = document.getElementById('image-viewer-superres') as HTMLButtonElement | null
+  if (ocrButton !== null && !ocrButton.hidden) {
+    ocrButton.disabled = disabled
+  }
+  if (superResButton !== null && !superResButton.hidden && !superResButton.disabled) {
+    superResButton.disabled = disabled
+  }
+}
+
+function requestViewerOcr(): void {
+  const arkts = window.__arkts
+  if (superResBusy || !imageToolBridgeAvailable() || arkts === undefined) {
+    return
+  }
+  const panel = document.getElementById('image-viewer-ocr-panel') as HTMLElement | null
+  const status = document.getElementById('image-viewer-ocr-status')
+  const text = document.getElementById('image-viewer-ocr-text')
+  const copyButton = document.getElementById('image-viewer-ocr-copy') as HTMLButtonElement | null
+  const insertButton = document.getElementById('image-viewer-ocr-insert') as HTMLButtonElement | null
+  if (panel === null || status === null || text === null || copyButton === null || insertButton === null) {
+    return
+  }
+  viewerOcrRequestId = nextImageToolRequestId++
+  viewerOcrText = ''
+  text.textContent = ''
+  text.classList.add('hidden')
+  copyButton.disabled = true
+  insertButton.disabled = true
+  status.textContent = '识别中…'
+  panel.classList.remove('hidden')
+  setImageToolButtonsDisabled(true)
+  arkts.requestImageOcr?.(viewerOcrRequestId, viewerRelB64)
+}
+
+function handleImageOcrResult(requestId: number, ok: boolean, textB64: string, messageB64: string): void {
+  if (requestId !== viewerOcrRequestId) {
+    return
+  }
+  const viewerElement = document.getElementById('image-viewer')
+  if (viewerElement !== null && viewerElement.classList.contains('hidden')) {
+    return
+  }
+  setImageToolButtonsDisabled(false)
+  const status = document.getElementById('image-viewer-ocr-status')
+  const text = document.getElementById('image-viewer-ocr-text')
+  const copyButton = document.getElementById('image-viewer-ocr-copy') as HTMLButtonElement | null
+  const insertButton = document.getElementById('image-viewer-ocr-insert') as HTMLButtonElement | null
+  if (status === null || text === null || copyButton === null || insertButton === null) {
+    return
+  }
+  if (!ok) {
+    viewerOcrText = ''
+    text.classList.add('hidden')
+    copyButton.disabled = true
+    insertButton.disabled = true
+    status.textContent = b64decode(messageB64) || '识别失败，请重试'
+    return
+  }
+  viewerOcrText = b64decode(textB64)
+  if (viewerOcrText.trim().length === 0) {
+    text.classList.add('hidden')
+    copyButton.disabled = true
+    insertButton.disabled = true
+    status.textContent = '图片中没有识别到文字'
+    return
+  }
+  text.textContent = viewerOcrText
+  text.classList.remove('hidden')
+  copyButton.disabled = false
+  insertButton.disabled = false
+  status.textContent = '识别完成'
+}
+
+function copyViewerOcrText(): void {
+  const arkts = window.__arkts
+  if (viewerOcrText.length === 0 || arkts === undefined) {
+    return
+  }
+  arkts.copyOcrText?.(b64encode(viewerOcrText))
+  const status = document.getElementById('image-viewer-ocr-status')
+  if (status !== null) {
+    status.textContent = '已复制'
+  }
+}
+
+function insertViewerOcrText(): void {
+  const arkts = window.__arkts
+  if (viewerOcrText.length === 0 || arkts === undefined) {
+    return
+  }
+  arkts.insertOcrText?.(b64encode(viewerOcrText))
+  closeImageViewer()
+}
+
+function requestViewerSuperRes(): void {
+  const arkts = window.__arkts
+  if (superResBusy || superResActive || !imageToolBridgeAvailable() || arkts === undefined) {
+    return
+  }
+  const bar = document.getElementById('image-viewer-superres-bar') as HTMLElement | null
+  const status = document.getElementById('image-viewer-superres-status')
+  const saveButton = document.getElementById('image-viewer-superres-save') as HTMLButtonElement | null
+  const cancelButton = document.getElementById('image-viewer-superres-cancel') as HTMLButtonElement | null
+  if (bar === null || status === null || saveButton === null || cancelButton === null) {
+    return
+  }
+  superResRequestId = nextImageToolRequestId++
+  superResBusy = true
+  status.textContent = '增强中…'
+  saveButton.classList.add('hidden')
+  saveButton.disabled = true
+  cancelButton.textContent = '取消'
+  cancelButton.disabled = false
+  bar.classList.remove('hidden')
+  setImageToolButtonsDisabled(true)
+  arkts.requestImageSuperRes?.(superResRequestId, viewerRelB64)
+}
+
+function handleImageSuperResResult(requestId: number, ok: boolean, dataUri: string,
+  messageB64: string): void {
+  if (requestId !== superResRequestId) {
+    return
+  }
+  superResBusy = false
+  const viewerElement = document.getElementById('image-viewer')
+  if (viewerElement !== null && viewerElement.classList.contains('hidden')) {
+    return
+  }
+  setImageToolButtonsDisabled(false)
+  const bar = document.getElementById('image-viewer-superres-bar') as HTMLElement | null
+  const status = document.getElementById('image-viewer-superres-status')
+  const saveButton = document.getElementById('image-viewer-superres-save') as HTMLButtonElement | null
+  const cancelButton = document.getElementById('image-viewer-superres-cancel') as HTMLButtonElement | null
+  if (bar === null || status === null || saveButton === null || cancelButton === null) {
+    return
+  }
+  if (!ok || dataUri.length === 0) {
+    status.textContent = b64decode(messageB64) || '增强失败，原图未变化，可重试'
+    saveButton.classList.add('hidden')
+    cancelButton.textContent = '关闭'
+    cancelButton.disabled = false
+    return
+  }
+  const fullImage = document.getElementById('image-viewer-full') as HTMLImageElement
+  fullImage.src = dataUri
+  superResActive = true
+  status.textContent = '已增强，保存后引用将指向新文件'
+  saveButton.classList.remove('hidden')
+  saveButton.disabled = false
+  cancelButton.textContent = '放弃'
+  cancelButton.disabled = false
+}
+
+function cancelViewerSuperRes(): void {
+  if (superResBusy) {
+    // 增强进行中取消：结果回来时查看器面板按 requestId 匹配，这里只复位状态。
+    superResBusy = false
+    setImageToolButtonsDisabled(false)
+    document.getElementById('image-viewer-superres-bar')?.classList.add('hidden')
+    return
+  }
+  discardPendingEnhancedImage()
+}
+
+function confirmSaveViewerSuperRes(): void {
+  const arkts = window.__arkts
+  if (!superResActive || arkts === undefined) {
+    return
+  }
+  const status = document.getElementById('image-viewer-superres-status')
+  const saveButton = document.getElementById('image-viewer-superres-save') as HTMLButtonElement | null
+  const cancelButton = document.getElementById('image-viewer-superres-cancel') as HTMLButtonElement | null
+  if (saveButton !== null) {
+    saveButton.disabled = true
+  }
+  if (cancelButton !== null) {
+    cancelButton.disabled = true
+  }
+  if (status !== null) {
+    status.textContent = '保存中…'
+  }
+  arkts.confirmSaveEnhancedImage?.(superResRequestId)
+}
+
+function handleEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void {
+  if (requestId !== superResRequestId) {
+    return
+  }
+  const saveButton = document.getElementById('image-viewer-superres-save') as HTMLButtonElement | null
+  const cancelButton = document.getElementById('image-viewer-superres-cancel') as HTMLButtonElement | null
+  const status = document.getElementById('image-viewer-superres-status')
+  if (!ok) {
+    if (saveButton !== null) {
+      saveButton.disabled = false
+    }
+    if (cancelButton !== null) {
+      cancelButton.disabled = false
+    }
+    if (status !== null) {
+      status.textContent = b64decode(messageB64) || '保存失败，原图与引用未变化'
+    }
+    return
+  }
+  superResActive = false
+  superResRequestId = -1
+  closeImageViewer()
 }
 
 function resetPreviewDocument(): void {
@@ -369,6 +669,15 @@ viewer.addEventListener('click', (event: MouseEvent) => {
     closeImageViewer()
   }
 })
+document.getElementById('image-viewer-ocr')?.addEventListener('click', requestViewerOcr)
+document.getElementById('image-viewer-superres')?.addEventListener('click', requestViewerSuperRes)
+document.getElementById('image-viewer-ocr-close')?.addEventListener('click', () => {
+  document.getElementById('image-viewer-ocr-panel')?.classList.add('hidden')
+})
+document.getElementById('image-viewer-ocr-copy')?.addEventListener('click', copyViewerOcrText)
+document.getElementById('image-viewer-ocr-insert')?.addEventListener('click', insertViewerOcrText)
+document.getElementById('image-viewer-superres-save')?.addEventListener('click', confirmSaveViewerSuperRes)
+document.getElementById('image-viewer-superres-cancel')?.addEventListener('click', cancelViewerSuperRes)
 document.addEventListener('keydown', (event: KeyboardEvent) => {
   if (viewer.classList.contains('hidden')) {
     return
@@ -2927,6 +3236,18 @@ const api: MdPreviewApi = {
     } catch (error) {
       sendShareCaptureResult(id, String(error))
     }
+  },
+
+  onImageOcrResult(requestId: number, ok: boolean, textB64: string, messageB64: string): void {
+    handleImageOcrResult(requestId, ok, textB64, messageB64)
+  },
+
+  onImageSuperResResult(requestId: number, ok: boolean, dataUri: string, messageB64: string): void {
+    handleImageSuperResResult(requestId, ok, dataUri, messageB64)
+  },
+
+  onEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void {
+    handleEnhancedImageSaved(requestId, ok, messageB64)
   }
 }
 

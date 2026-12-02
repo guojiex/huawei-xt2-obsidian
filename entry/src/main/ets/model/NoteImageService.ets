@@ -46,6 +46,31 @@ class SelectedImageBinarySource implements VaultBinaryImportSource {
   }
 }
 
+/** v2.15 15.3：超分增强结果的内存字节源（写入校验由 writeNewBinary 统一执行）。 */
+class InMemoryImageBinarySource implements VaultBinaryImportSource {
+  byteLength: number;
+  private bytes: Uint8Array;
+
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes;
+    this.byteLength = bytes.length;
+  }
+
+  async copyToPath(destinationPath: string): Promise<void> {
+    const file: fileIo.File = fileIo.openSync(destinationPath, fileIo.OpenMode.READ_WRITE |
+      fileIo.OpenMode.CREATE);
+    try {
+      fileIo.writeSync(file.fd, this.bytes.buffer);
+    } finally {
+      fileIo.closeSync(file);
+    }
+  }
+
+  readBytes(): Uint8Array {
+    return this.bytes;
+  }
+}
+
 export class NoteImageService {
   private static readonly IMAGE_EXTENSIONS: string[] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
   private static filenameSequence: number = 0;
@@ -137,6 +162,35 @@ export class NoteImageService {
     } catch (error) {
       // Best effort; callers report that the note changed and do not insert a stale reference.
     }
+  }
+
+  /**
+   * v2.15 15.3：把超分增强结果（内存字节）按 v1.3 附件管线语义落库 ——
+   * 同目录 `attachments/`、`image-<毫秒时间戳>-<进程内序号>` 唯一命名、
+   * writeNewBinary 写入校验、失败清理半成品（原文件不动，由调用方保证）。
+   */
+  static async importEnhancedImage(registry: VaultRegistry, vaultId: string, notePath: string,
+    bytes: Uint8Array, extension: string): Promise<NoteImageImportResult> {
+    if (notePath.length === 0 || bytes.length === 0) {
+      throw new Error('增强结果为空，未保存');
+    }
+    const noteDir: string = NoteImageService.parentDirectory(notePath);
+    const attachmentDir: string = noteDir.length > 0 ? noteDir + '/attachments' : 'attachments';
+    const access: VaultAccess = registry.accessFor(vaultId);
+    if (!access.exists(attachmentDir)) {
+      access.ensureDir(attachmentDir);
+    } else if (access.stat(attachmentDir)?.isDir !== true) {
+      throw new Error('附件目录位置已被文件占用');
+    }
+    const filename: string = NoteImageService.uniqueFilename(registry, vaultId, attachmentDir,
+      '增强图.' + extension, extension);
+    const assetPath: string = attachmentDir + '/' + filename;
+    const markdownReference: string = NoteImageService.markdownReference(notePath, assetPath);
+    await access.writeNewBinary(assetPath, new InMemoryImageBinarySource(bytes));
+    return {
+      markdownReference: markdownReference,
+      assetPath: assetPath
+    };
   }
 
   /** Reject an empty or truncated copy before its Markdown reference is inserted. */
