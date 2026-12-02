@@ -369,3 +369,83 @@ export struct DowngradeVaultDialog {
     })
   }
 }
+
+/**
+ * 升回 Git 库确认对话框（v2.18）：v2.12 软降级的库（remote 字段保留）弹回 type='git'。
+ * 只翻注册表；笔记文件与 mtime 零改动。文案明示 .git 已删时需先重新关联远端。
+ */
+@CustomDialog
+export struct UpgradeVaultDialog {
+  controller?: CustomDialogController;
+  @Prop singleScreen: boolean = false;
+  @Prop windowWidthVp: number = 0;
+  @Prop windowHeightVp: number = 0;
+  /** 待升回本地库 id（由 Index 在拉起时传入） */
+  vaultId: string = '';
+  /** 保留的远端地址（展示用，未配置时隐藏该行） */
+  remote: string = '';
+  onConfirm: () => void = () => {};
+
+  private confirm(): void {
+    this.controller?.close();
+    this.onConfirm();
+  }
+
+  @Builder
+  DialogContent() {
+    Column() {
+      Text('升回后恢复 Git 同步：重新出现在同步入口，待推送角标与分享的远端链接一并恢复；笔记内容保持不变。'
+        + '若降级时清理过本地 Git 历史（.git），首次同步前需在同步页重新关联远端；远端仓库不受影响。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .margin({ top: Space.s2, bottom: Space.s3 })
+      Text('vaults/' + this.vaultId)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .backgroundColor($r('app.color.bg_secondary'))
+        .borderRadius(Radius.icon)
+        .margin({ bottom: Space.s3 })
+      Text(this.remote)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .backgroundColor($r('app.color.bg_secondary'))
+        .borderRadius(Radius.icon)
+        .margin({ bottom: Space.s3 })
+        .visibility(this.remote.length > 0 ? Visibility.Visible : Visibility.None)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  DialogFooter() {
+    Row({ space: Space.s2 }) {
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+        this.controller?.close();
+      })
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '升回 Git 库'), 'primary',
+        this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+          this.confirm();
+        })
+    }
+    .width('100%')
+    .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
+  }
+
+  build() {
+    UtilityDialogShell({
+      title: '升回 Git 库？',
+      closeLabel: '关闭升回 Git 库确认',
+      singleScreen: this.singleScreen,
+      windowWidthVp: this.windowWidthVp,
+      windowHeightVp: this.windowHeightVp,
+      onClose: (): void => { this.controller?.close(); },
+      content: (): void => { this.DialogContent(); },
+      footer: (): void => { this.DialogFooter(); }
+    })
+  }
+}

@@ -44,7 +44,7 @@ import {
 import { VaultStatsPage } from '../components/VaultStatsPage';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
-import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog } from '../components/VaultDialogs';
+  import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
 import { EditorMismatchDialog } from '../components/EditorMismatchDialog';
@@ -726,6 +726,7 @@ struct Index {
   private renameDialogCtl: CustomDialogController | null = null;
   private deleteDialogCtl: CustomDialogController | null = null;
   private downgradeDialogCtl: CustomDialogController | null = null;
+  private upgradeDialogCtl: CustomDialogController | null = null;
   private createNoteCtl: CustomDialogController | null = null;
   /** 删除确认（文件/目录）对话框 controller（2026-10-18 方案 A 配套） */
   private deletePathCtl: CustomDialogController | null = null;
@@ -7380,6 +7381,11 @@ struct Index {
         phase = 'downgrade';
         detail = '转为本地库结果未确认；该库仍保持 Git 态，请检查知识库列表后再决定是否重试。';
         break;
+      case '升回失败':
+        operation = 'vault';
+        phase = 'upgrade';
+        detail = '升回结果未确认；该库仍保持本地库状态，请检查知识库列表后再决定是否重试。';
+        break;
       case '新建笔记失败':
         operation = 'file';
         phase = 'create';
@@ -8354,6 +8360,38 @@ struct Index {
       }
     } catch (error) {
       this.toastRegistryError('转为本地库失败', error, 'vault', 'downgrade');
+    }
+  }
+
+  /** v2.18：打开「升回 Git 库」确认弹窗（v2.12 软降级库专用）。 */
+  private openUpgradeDialog(id: string): void {
+    const target: VaultEntry | undefined = this.vaults.find((v: VaultEntry): boolean => v.id === id);
+    this.upgradeDialogCtl = new CustomDialogController({
+      builder: UpgradeVaultDialog({
+        vaultId: id,
+        remote: target !== undefined && target.remote !== undefined ? target.remote : '',
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        onConfirm: (): void => {
+          void this.doUpgradeVault(id);
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
+    });
+    this.upgradeDialogCtl.open();
+  }
+
+  /** v2.18：注册表 type 弹回 'git'；同步入口 / 角标 / 分享远端链接随 type 自动恢复。 */
+  private async doUpgradeVault(id: string): Promise<void> {
+    try {
+      VaultRegistry.get().upgradeLocalVaultToGit(id);
+      this.refreshFromRegistry();
+      promptAction.showToast({ message: '已升回 Git 库' });
+    } catch (error) {
+      this.toastRegistryError('升回失败', error, 'vault', 'upgrade');
     }
   }
 
@@ -10363,6 +10401,9 @@ struct Index {
       },
       onDowngrade: (id: string): void => {
         this.openDowngradeDialog(id);
+      },
+      onUpgrade: (id: string): void => {
+        this.openUpgradeDialog(id);
       },
       onCreate: (): void => {
         this.openCreateDialog();

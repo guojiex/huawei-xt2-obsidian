@@ -46,6 +46,7 @@ export struct VaultManagerView {
   onRename: (id: string) => void = (id: string) => {};
   onDelete: (id: string) => void = (id: string) => {};
   onDowngrade: (id: string) => void = (id: string) => {};
+  onUpgrade: (id: string) => void = (id: string) => {};
   onCreate: () => void = () => {};
   onImportVault: () => void = () => {};
 
@@ -151,6 +152,14 @@ export struct VaultManagerView {
                         this.onDowngrade(v.id);
                       })
                   }
+                  if (v.type === 'local' && v.remote !== undefined && v.rootKind !== 'external') {
+                    Text('升回 Git 库')
+                      .actionBtn($r('app.color.text_primary'))
+                      .id('vault-manager-upgrade-' + v.id)
+                      .onClick(() => {
+                        this.onUpgrade(v.id);
+                      })
+                  }
                   Text(v.rootKind === 'external' ? '解除关联' : '删除')
                     .actionBtn(v.rootKind === 'external'
                       ? $r('app.color.text_primary') : $r('app.color.danger'))
@@ -228,6 +237,9 @@ export struct VaultManagerView {
               .fontSize(FontSize.body3)
               .fontColor($r('app.color.text_tertiary'))
             Text('Git 库可转为本地库；转后不再同步，也可选择同时删除本地 Git 历史。')
+              .fontSize(FontSize.body3)
+              .fontColor($r('app.color.text_tertiary'))
+            Text('降级时保留的远端配置让本地库可随时升回 Git 库，恢复同步入口与远端链接分享。')
               .fontSize(FontSize.body3)
               .fontColor($r('app.color.text_tertiary'))
           }

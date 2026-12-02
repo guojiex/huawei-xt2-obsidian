@@ -546,6 +546,31 @@ export class VaultRegistry implements SearchVaultRegistry {
     }
   }
 
+  /**
+   * v2.18：v2.12 软降级的本地库升回 Git 库。前置 type='local' 且 remote 保留；
+   * 只翻 type='git' 并持久化（失败恢复内存再抛错），字段与令牌一律不动。
+   * .git 缺失（降级时勾删）不在本方法处理——同步页 repositoryState 打开失败 +
+   * probeMissingGit 通用判断自动进 v2.10「重新关联远端」卡片态。
+   */
+  upgradeLocalVaultToGit(id: string): void {
+    const entry: VaultEntry | null = this.findEntry(id);
+    if (entry === null) {
+      throw new Error('库不存在: ' + id);
+    }
+    if (entry.type !== 'local' || entry.remote === undefined) {
+      throw new Error('目标不是可升回的本地库: ' + id);
+    }
+    entry.type = 'git';
+    try {
+      this.persist(true);
+    } catch (error) {
+      entry.type = 'local';
+      this.persist();
+      const err = error as BusinessError;
+      throw new Error(err.message);
+    }
+  }
+
   /** 在 clone 开始前登记恢复意图；标记目录与库内容分离，不进入 Git 工作树。 */
   beginGitImport(finalId: string, importingId: string): void {
     this.recoverGitImportResidues();
