@@ -166,6 +166,11 @@ export class Size {
   static readonly splitMouseHitW: number = 24;
   static readonly splitRailW: number = 2;
   /**
+   * v2.20 左缘停靠把手半胶囊高度（规格 §2.2：16×64，宽度用 `Space.s4` = 16；
+   * 命中区从窗口左缘起算，宽度同 `splitTouchHitW`）。
+   */
+  static readonly navDockH: number = 64;
+  /**
    * 设置行（v2 .hs-row）整行最小高度：min-height: calc(var(--s12) + var(--s2)) = 56，
    * 行内上下边距用 Space.s2（对应原型 padding: var(--s2) var(--s4) 的纵向半边）。
    */

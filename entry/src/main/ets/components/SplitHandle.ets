@@ -1,4 +1,4 @@
-import { Radius, Size, Space } from '../common/Tokens';
+import { FontSize, Radius, Size, Space } from '../common/Tokens';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 
 const SPLIT_KEY_STEP: number = 16;
@@ -24,6 +24,8 @@ export struct SplitHandle {
   dragAllowed: () => boolean = () => true;
   /** v1.38 38.3 轨线弱化：另一条分隔条拖动中时，本条静止轨线降到 0.15 透明度。 */
   @Prop railDimmed: boolean = false;
+  /** v2.20 拖到底收起：待收起态——胶囊品牌蓝、三点换「‹」、读屏「松手收起目录」。 */
+  @Prop collapseArmed: boolean = false;
 
   @State lastTapAt: number = -1;
   @State dragging: boolean = false;
@@ -48,11 +50,18 @@ export struct SplitHandle {
         .width(this.enhanced ? Size.splitGripW : Space.s1)
         .height(this.enhanced ? Size.splitGripH : Size.splitHandleH)
         .borderRadius(Radius.full)
-        .border({ width: 1, color: this.dragging || this.hovered || this.focused
+        .border({ width: 1, color: this.dragging || this.collapseArmed || this.hovered || this.focused
           ? $r('app.color.brand') : $r('app.color.line_strong') })
-        .backgroundColor(this.dragging ? $r('app.color.brand') : $r('app.color.bg_card'))
+        .backgroundColor(this.dragging || this.collapseArmed
+          ? $r('app.color.brand') : $r('app.color.bg_card'))
         .offset({ y: this.gripCenterOffsetY })
-      if (this.enhanced) {
+      if (this.enhanced && this.collapseArmed) {
+        Text('‹')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.on_brand'))
+          .offset({ y: this.gripCenterOffsetY })
+      }
+      if (this.enhanced && !this.collapseArmed) {
         Column({ space: Space.s1 }) {
           Row()
             .width(Size.splitGripDot)
@@ -95,8 +104,9 @@ export struct SplitHandle {
     .onBlur((): void => {
       if (this.enhanced) this.focused = false;
     })
-    .accessibilityText(
-      '分隔条，当前比例：' + this.readoutPrimary + '，栏宽：' + this.readoutWidths +
+    .accessibilityText(this.collapseArmed
+      ? '松手收起目录'
+      : '分隔条，当前比例：' + this.readoutPrimary + '，栏宽：' + this.readoutWidths +
       (this.readoutStatus.length > 0 ? '，状态：' + this.readoutStatus : '') +
       '。左右方向键按 16vp 调整，Shift 加方向键按 64vp 调整，Home 到最小宽度，' +
       'End 到最大宽度，Enter 恢复默认，Esc 取消拖动'

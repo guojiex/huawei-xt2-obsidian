@@ -112,10 +112,13 @@ import {
   MdPaneWidths,
   mdPaneWidths,
   MIN_NAV_RATIO,
+  NAV_COLLAPSE_ARM_VP,
+  NAV_DOCK_PULL_VP,
   navigationWidth,
   navMinVp
 } from '../model/PaneLayout';
 import { SplitHandle } from '../components/SplitHandle';
+import { NavDockHandle } from '../components/NavDockHandle';
 import { NoteImageService } from '../model/NoteImageService';
 import { NoteDraftRecovery, NoteDraftService } from '../model/NoteDraftService';
 import { shouldShowSaveFeedback } from '../model/SaveFeedbackPolicy';
@@ -472,6 +475,10 @@ struct Index {
   @State sidebarProgress: number = 1;
   @State drawerProgress: number = 0;
   @State splitDragging: boolean = false;
+  /** v2.20 拖到底收起：目录调节条越过最小宽度 48vp 的待收起态。 */
+  @State navCollapseArmed: boolean = false;
+  /** v2.20 左缘停靠把手：向右拖出超 8vp 的拉出中状态（期间保持收起态、进度视为 1）。 */
+  @State navPulling: boolean = false;
   /** 首次工作区快照完成前关闭隐式布局动画，避免冷启动先展开再收起。 */
   @State navigationAnimationsEnabled: boolean = false;
   /** 冷启动恢复期间先遮住默认工作区，待会话与当前可见内容就绪后一帧展示。 */
@@ -1668,6 +1675,9 @@ struct Index {
   }
 
   private noteNavigationProgress(): number {
+    if (this.navPulling) {
+      return 1;
+    }
     if (this.focused) {
       return this.focusNavigationOpen ? 1 : 0;
     }
@@ -1874,23 +1884,39 @@ struct Index {
     const panes: number = !agent && this.breakpoint === Breakpoint.LG ? 2 : 1;
     const splitters: number = !agent && this.breakpoint === Breakpoint.LG ? 2 : 1;
     let candidate: number = this.navigationDragStart + offsetX;
+    const minimum: number = clampNavigationWidth(0, this.windowWidthVp, panes, splitters,
+      this.fontSizeScale, this.contentRatio);
+    const maximum: number = clampNavigationWidth(
+      this.windowWidthVp, this.windowWidthVp, panes, splitters,
+      this.fontSizeScale, this.contentRatio);
     if (!agent && !altPressed) {
       const defaultRatio: number = this.breakpoint === Breakpoint.MD ? 0.38 : DEFAULT_NAV_RATIO;
       const defaultWidth: number = navigationWidth(this.windowWidthVp, defaultRatio, panes, 0,
-        this.fontSizeScale, this.contentRatio);
-      const minimum: number = clampNavigationWidth(0, this.windowWidthVp, panes, splitters,
-        this.fontSizeScale, this.contentRatio);
-      const maximum: number = clampNavigationWidth(
-        this.windowWidthVp, this.windowWidthVp, panes, splitters,
         this.fontSizeScale, this.contentRatio);
       if (defaultWidth >= minimum && defaultWidth <= maximum &&
         Math.abs(candidate - defaultWidth) <= 10) {
         candidate = defaultWidth;
       }
     }
+    if (!agent) {
+      // v2.20 拖到底收起：原始目标低于最小宽度 48vp 进入待收起，宽度仍钳在最小值。
+      this.navCollapseArmed = candidate < minimum - NAV_COLLAPSE_ARM_VP;
+    }
     const width: number = clampNavigationWidth(candidate, this.windowWidthVp, panes, splitters,
       this.fontSizeScale, this.contentRatio);
     this.navigationRatio = width / this.windowWidthVp;
+  }
+
+  private endNavigationDrag(): void {
+    if (this.navCollapseArmed) {
+      // v2.20 待收起松手：收起目录并恢复拖动前比例（不保存最小宽度）。
+      this.navCollapseArmed = false;
+      this.navigationRatio = this.navigationRatioAtDragStart;
+      this.splitDragging = false;
+      this.setSidebarCollapsed(true);
+      return;
+    }
+    this.endSplitDrag();
   }
 
   private startContentDrag(): void {
@@ -1918,6 +1944,7 @@ struct Index {
 
   private cancelNavigationDrag(): void {
     this.navigationRatio = this.navigationRatioAtDragStart;
+    this.navCollapseArmed = false;
     this.splitDragging = false;
   }
 
@@ -1935,6 +1962,13 @@ struct Index {
       const multiPane: boolean = this.breakpoint === Breakpoint.LG;
       const panes: number = multiPane ? 2 : 1;
       const splitters: number = multiPane ? 2 : 1;
+      const minimum: number = clampNavigationWidth(0, total, panes, splitters,
+        this.fontSizeScale, this.contentRatio);
+      // v2.20 键盘收起：已在最小宽度再按 ← 时收起目录，等同汉堡收起。
+      if (deltaVp < 0 && this.noteNavigationWidth() <= minimum + 0.5) {
+        this.setSidebarCollapsed(true);
+        return;
+      }
       const width: number = clampNavigationWidth(
         this.noteNavigationWidth() + deltaVp, total, panes, splitters,
         this.fontSizeScale, this.contentRatio);
@@ -1963,6 +1997,11 @@ struct Index {
         this.fontSizeScale, this.contentRatio);
       const maximumWidth: number = clampNavigationWidth(total, total, panes, splitters,
         this.fontSizeScale, this.contentRatio);
+      // v2.20 键盘收起：已在最小宽度再按 Home 时收起目录，等同汉堡收起。
+      if (!maximum && this.noteNavigationWidth() <= minimum + 0.5) {
+        this.setSidebarCollapsed(true);
+        return;
+      }
       this.navigationRatio = (maximum ? maximumWidth : minimum) / total;
     } else {
       const total: number = this.noteContentWidth();
@@ -2001,6 +2040,77 @@ struct Index {
     // 重置发生在设置页（内容区被整体替换），栏宽变化当场看不见，必须给反馈，
     // 否则「点了没反应」和「点了没生效」无法区分。
     promptAction.showToast({ message: alreadyDefault ? '栏宽已是等分' : '已恢复等分栏宽' });
+  }
+
+  /** v2.20 左缘停靠把手：目录收起（非单屏、非专注、笔记工作区）时挂载。 */
+  private navDockHandleVisible(): boolean {
+    return !this.isSingleScreenLayout() && !this.focused && this.sidebarCollapsed &&
+      this.topView === 'note';
+  }
+
+  /** v2.20 停靠把手点按 / 键盘展开：回到收起前保存的目录宽度。 */
+  private expandNavFromDock(): void {
+    if (this.focused || !this.sidebarCollapsed) {
+      return;
+    }
+    this.setSidebarCollapsed(false);
+  }
+
+  private startNavPullOut(): void {
+    if (this.windowWidthVp <= 0 || !this.sidebarCollapsed || this.focused) {
+      return;
+    }
+    this.splitDragging = true;
+    this.navigationRatioAtDragStart = this.navigationRatio;
+    this.navPulling = true;
+    const panes: number = this.breakpoint === Breakpoint.LG ? 2 : 1;
+    const splitters: number = this.breakpoint === Breakpoint.LG ? 2 : 1;
+    const minimum: number = clampNavigationWidth(0, this.windowWidthVp, panes, splitters,
+      this.fontSizeScale, this.contentRatio);
+    this.navigationRatio = minimum / this.windowWidthVp;
+  }
+
+  private updateNavPullOut(offsetX: number): void {
+    if (this.windowWidthVp <= 0 || !this.sidebarCollapsed || this.focused) {
+      return;
+    }
+    const panes: number = this.breakpoint === Breakpoint.LG ? 2 : 1;
+    const splitters: number = this.breakpoint === Breakpoint.LG ? 2 : 1;
+    const minimum: number = clampNavigationWidth(0, this.windowWidthVp, panes, splitters,
+      this.fontSizeScale, this.contentRatio);
+    // 目录以最小宽度出现，跟手加宽；拖回最小宽度左侧 48vp 同样可松手收回。
+    const candidate: number = minimum + offsetX - NAV_DOCK_PULL_VP;
+    this.navCollapseArmed = candidate < minimum - NAV_COLLAPSE_ARM_VP;
+    const width: number = clampNavigationWidth(candidate, this.windowWidthVp, panes, splitters,
+      this.fontSizeScale, this.contentRatio);
+    this.navPulling = true;
+    this.navigationRatio = width / this.windowWidthVp;
+  }
+
+  private endNavPullOut(): void {
+    if (!this.navPulling) {
+      return;
+    }
+    this.splitDragging = false;
+    this.navPulling = false;
+    if (this.navCollapseArmed) {
+      this.navCollapseArmed = false;
+      this.navigationRatio = this.navigationRatioAtDragStart;
+      this.setSidebarCollapsed(true);
+      return;
+    }
+    this.setSidebarCollapsed(false);
+    this.endSplitDrag();
+  }
+
+  private cancelNavPullOut(): void {
+    if (!this.navPulling) {
+      return;
+    }
+    this.splitDragging = false;
+    this.navPulling = false;
+    this.navCollapseArmed = false;
+    this.navigationRatio = this.navigationRatioAtDragStart;
   }
 
   private setSidebarCollapsed(collapsed: boolean): void {
@@ -8899,11 +9009,13 @@ struct Index {
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
           .margin({ left: -this.noteNavigationWidth() * (1 - this.noteNavigationProgress()) })
           .enabled(this.focused ? this.focusNavigationOpen : !this.sidebarCollapsed)
+          .opacity(this.navCollapseArmed ? 0.4 : 1)
           .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
 
           SplitHandle({
             enhanced: true,
             gripCenterOffsetY: this.appbarHeightVp() / 2,
+            collapseArmed: this.navCollapseArmed,
             readoutPrimary: this.splitHandlePrimary('nav'),
             readoutWidths: this.splitHandleWidths('nav'),
             readoutStatus: this.splitHandleStatus('nav'),
@@ -8919,7 +9031,7 @@ struct Index {
             dragUpdated: (offsetX: number, altPressed: boolean): void => {
               this.updateNavigationDrag(offsetX, false, altPressed);
             },
-            dragEnded: (): void => { this.endSplitDrag(); },
+            dragEnded: (): void => { this.endNavigationDrag(); },
             dragCancelled: (): void => { this.cancelNavigationDrag(); },
             resetRequested: (): void => { this.resetSplitLayout(); }
           })
@@ -8941,6 +9053,22 @@ struct Index {
         }
         .width('100%')
         .height('100%')
+      }
+
+      if (this.navDockHandleVisible()) {
+        NavDockHandle({
+          expandRequested: (): void => { this.expandNavFromDock(); },
+          pullStarted: (): void => { this.startNavPullOut(); },
+          pullUpdated: (offsetX: number): void => { this.updateNavPullOut(offsetX); },
+          pullEnded: (): void => { this.endNavPullOut(); },
+          pullCancelled: (): void => { this.cancelNavPullOut(); }
+        })
+          // 拉出期间把手保持挂载（手势不因卸载中断），视觉上让位给拉出的目录。
+          .opacity(this.navPulling ? 0 : 1)
+          .position({ x: 0, y: '50%' })
+          .markAnchor({ y: Size.navDockH / 2 })
+          .zIndex(6)
+          .id('nav-dock-handle')
       }
 
       if (this.undoVisible) {

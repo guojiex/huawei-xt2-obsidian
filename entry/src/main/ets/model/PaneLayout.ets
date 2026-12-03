@@ -5,6 +5,10 @@ export const DEFAULT_NAV_RATIO: number = 1 / 3;
 export const DEFAULT_CONTENT_RATIO: number = 1 / 2;
 export const MIN_NAV_RATIO: number = 0.22;
 export const MAX_NAV_RATIO: number = 0.46;
+/** v2.20 拖到底收起：原始目标宽度低于目录最小宽度 48vp 进入待收起，松手收起目录。 */
+export const NAV_COLLAPSE_ARM_VP: number = 48;
+/** v2.20 左缘停靠把手：向右拖出超过 8vp 才开始拉出目录并跟手加宽。 */
+export const NAV_DOCK_PULL_VP: number = 8;
 
 /**
  * v1.39 39.2：系统字号缩放下限系数 k = clamp(fontSizeScale, 1, 1.45)。
