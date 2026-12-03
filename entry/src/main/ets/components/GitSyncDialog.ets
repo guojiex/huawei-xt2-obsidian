@@ -860,6 +860,21 @@ export struct GitSyncDialog {
     this.credentialEditorOpen = false;
   }
 
+  /** 令牌「显示」：输入框为空且非「必须换新令牌」态时回填本机已存令牌供查看；「隐藏」只翻可见位。 */
+  private toggleTokenVisible(): void {
+    if (!this.tokenVisible && this.tokenInput.length === 0 && !this.requiresNewToken) {
+      try {
+        const stored: string | null = GitCredentialStore.getToken(this.vaultId);
+        if (stored !== null && stored.length > 0) {
+          this.tokenInput = stored;
+        }
+      } catch (_error) {
+        // 安全存储读取失败时保持输入框为空，「显示」只作用于新输入的内容。
+      }
+    }
+    this.tokenVisible = !this.tokenVisible;
+  }
+
   private retryActionLabel(): string {
     if (this.retryAction === 'remoteStatus') {
       return this.result === 'auth' ? '验证并重试检查' : '重试检查';
@@ -1141,7 +1156,9 @@ export struct GitSyncDialog {
           Column() {
             ForEach(this.activeFileDiff.lines, (line: Git2DiffLine, index: number): void => {
               this.DiffLineRow(line, index)
-            }, (line: Git2DiffLine, index: number): string => index.toString())
+              // 键值必须含文件路径：ForEach 对相同键值直接复用旧组件、不重跑 itemGenerator，
+              // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容会固化在上一个文件上。
+            }, (line: Git2DiffLine, index: number): string => change.path + ':' + index.toString())
           }
           .width('100%')
         }
@@ -1379,7 +1396,7 @@ export struct GitSyncDialog {
               .padding({ left: Space.s3, right: Space.s3 })
               .textAlign(TextAlign.Center)
               .accessibilityText(this.tokenVisible ? '隐藏访问令牌' : '显示访问令牌')
-              .onClick((): void => { this.tokenVisible = !this.tokenVisible; })
+              .onClick((): void => { this.toggleTokenVisible(); })
           }
           .width('100%')
           .borderRadius(Radius.control)

@@ -240,6 +240,16 @@ test('toggleDiff fetches only the selected file and drops stale responses', () =
   assert.ok(!/paths:/.test(loadFileDiffs), 'prefetch stays full-repo');
 });
 
+// ---- 切换文件右栏内容不更新修复：ForEach 键值必须含文件路径 ----
+test('diff pane ForEach keys include the file path so switching files rebuilds rows', () => {
+  // ForEach 对相同键值直接复用旧组件、不重跑 itemGenerator；
+  // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容固化在上一个文件上。
+  const diffPanel = dialog.slice(dialog.indexOf('  private DiffPanel'),
+    dialog.indexOf('  @Builder\n  private DiffLineRow'));
+  assert.match(diffPanel, /change\.path \+ ':' \+ index\.toString\(\)/);
+  assert.ok(!/=> index\.toString\(\)/.test(diffPanel), 'index-only keys are the stale-content bug');
+});
+
 test('v1.87 diff viewer: paper pane, header rules, numbered code columns', () => {
   // 右栏整体 --paper 底（原型 .sync-detail / .sync-file-diff 落在 --paper 上）。
   const diffPane = dialog.slice(dialog.indexOf('  private DiffPane'),

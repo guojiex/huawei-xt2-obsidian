@@ -34,13 +34,14 @@ class GitSyncDialogHarness {
   ${method('  private showPullFailure(error: Error | Object): void {', '\n  private async runPrimaryAction()')}
   ${method('  private async runPrimaryAction(): Promise<void> {', '\n  private canPush()')}
   ${method('  private retryActionLabel(): string {', '\n  private retryActionEnabled()')}
+  ${method('  private toggleTokenVisible(): void {', '\n  private retryActionLabel')}
   ${method('  private retryFailedOperation(): void {', '\n  private dismissResult()')}
   ${method('  private dismissResult(): void {', '\n  @Builder')}
 }
 module.exports = GitSyncDialogHarness;
 `, { loader: 'ts', format: 'cjs' }).code;
 
-function createHarness(state = {}, action = async () => 'pushed') {
+function createHarness(state = {}, action = async () => 'pushed', storedToken = null) {
   const calls = [];
   const actionOptions = [];
   const registry = {
@@ -54,6 +55,7 @@ function createHarness(state = {}, action = async () => 'pushed') {
     exports: module.exports,
     applyRemoteAuth: () => {},
     VaultRegistry: { get: () => registry },
+    GitCredentialStore: { getToken: () => storedToken },
     GitNativeService: {
       action: async (options) => {
         calls.push(options.operation);
@@ -308,4 +310,30 @@ test('changes list forwards scroll gestures to the dialog body (keyboard avoidan
     '内层清单 scrollForward 必须 SELF_FIRST 链到外层');
   assert.ok(source.includes('scrollBackward: NestedScrollMode.SELF_FIRST'),
     '内层清单 scrollBackward 必须 SELF_FIRST 链到外层');
+});
+
+test('revealing the token backfills the locally stored token when the field is empty', () => {
+  // 用户报告「访问令牌展示不了」：已存令牌从不回填输入框，点「显示」看到的是空字段。
+  const { dialog } = createHarness({}, async () => 'pushed', 'gph_stored_token');
+  dialog.tokenInput = '';
+  dialog.tokenVisible = false;
+  dialog.requiresNewToken = false;
+  dialog.toggleTokenVisible();
+  assert.equal(dialog.tokenVisible, true);
+  assert.equal(dialog.tokenInput, 'gph_stored_token', '空字段点「显示」应回填本机已存令牌');
+  // 再点「隐藏」只翻可见位，不清空内容。
+  dialog.toggleTokenVisible();
+  assert.equal(dialog.tokenVisible, false);
+  assert.equal(dialog.tokenInput, 'gph_stored_token');
+});
+
+test('token reveal does not backfill the stored token when a new token is required', () => {
+  // requiresNewToken（远端拒绝认证、必须换新令牌）时回填旧令牌会让重试带旧值空转。
+  const { dialog } = createHarness({}, async () => 'pushed', 'gph_rejected');
+  dialog.tokenInput = '';
+  dialog.tokenVisible = false;
+  dialog.requiresNewToken = true;
+  dialog.toggleTokenVisible();
+  assert.equal(dialog.tokenVisible, true);
+  assert.equal(dialog.tokenInput, '', '换新令牌态不得回填被拒的旧令牌');
 });
