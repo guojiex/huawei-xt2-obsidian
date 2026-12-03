@@ -33,6 +33,7 @@ local-signing.json
 # ===== 日志与系统垃圾 =====
 *.log
 *.hprof
+*.dmp
 .DS_Store
 Thumbs.db
 
