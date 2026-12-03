@@ -4,7 +4,7 @@
     {
       "version": "1.14.0",
       "date": "2026-12-03",
-      "status": "in_progress",
+      "status": "implemented",
       "title": "图片 AI 工具箱、粘贴与拍照插入、目录栏单手收起、Git 库降级与升回",
       "changes": [
         "图片工具箱：图片查看器新增「提取文字」与「增强清晰度」，识别结果可复制或插入笔记，增强确认后按原管线替换落库；快切新增「图片」搜索模式，支持用文字描述搜出库内图片。",
@@ -19,7 +19,7 @@
         "兼容下限 API 24 → 26（2026-12-01 拍板），Core Vision Kit 的 textSearchImage / imageSuperResolution 等 API 26 能力随之解禁启用；Kit 不支持模拟器，图片工具箱效果 / 耗时 / 幂等性验收为 XT2 真机项（用户执行）。",
         "目录栏收起与停靠把手为 XT2 真机验收项（用户执行），含系统左缘返回手势与把手拖出的冲突核实（规格 §6，结论记 docs/harmonyos/）。",
         "全仓 Node 回归 1713 用例 11 失败与既有基线逐项一致（零新增）；签名 debug HAP 构建通过。",
-        "收口时抬 versionName 1.14.0 / versionCode 1000011 并置 implemented；App 内更新日志按 ≤ 已安装版本过滤，本条目当前对用户不可见。"
+        "versionName 1.14.0 / versionCode 1000011（2026-12-03 抬；App 内更新日志按 ≤ 已安装版本过滤，抬后本条目对用户可见）；AGC 发布与 XT2 真机验收后置 released。"
       ]
     },
     {
