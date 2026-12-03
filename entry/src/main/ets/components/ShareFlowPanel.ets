@@ -56,7 +56,7 @@ const SHARE_PERF_TRACE: boolean = true;
 // 捕获层尺寸只决定「屏幕渲染视口」，不影响 print 排版结果。
 // 取 A4 比例的 700×991vp（沿用 v1.93 的取值）：与纸面比例一致，屏幕预览所见即纸面所得。
 // 700vp × dpr3 = 2100 物理 px，远低于硬约束 12 的 7680px 上限。
-// 依据见 docs/releases/v1.94/需求文档.md §3.2。
+// 依据见 docs/releases/历史版本归档.md#v194-需求文档 §3.2。
 const PDF_TARGET_PAGE_WIDTH_VP: number = 700;
 const PDF_TARGET_PAGE_HEIGHT_VP: number = Math.round(
   PDF_TARGET_PAGE_WIDTH_VP * NotePdfEngineService.A4_HEIGHT_PT / NotePdfEngineService.A4_WIDTH_PT);
@@ -144,7 +144,7 @@ export struct ShareFlowPanel {
    * （A4 = 8.27in = 793.92 CSS px），Chromium 按纸宽重新布局并分页。
    * 捕获层尺寸只影响屏幕渲染视口（内容流在此视口里排布，print 时被重排）。
    * 用 @State：改尺寸触发 build 重跑，PreviewWebView 才会真正 resize。
-   * 依据见 docs/releases/v1.94/需求文档.md §3.2。
+   * 依据见 docs/releases/历史版本归档.md#v194-需求文档 §3.2。
    */
   @State pdfPageWidthVp: number = PDF_TARGET_PAGE_WIDTH_VP;
   @State pdfPageHeightVp: number = PDF_TARGET_PAGE_HEIGHT_VP;
@@ -832,7 +832,7 @@ export struct ShareFlowPanel {
    * 选型依据：print 适配器（`createWebPrintDocumentAdapter` + `print.print`）会拉起
    * 系统打印 UI、产物不在应用沙箱（分享链路拿不到）、且需 ohos.permission.PRINT；
    * `createPdf` 直接返回字节流进沙箱，天然适配「生成 → 预览 → 分享」。
-   * 见 docs/releases/v1.94/需求文档.md §3.1。
+   * 见 docs/releases/历史版本归档.md#v194-需求文档 §3.1。
    *
    * 长图路径不受影响（print 管线只产出分页 PDF，无长图输出形态——见 §1.3）。
    */

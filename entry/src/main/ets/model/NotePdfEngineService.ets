@@ -4,7 +4,7 @@ import { NotePdfEngineDevice } from './NotePdfEngineDevice';
 /**
  * NotePdfEngineService —— v1.94 PDF 导出服务层（ArkWeb 官方引擎路线）。
  *
- * 官方引擎的分工（见 docs/releases/v1.94/需求文档.md §3.1）：
+ * 官方引擎的分工（见 docs/releases/历史版本归档.md#v194-需求文档 §3.1）：
  * - 分页由 Chromium print 管线按 CSS 纸宽重新布局并分页，原生支持行级断页、
  *   orphans / widows、break-inside / break-after；
  * - 产物是矢量 PDF（文字可选中可搜索、任意放大清晰）；
