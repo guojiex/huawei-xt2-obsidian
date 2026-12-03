@@ -6601,23 +6601,35 @@ struct Index {
     const registry: VaultRegistry = VaultRegistry.get();
     const tempPath: string = registry.abilityContext().cacheDir +
       '/camera-picker-' + Date.now() + '.jpg';
+    hilog.info(DOMAIN, TAG, '拍照插入开始 pane=%{public}s', pane);
     try {
       // saveUri 前置：预建已存在的可写空文件（官方要求文件存在，否则保存失败）。
       const tempFile: fileIo.File = fileIo.openSync(tempPath,
         fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
       fileIo.closeSync(tempFile);
-      const profile: cameraPicker.PickerProfile = new cameraPicker.PickerProfile();
-      profile.cameraPosition = camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED;
-      profile.saveUri = fileUri.getUriFromPath(tempPath);
+      // PickerProfile 必须用带类型标注的对象字面量构造（官方开发指南形态）：
+      // 真机上 new PickerProfile() 返回的实例属性只读，逐项赋值抛
+      // 「Cannot assign to read only property」（XT2 实测，见 api_notes AS3）。
+      const profile: cameraPicker.PickerProfile = {
+        cameraPosition: camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED,
+        saveUri: fileUri.getUriFromPath(tempPath)
+      };
       const result: cameraPicker.PickerResult = await cameraPicker.pick(registry.abilityContext(),
         [cameraPicker.PickerMediaType.PHOTO], profile);
       if (result.resultCode !== 0) {
+        hilog.warn(DOMAIN, TAG, 'cameraPicker 非零返回 resultCode=%{public}d', result.resultCode);
         return;
       }
       const stat: fileIo.Stat = fileIo.statSync(tempPath);
-      if (!stat.isFile || stat.size <= 0) {
-        this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
-          '拍摄照片未插入；正文未变化，可重试或改用「插入图片」。');
+      if (!stat.isFile() || stat.size <= 0) {
+        hilog.warn(DOMAIN, TAG, 'cameraPicker 临时文件为空 isFile=%{public}s size=%{public}d',
+          stat.isFile() ? 'true' : 'false', stat.size);
+        // v2.20 20.3：拍照专用失败反馈，直显原因、不套 v1.34 通用模板。
+        this.recordBackgroundFailure('note', 'create', 'unknown', 'status_unknown', 'check_status');
+        promptAction.showToast({
+          message: '拍照未完成：相机没有写入照片文件，请重试',
+          duration: 3000
+        });
         return;
       }
       const currentPath: string = isRight ? this.rightFilePath : this.currentFilePath;
@@ -6627,8 +6639,11 @@ struct Index {
       }
       const file: fileIo.File = fileIo.openSync(tempPath, fileIo.OpenMode.READ_ONLY);
       try {
-        const bytes: Uint8Array = new Uint8Array(stat.size);
-        fileIo.readSync(file.fd, bytes);
+        // v2.20 20.2：readSync 要求 ArrayBuffer（传 Uint8Array 真机 EINVAL 13900020）；
+        // 用返回值截取实际读取长度，短读不静默产出截断字节。
+        const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
+        const read: number = fileIo.readSync(file.fd, buffer);
+        const bytes: Uint8Array = new Uint8Array(buffer, 0, read);
         const imported = await NoteImageService.importInMemoryImage(registry, vaultId, notePath,
           bytes, 'jpg', '');
         const currentPathAfterImport: string = isRight ? this.rightFilePath : this.currentFilePath;
@@ -6648,8 +6663,18 @@ struct Index {
         fileIo.closeSync(file);
       }
     } catch (error) {
-      this.showFailureFeedback('note', 'create', 'unknown', 'status_unknown', 'check_status',
-        '拍摄照片未插入；正文未变化，可重试或改用「插入图片」。');
+      const err = error as BusinessError;
+      hilog.error(DOMAIN, TAG, '拍照插入失败 code=%{public}d message=%{public}s',
+        err.code ?? -1, err.message ?? '');
+      // v2.20 20.3：诊断记录保留（v1.34 最近错误不回退）；toast 直显真实原因 + code，
+      // 展示 3s——沿 v1.36/V-01「失败文案携带底层错误」先例。
+      this.recordBackgroundFailure('note', 'create', 'unknown', 'status_unknown', 'check_status',
+        err.code, err.message);
+      const detail: string = err.message && err.message.length > 0 ? err.message : '未知错误';
+      promptAction.showToast({
+        message: '拍照未完成：' + detail + '（code ' + (err.code ?? -1) + '）',
+        duration: 3000
+      });
     } finally {
       this.cameraPickerBusy = false;
       try {
