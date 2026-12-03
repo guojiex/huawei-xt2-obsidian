@@ -37,3 +37,18 @@ test('prototype keyboard collapses at the nav minimum via ArrowLeft or Home', ()
   assert.match(prototype,
     /if\(kind==='nav'&&\(e\.key==='ArrowLeft'\|\|e\.key==='Home'\)&&current<=range\.min\+1\)\{e\.preventDefault\(\);collapseNav\(handle,true\);return;\}/);
 });
+
+test('prototype closes the single-screen drawer on blank-area taps inside the file list (20.6)', () => {
+  // 三个侧栏面板都挂委托 click：文件 / 标签 / 章节。
+  assert.match(prototype,
+    /\['filesPanel','tagsPanel','chaptersPanel'\]\.forEach\(id=>\{\$\(id\)\.addEventListener\('click',/);
+  // 仅 phone + nav-open 态生效（镜像遮罩的门控，写成提前 return）。
+  assert.match(prototype,
+    /if\(!\$\('window'\)\.classList\.contains\('phone'\)\|\|!\$\('window'\)\.classList\.contains\('nav-open'\)\)return;/);
+  // 命中交互元素（行 / 区头 / 链接 / 输入）不收起。
+  assert.match(prototype,
+    /if\(e\.target\.closest\('button,summary,a,input,select,textarea'\)\)return;/);
+  // 空白点按走遮罩同一条收起链：汉堡 onclick + 焦点回汉堡 + URL 同步。
+  assert.match(prototype,
+    /\$\(id\)\.addEventListener\('click',e=>\{.*e\.stopPropagation\(\);\$\('menu'\)\.onclick\(\);\$\('menu'\)\.focus\(\{preventScroll:true\}\);syncUrl\('replace'\);\}/);
+});

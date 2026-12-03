@@ -9,6 +9,7 @@ import { readSourceFile, resolveSourcePath } from './lib/source.mjs';
 
 const root = new URL('../../', import.meta.url);
 const indexSource = readSourceFile(new URL('entry/src/main/ets/pages/Index.ets', root));
+const vaultSidebarSource = readSourceFile(new URL('entry/src/main/ets/components/VaultSidebar.ets', root));
 const splitHandleSource = readSourceFile(new URL('entry/src/main/ets/components/SplitHandle.ets', root));
 const dockHandleSource = readSourceFile(new URL('entry/src/main/ets/components/NavDockHandle.ets', root));
 const paneLayoutSource = readSourceFile(new URL('entry/src/main/ets/model/PaneLayout.ets', root));
@@ -300,4 +301,15 @@ test('Index wires the armed state, dock mount, and pull pipeline into the worksp
   assert.match(indexSource, /\.opacity\(this\.navPulling \? 0 : 1\)/);
   assert.match(indexSource, /\.id\('nav-dock-handle'\)/);
   assert.match(indexSource, /if \(this\.navDockHandleVisible\(\)\) \{/);
+});
+
+test('single-screen drawer closes on blank-area taps through the scrim chain (20.6)', () => {
+  // VaultSidebar：页签内容 Stack 挂空白点按回调；onClick 非冒泡系统手势，
+  // 行 / 按钮的点击在子级手势竞争中获胜，不会误触发。
+  assert.match(vaultSidebarSource, /onSidebarBlankTap: \(\) => void = \(\) => \{\};/);
+  assert.match(vaultSidebarSource, /\.onClick\(\(\): void => \{ this\.onSidebarBlankTap\(\); \}\)/);
+  // Index：NoteNavigation 把回调接到遮罩同款收起链（单屏收抽屉 + 单横屏收侧栏 +
+  // 焦点回汉堡；md / lg 嵌入形态在收起方法的前置守卫里天然 no-op）。
+  assert.match(indexSource,
+    /onSidebarBlankTap: \(\): void => \{ this\.closeSingleScreenNavigationFromScrim\(\); \}/);
 });

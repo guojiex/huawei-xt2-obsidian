@@ -144,6 +144,13 @@ export struct VaultSidebar {
    *  过滤时决定是否回跳「标签」页签。 */
   onTagFilterChange: (tag: string, fromTagsPanel: boolean) => void =
     (tag: string, fromTagsPanel: boolean) => {};
+  /**
+   * v2.20 20.6 单屏抽屉空白点按收起：页签内容（文件 / 标签 / 章节列表）的
+   * 非交互空白被点按时回调。onClick 是非冒泡系统手势，行 / 按钮的点击在
+   * 子级手势竞争中获胜，不会误触到这里；由 NoteNavigation 接到与遮罩
+   * 同款的收起链，md / lg 嵌入形态下在父级守卫中天然 no-op。
+   */
+  onSidebarBlankTap: () => void = () => {};
 
   /** 文件树排序模式（v1.49）：App 级偏好，本组件持有并下传 FileTreeView。 */
   @State sortMode: FileListSortMode = 'name';
@@ -976,6 +983,9 @@ export struct VaultSidebar {
         }
         .layoutWeight(1)
         .width('100%')
+        // v2.20 20.6：页签内容空白点按透传（抽屉形态由父级接到遮罩同款收起链；
+        // 行 / 按钮的点击在子级手势竞争中获胜，不会落到这里）。
+        .onClick((): void => { this.onSidebarBlankTap(); })
 
         // 57.7：Agent 引用侧栏（referenceOnly）保持连写条在流内原位——文件树底边因此
         // 不与安全区边界重合，expandSafeArea 天然 no-op，Agent 页维持 57.7 前现状。

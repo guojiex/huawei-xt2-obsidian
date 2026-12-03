@@ -14,6 +14,22 @@ test('phone scrim closes navigation and simple toolbar follows editor focus',()=
  f.run("setViewport('phone');$('window').classList.add('nav-open')");let prevented=false,stopped=false;f.get('navScrim').dispatch('click',{preventDefault(){prevented=true},stopPropagation(){stopped=true}});assert(prevented&&stopped);assert(!f.get('window').classList.contains('nav-open'));assert(f.get('menu').focused);
  f.run("experience='simple';activePane='left';document.activeElement={closest:s=>s==='[contenteditable=true]'?{}:null,blur(){document.activeElement=null}};$('leftPane').contains=()=>true;refreshSimpleTextFocus()");assert(!f.get('simpleTools').classList.contains('hidden'));assert(f.get('simpleToolsRight').classList.contains('hidden'));f.get('simpleDone').onclick();assert(f.get('simpleTools').classList.contains('hidden'));assert(f.get('leftTitle').focused);
 });
+test('blank-area taps inside the open phone drawer close it; interactive taps do not (v2.20 20.6)',()=>{
+ const f=fixture();const extension=html.match(/\/\/ v1\.29: first tap[\s\S]*?(?=<\/script>)/)[0];f.run(extension);
+ f.run("setViewport('phone');$('window').classList.add('nav-open')");
+ // 点按文件面板的非交互空白（列表下方 / 分区标签）：走遮罩同链收起，焦点回汉堡。
+ let blankStopped=false;
+ f.get('filesPanel').dispatch('click',{target:{closest:()=>null},stopPropagation(){blankStopped=true}});
+ assert(blankStopped);assert(!f.get('window').classList.contains('nav-open'));assert(f.get('menu').focused);
+ // 点按抽屉内交互元素（如行按钮）：不收起。
+ f.run("$('window').classList.add('nav-open')");
+ f.get('chaptersPanel').dispatch('click',{target:{closest:s=>s.includes('button')?{}:null},stopPropagation(){}});
+ assert(f.get('window').classList.contains('nav-open'));
+ // 非 phone 态（无抽屉）：空白点按不收起导航。
+ f.run("setViewport('wide');$('window').classList.add('nav-open')");
+ f.get('tagsPanel').dispatch('click',{target:{closest:()=>null},stopPropagation(){}});
+ assert(f.get('window').classList.contains('nav-open'));
+});
 test('save-success feedback stays hidden until the simulated save succeeds, then fades out',()=>{
  assert.match(html,/\.save-feedback\{position:absolute;left:var\(--s5\)/);
  assert.match(code,/scheduleSaveFeedback\(\).*setTimeout\(\(\)=>\{const feedback=saveFeedback\(\);feedback\.classList\.remove\('hidden'\);saveFeedbackHideTimer=setTimeout\(\(\)=>feedback\.classList\.add\('hidden'\),3500\);\},800\)/);
@@ -22,7 +38,7 @@ test('save-success feedback stays hidden until the simulated save succeeds, then
 function fixture(href='file:///repo/docs/prototype/v2/index.html?ui=2&experience=professional&vault=reading&left=reading_stream&right=reading_reading_journal',storage=new Map()){
  const nodes=new Map(),events={document:{},window:{}},pending=[];
  const listen=(area,key,fn)=>(events[area][key]??=[]).push(fn);
- const get=id=>{if(!nodes.has(id))nodes.set(id,{clientWidth:1200,clientHeight:300,scrollHeight:1000,scrollTop:0,innerHTML:'',value:'',textContent:'',dataset:{},attrs:{},style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}},classList:{values:new Set(),contains(k){return this.values.has(k)},add(...keys){keys.forEach(k=>this.values.add(k))},remove(...keys){keys.forEach(k=>this.values.delete(k))},toggle(k,on=!this.values.has(k)){on?this.values.add(k):this.values.delete(k);return on}},setAttribute(k,v){this.attrs[k]=v},querySelectorAll(){return[]},querySelector(){return null},listeners:{},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)},dispatch(type,event){for(const fn of this.listeners[type]||[])fn(event)},getBoundingClientRect(){return this.rect||(/^(formatBtn|rightFormatBtn)$/.test(id)?{left:100,right:148,top:700,bottom:748,width:48,height:48}:id==='formatDialog'?{left:0,right:360,top:0,bottom:400,width:360,height:400}:{left:0,right:1200,top:0,bottom:800,width:1200,height:800})},focus(){this.focused=true},select(){this.selected=true},contains(){return false},removeAttribute(k){delete this.attrs[k];if(k==='src')this.src=''},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b},setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.selectionStart=start;this.selectionEnd=start+text.length},show(){this.open=true},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id);};
+ const get=id=>{if(!nodes.has(id))nodes.set(id,{clientWidth:1200,clientHeight:300,scrollHeight:1000,scrollTop:0,innerHTML:'',value:'',textContent:'',dataset:{},attrs:{},style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}},classList:{values:new Set(),contains(k){return this.values.has(k)},add(...keys){keys.forEach(k=>this.values.add(k))},remove(...keys){keys.forEach(k=>this.values.delete(k))},toggle(k,on=!this.values.has(k)){on?this.values.add(k):this.values.delete(k);return on}},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelectorAll(){return[]},querySelector(){return null},listeners:{},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)},dispatch(type,event){for(const fn of this.listeners[type]||[])fn(event)},getBoundingClientRect(){return this.rect||(/^(formatBtn|rightFormatBtn)$/.test(id)?{left:100,right:148,top:700,bottom:748,width:48,height:48}:id==='formatDialog'?{left:0,right:360,top:0,bottom:400,width:360,height:400}:{left:0,right:1200,top:0,bottom:800,width:1200,height:800})},focus(){this.focused=true},select(){this.selected=true},contains(){return false},removeAttribute(k){delete this.attrs[k];if(k==='src')this.src=''},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b},setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.selectionStart=start;this.selectionEnd=start+text.length},show(){this.open=true},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id);};
  const sharePaper=get('sharePaper'),shareStage=get('shareStage');shareStage.clientWidth=520;sharePaper.parentElement=shareStage;sharePaper.scrollHeight=800;sharePaper.style[Symbol.iterator]=function*(){};
  const rootStyle=new Set(['--ink','--paper','--line','--muted','--nav','--blue']);rootStyle.getPropertyValue=name=>name==='--ink'?'#202530':'';
  for(const id of ['navSplitter','contentSplitter'])get(id).querySelector=selector=>selector==='.split-tip'?get(id+'Tip'):null;

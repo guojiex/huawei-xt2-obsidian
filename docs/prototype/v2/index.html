@@ -3503,6 +3503,9 @@ if(vaultManagerOpen)renderCloudEntry();
 // v1.29: first tap on the pushed-aside note only closes the phone file list.
 $('navScrim').addEventListener('pointerdown',e=>{e.preventDefault();});$('navScrim').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if($('window').classList.contains('phone')&&$('window').classList.contains('nav-open')){$('menu').onclick();$('menu').focus({preventScroll:true});syncUrl('replace');}});
 
+// v2.20 20.6: tapping non-interactive blank space inside the open single-screen drawer (below the file list, section labels, empty states) closes it through the same chain as the scrim tap; rows, group headers, buttons and inputs stay interactive.
+['filesPanel','tagsPanel','chaptersPanel'].forEach(id=>{$(id).addEventListener('click',e=>{if(!$('window').classList.contains('phone')||!$('window').classList.contains('nav-open'))return;if(e.target.closest('button,summary,a,input,select,textarea'))return;e.stopPropagation();$('menu').onclick();$('menu').focus({preventScroll:true});syncUrl('replace');});});
+
 // v1.30: track editing focus per pane (text inside the rendered note, or the pane's own format bar / Aa panel).
 // 任务复选框只做切换，不算「正在编辑文字」：若让它带上 text-focus，格式栏会插入正文流把内容
 // 顶下去，mouseup 落到别处，click 被派发到共同祖先（ARTICLE），复选框永远收不到激活事件。

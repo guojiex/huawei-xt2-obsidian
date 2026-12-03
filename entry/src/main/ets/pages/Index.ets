@@ -9649,7 +9649,10 @@ struct Index {
       onDragMovePath: (relPath: string, isDir: boolean, destDir: string): void => {
         void this.doDragMovePath(relPath, isDir, destDir);
       },
-      onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => { this.setTagFilter(tag, fromTagsPanel); }
+      onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => { this.setTagFilter(tag, fromTagsPanel); },
+      // v2.20 20.6：抽屉内点按非交互空白收起，与遮罩同一条链（单横屏覆盖态行为一致，
+      // md / lg 嵌入形态在收起方法的前置守卫里天然 no-op）。
+      onSidebarBlankTap: (): void => { this.closeSingleScreenNavigationFromScrim(); }
     })
   }
 
