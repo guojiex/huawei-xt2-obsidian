@@ -2390,6 +2390,93 @@ function replaceSourceBlock(block: HTMLElement): void {
   notifyEditableContentChange()
 }
 
+/**
+ * 2026-12-03 真机反馈：简单模式里有序 / 无序列表的标记（「1.」/圆点）删不掉 —— 光标贴在
+ * 列表项正文开头按删除键毫无反应。根因：标记是 <ol>/<ul> 的原生渲染，不在文本流里；
+ * ArkWeb 的 deleteContentBackward 只删文本，不做「把该项转成普通段落」的 outdent。
+ * 修复：beforeinput 拦截 deleteContentBackward，光标正贴在顶层列表项正文起点时自己动手：
+ * 非首项并入上一项、首项拆成普通段落（空列表项等价于删标记），随后 replaceSourceBlock
+ * 落回源码。嵌套列表项（li 内还有 ul/ol）、提示块正文与锁定块不接管，保留各自行为。
+ */
+function caretAtListMarkerStart(): { block: HTMLElement; list: HTMLElement; item: HTMLElement } | null {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  const startElement = range.startContainer instanceof HTMLElement
+    ? range.startContainer : range.startContainer.parentElement
+  if (!startElement) return null
+  const item = startElement.closest('li')
+  if (!(item instanceof HTMLElement)) return null
+  const list = item.parentElement
+  if (!(list instanceof HTMLElement) || (list.tagName !== 'UL' && list.tagName !== 'OL')) return null
+  const block = item.closest('[data-simple-editable="true"]')
+  if (!(block instanceof HTMLElement) || block.firstElementChild !== list) return null
+  if (item.querySelector(':scope > ul, :scope > ol') !== null) return null
+  // 光标到列表项起点的区间为空 = 正贴在标记后（复选框 input 不产生文本，任务项同样命中）。
+  const probe = document.createRange()
+  probe.setStart(item, 0)
+  probe.setEnd(range.startContainer, range.startOffset)
+  if (probe.toString() !== '') return null
+  return { block: block, list: list, item: item }
+}
+
+function removeListItemMarkerAtCaret(block: HTMLElement, list: HTMLElement, item: HTMLElement): void {
+  const selection = window.getSelection()
+  if (!selection) return
+  const hasInlineContent = (item.textContent ?? '') !== '' ||
+    item.querySelector('img, span, strong, em, del, code, a') !== null
+  const movable: Node[] = []
+  if (hasInlineContent) {
+    for (let index = 0; index < item.childNodes.length; index++) {
+      const child = item.childNodes[index]
+      if (child instanceof HTMLElement &&
+        (child.tagName === 'INPUT' || child.tagName === 'UL' || child.tagName === 'OL')) continue
+      movable.push(child)
+    }
+  }
+  const previous = item.previousElementSibling
+  const range = document.createRange()
+  if (previous instanceof HTMLElement && previous.tagName === 'LI') {
+    // 非首项：正文并入上一项，且插在上一项嵌套列表之前，避免打断嵌套缩进。
+    let insertBefore: Node | null = null
+    for (let index = 0; index < previous.childNodes.length; index++) {
+      const child = previous.childNodes[index]
+      if (child instanceof HTMLElement && (child.tagName === 'UL' || child.tagName === 'OL')) {
+        insertBefore = child
+        break
+      }
+    }
+    if (movable.length > 0) {
+      for (let index = 0; index < movable.length; index++) {
+        previous.insertBefore(movable[index], insertBefore)
+      }
+      range.setStartAfter(movable[movable.length - 1])
+    } else if (insertBefore !== null) {
+      range.setStartBefore(insertBefore)
+    } else if (previous.lastChild !== null) {
+      range.setStartAfter(previous.lastChild)
+    } else {
+      range.setStart(previous, 0)
+    }
+    item.remove()
+  } else {
+    // 首项：拆成普通段落放在列表前；列表随之为空则整表消失（等价于删掉标记）。
+    const paragraph = document.createElement('p')
+    for (let index = 0; index < movable.length; index++) {
+      paragraph.appendChild(movable[index])
+    }
+    if (paragraph.childNodes.length === 0) paragraph.appendChild(document.createElement('br'))
+    if (list.parentElement !== null) list.parentElement.insertBefore(paragraph, list)
+    item.remove()
+    if (list.children.length === 0) list.remove()
+    range.setStart(paragraph, 0)
+  }
+  range.collapse(true)
+  selection.removeAllRanges()
+  selection.addRange(range)
+  replaceSourceBlock(block)
+}
+
 contentElement.addEventListener('compositionstart', (): void => {
   if (!editable) return
   editableComposing = true
@@ -2511,6 +2598,14 @@ contentElement.addEventListener('beforeinput', (event: InputEvent): void => {
     event.preventDefault()
     insertPlainTextAtSelection(codeTarget, '\n')
     return
+  }
+  if (event.inputType === 'deleteContentBackward' && !editableComposing) {
+    const markerHit = caretAtListMarkerStart()
+    if (markerHit) {
+      event.preventDefault()
+      removeListItemMarkerAtCaret(markerHit.block, markerHit.list, markerHit.item)
+      return
+    }
   }
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0) return
