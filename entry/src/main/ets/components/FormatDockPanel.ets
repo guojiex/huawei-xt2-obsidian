@@ -101,6 +101,10 @@ export struct FormatDockPanel {
       if ((pane === 'right' ? this.rightPaneWidthVp : this.leftPaneWidthVp) >= 280) {
         this.FormatAction('I', 'italic', pane)
       }
+      // 原型 #simpleTools：B / I / ≡正文列表 / ☑正文待办 —— 停靠栏漏了 ≡ 快捷按钮（用户实测复报）
+      if (this.experienceMode === 'simple') {
+        this.FormatAction('≡', 'list', pane)
+      }
       this.FormatAction('☐', 'task', pane)
       if (this.experienceMode === 'simple') {
         this.TableInsertAction(pane)
@@ -136,7 +140,8 @@ export struct FormatDockPanel {
     .enabled(this.isPaneEditable(pane))
     .onClick((): void => { this.applyEditorFormat(kind, pane); })
     // v1.10 读屏：kind === 'task' 只画图标，没有可见文字，统一用 label 当名称
-    .accessibilityText(label)
+    // ≡ 字形对读屏无意义，list 用语义名「无序列表」
+    .accessibilityText(kind === 'list' ? '无序列表' : label)
   }
 
   @Builder

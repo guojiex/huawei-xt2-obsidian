@@ -81,6 +81,23 @@ test('dock only shows while source editing; floating toolbar is gone', () => {
   assert.match(rightPane, /this\.SimpleFormatDock\('right'\)/);
 });
 
+test('simple-mode quick dock includes the ≡ list action before ☑ task (prototype #simpleTools)', () => {
+  // 原型 #simpleTools：B / I / ≡正文列表 / ☑正文待办 —— 停靠栏曾漏掉 ≡ 快捷按钮（用户实测复报）
+  const rowStart = dockSource.indexOf('  FormatActionsRow(pane: string, gap: number) {');
+  const rowEnd = dockSource.indexOf('\n  @Builder\n', rowStart + 1);
+  assert.ok(rowStart >= 0 && rowEnd > rowStart, 'could not find FormatDockPanel.FormatActionsRow');
+  const row = dockSource.slice(rowStart, rowEnd);
+  assert.match(row, /if \(this\.experienceMode === 'simple'\) \{\s*\n\s*this\.FormatAction\('≡', 'list', pane\)\s*\n\s*\}/);
+  const listIdx = row.indexOf("'list'");
+  const taskIdx = row.indexOf("'task'");
+  assert.ok(listIdx >= 0 && taskIdx > listIdx, 'list action must precede task action');
+  // 原型锚点：简单模式工具栏确有 ≡ 正文列表按钮（在 ☑ 正文待办之前）
+  assert.match(prototype,
+    /data-simple-format="list"[^>]*aria-label="正文列表">≡<\/button><button data-simple-format="task"/);
+  // ≡ 字形对读屏无意义，list 用语义名「无序列表」
+  assert.match(dockSource, /\.accessibilityText\(kind === 'list' \? '无序列表' : label\)/);
+});
+
 test('simple-mode docks sit above the content stack too (v1.46 46.9)', () => {
   // 左栏简单模式：停靠栏在内容 Stack 之前
   const previewPaneStart = index.indexOf('  PreviewPane() {');

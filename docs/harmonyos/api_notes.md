@@ -3425,3 +3425,24 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
   `camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED` 占位）；`@kit.CameraKit`
   同时导出 `camera` 与 `cameraPicker` 两个命名空间，`cameraPosition` 枚举在 `camera`
   命名空间下。`saveUri` 无法直写外部授权目录，对两种库形态统一「先落沙箱临时、再进库」。
+
+## AT 组：ArkWeb 软键盘删除键的事件双派发（2026-12-03 XT2 真机实测）
+
+> 背景：[47fc3af 修复](../../web/mdpreview/src/index.ts)（简单模式列表标记删不掉）定位期间，
+> 用临时 `[bsdbg]` 诊断通道（Web console → `PreviewWebView.onConsole` 按 `[bsdbg] ` 前缀转发
+> hilog，只记事件元数据严禁笔记内容）在 XT2 真机上逐事件取证。诊断代码已定位完成即回退
+> （74c7d2e + revert 7702ea2），结论存档于此。
+
+### AT1 ✅ 一次删除键同时派发 keydown 与 beforeinput（XT2 真机，API 26）
+
+- 软键盘删除键**一次按下**，ArkWeb 在 contenteditable 内先后派发两条事件：
+  `keydown`（`event.key === 'Backspace'`）→ `beforeinput`
+  （`event.inputType === 'deleteContentBackward'`）；松开再派发 `keyup`（`key === 'Backspace'`）。
+- 与 Chromium 桌面行为一致（ArkWeb 内核同源），**文档未明写、真机坐实**。
+- **含义**：在 Web 层拦截 / 改写删除行为时，`keydown` 与 `beforeinput` 两条链**都会到达**——
+  只挂一条的「拦截后 return」方案不会让另一条凭空消失；两条链的放行/拦截判定必须一致，
+  否则出现「零反应」或「删两次」。本工程守卫最终只挂 `beforeinput`
+  （`deleteContentBackward` / `deleteByCut` 等 inputType 分派），`keydown` 链不拦、
+  天然幂等（`beforeinput` 拦截后 `keydown` 的默认行为不再产生 DOM 变更）。
+- 光标贴在列表标记起点时 `deleteContentBackward` **照常派发**（守卫判定可用，
+  HIT 时 `preventDefault()` 生效，真机 21:54 hilog 序列坐实）。
