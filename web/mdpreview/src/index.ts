@@ -2477,6 +2477,40 @@ function removeListItemMarkerAtCaret(block: HTMLElement, list: HTMLElement, item
   replaceSourceBlock(block)
 }
 
+// 临时诊断通道（定位列表标记删除失效用，事后回退）：只输出事件元数据与守卫判定
+// 的布尔/标签名，严禁携带笔记内容。经 PreviewWebView.onConsole 按 [bsdbg] 前缀转 hilog。
+function bsdbg(msg: string): void {
+  console.log('[bsdbg] ' + msg)
+}
+
+function bsdbgGuardReport(): string {
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0) return 'noSel'
+  if (!selection.isCollapsed) return 'expanded'
+  const range = selection.getRangeAt(0)
+  const startElement = range.startContainer instanceof HTMLElement
+    ? range.startContainer : range.startContainer.parentElement
+  if (!startElement) return 'noStartEl'
+  const item = startElement.closest('li')
+  if (!(item instanceof HTMLElement)) return 'noLi'
+  const list = item.parentElement
+  if (!(list instanceof HTMLElement) || (list.tagName !== 'UL' && list.tagName !== 'OL')) {
+    return 'noList:' + (list instanceof HTMLElement ? list.tagName : 'null')
+  }
+  const block = item.closest('[data-simple-editable="true"]')
+  if (!(block instanceof HTMLElement)) return 'noBlock'
+  if (block.firstElementChild !== list) {
+    return 'firstChild:' + (block.firstElementChild ? block.firstElementChild.tagName : 'null')
+  }
+  if (item.querySelector(':scope > ul, :scope > ol') !== null) return 'nestedList'
+  const probe = document.createRange()
+  probe.setStart(item, 0)
+  probe.setEnd(range.startContainer, range.startOffset)
+  const before = probe.toString()
+  if (before !== '') return 'probeLen:' + before.length
+  return 'HIT'
+}
+
 contentElement.addEventListener('compositionstart', (): void => {
   if (!editable) return
   editableComposing = true
@@ -2564,6 +2598,9 @@ document.addEventListener('focusout', () => setTimeout(refreshSimpleTextFocus, 0
 
 contentElement.addEventListener('keydown', (event: KeyboardEvent): void => {
   if (!editable || !(event.target instanceof HTMLElement)) return
+  if (event.key === 'Backspace') {
+    bsdbg('kd bs comp=' + editableComposing + ' guard=' + bsdbgGuardReport())
+  }
   if (pendingTableSourceEdit !== null) {
     event.preventDefault()
     return
@@ -2579,6 +2616,10 @@ contentElement.addEventListener('keydown', (event: KeyboardEvent): void => {
     event.preventDefault()
     target.blur()
   }
+})
+contentElement.addEventListener('keyup', (event: KeyboardEvent): void => {
+  if (!editable || event.key !== 'Backspace') return
+  bsdbg('ku bs comp=' + editableComposing + ' guard=' + bsdbgGuardReport())
 })
 contentElement.addEventListener('beforeinput', (event: InputEvent): void => {
   if (!editable) return
@@ -2598,6 +2639,9 @@ contentElement.addEventListener('beforeinput', (event: InputEvent): void => {
     event.preventDefault()
     insertPlainTextAtSelection(codeTarget, '\n')
     return
+  }
+  if (event.inputType.indexOf('delete') === 0) {
+    bsdbg('bi ' + event.inputType + ' comp=' + editableComposing + ' guard=' + bsdbgGuardReport())
   }
   if (event.inputType === 'deleteContentBackward' && !editableComposing) {
     const markerHit = caretAtListMarkerStart()

@@ -1554,8 +1554,14 @@ export struct PreviewWebView {
           this.bridge.bind(impl);
           void this.finishPageInitialization(impl);
         })
-        .onConsole((_event): boolean => {
+        .onConsole((event): boolean => {
           // Rendered note text can appear in Web console messages; do not forward it to hilog.
+          // 临时诊断通道：只把 [bsdbg] 前缀的事件元数据（inputType/守卫布尔值）转 hilog，
+          // 不含笔记内容；定位列表标记删除问题后连同 Web 侧埋点一起回退。
+          const message: string = event.message.getMessage();
+          if (message.startsWith('[bsdbg] ')) {
+            hilog.info(PREVIEW_DOMAIN, PREVIEW_TAG, '%{public}s', message);
+          }
           return true;
         })
         .onLoadIntercept((event: OnLoadInterceptEvent): boolean => {
