@@ -105,7 +105,7 @@ test('Index mounts the mask persistently and keeps the old plain cover removed (
 test('mask and ambience are decorative: hidden from a11y, no tracking or network (41.5)', () => {
   assert.match(mask, /\.accessibilityLevel\('no'\)/);
   assert.match(ambience, /\.accessibilityLevel\('no'\)/);
-  // v1.65：冷启动仍吞掉点击；屏保模式在根节点 onClick 内分支到 exitScreenSaver。
+  // v1.65：屏保模式在根节点 onClick 内分支到 exitScreenSaver；v2.22：冷启动点击跳过。
   assert.match(mask, /\.onClick\(\(\): void => \{/);
   assert.match(mask, /if \(this\.screenSaver\) \{\s*\n\s*this\.exitScreenSaver\(\);/);
   for (const src of [mask, ambience]) {
@@ -317,4 +317,20 @@ test('v1.64 fix: ambience animations start on onAppear, never in aboutToAppear',
   // aboutToAppear 只保留数据准备与减动效静态终态
   assert.match(ambience, /this\.dustSpecs = makeDustSpecs\(Startup\.dustCount\);/);
   assert.match(ambience, /if \(this\.reduceMotion\) \{\s*this\.auraFade = 1;/);
+});
+
+test('v2.22 cold-start tap skips the remaining entrance hold, gated on ready', () => {
+  // 点击跳过：冷启动分支置位意图；就绪后点击立即走既有退出，未就绪不直接隐藏
+  assert.match(mask, /private skipRequested: boolean = false;/);
+  assert.match(mask, /this\.skipRequested = true;/);
+  assert.match(mask, /this\.skipRequested = true;\s*\n\s*if \(this\.ready\) \{\s*\n\s*this\.startExit\(\);/);
+  // 就绪回调尊重跳过意图：跳过 holdMs 剩余等待，就绪即退
+  assert.match(mask, /if \(this\.skipRequested\) \{\s*\n\s*this\.startExit\(\);/);
+  // 退出单入口：startExit 幂等守卫 + 清理未触发的自然退出定时器
+  assert.match(mask, /clearTimeout\(this\.exitTimer\);\s*\n\s*this\.exitTimer = -1;/);
+  // 原子首帧语义：onClick 冷启动分支不绕过 startExit 直接改 maskGone / maskOpacity
+  const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
+  assert.ok(!onClickBlock.includes('maskGone'), 'tap must not bypass ready gating');
+  // 既有自然退出路径（就绪 + 编排播完才淡出）零变化
+  assert.match(mask, /Math\.max\(this\.holdMs - elapsed, 0\)/);
 });

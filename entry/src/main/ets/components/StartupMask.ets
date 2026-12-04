@@ -7,6 +7,8 @@
  * 入场按设计稿 §4 编排：极光淡入 → 图标上浮去模糊 → 光晕淡入 → 品牌名逐字去模糊 →
  * 眉题 / 发丝线展开 → 名言逐字去模糊 → 出处 / 页脚淡入；图标轻浮、光晕呼吸、高光斜扫为持续循环。
  * 就绪且编排播完才 240ms 淡出并隐藏，入场不被提前打断。
+ * v2.22：冷启动点击跳过剩余入场驻留——就绪后点击立即淡出；未就绪先记跳过意图，
+ * 就绪瞬间即退（原子首帧语义保持：不提前揭开未恢复完成的工作区）。
  * reduceMotion：直接呈现终态、退出直接切换；系统偏好读取仍未核实（api_notes U1），由宿主传入。
  * v1.65：screenSaver=true 时同一套视觉常驻为屏保 / 台历——不自动淡出、按配置间隔轮换名言、
  * 点击任意处淡出后回调 onExit；默认 false 保持冷启动路径零改动。
@@ -116,6 +118,8 @@ export struct StartupMask {
   private footDate: string = '';
   private enterTimers: number[] = [];
   private exiting: boolean = false;
+  /** v2.22 22.1：冷启动点击跳过——置位后就绪即退，不再等入场编排播完（holdMs）。 */
+  private skipRequested: boolean = false;
   private startAt: number = 0;
   /** 本句名言的实际编排完成时刻（ms）：出处淡入完成与末字浮现完成取较晚，再与 minHold 取较晚。 */
   private holdMs: number = Startup.minHold;
@@ -398,9 +402,15 @@ export struct StartupMask {
     .visibility(this.maskGone ? Visibility.None : Visibility.Visible)
     .accessibilityLevel('no')
     .onClick((): void => {
-      // 冷启动仍吞掉点击；屏保点击任意处淡出退出（65.4）。
+      // 屏保点击任意处淡出退出（65.4）；冷启动点击跳过剩余入场驻留（v2.22 22.1），
+      // 未就绪只记意图，保持原子首帧语义。
       if (this.screenSaver) {
         this.exitScreenSaver();
+        return;
+      }
+      this.skipRequested = true;
+      if (this.ready) {
+        this.startExit();
       }
     })
   }
@@ -727,9 +737,13 @@ export struct StartupMask {
     });
   }
 
-  /** 就绪后仍等编排播完（holdMs）才淡出，避免逐字动画被提前打断。 */
+  /** 就绪后仍等编排播完（holdMs）才淡出，避免逐字动画被提前打断；点击跳过后就绪即退（v2.22）。 */
   private onReadyChange(): void {
     if (!this.ready || this.exiting || this.screenSaver) {
+      return;
+    }
+    if (this.skipRequested) {
+      this.startExit();
       return;
     }
     const elapsed: number = Date.now() - this.startAt;
@@ -742,6 +756,11 @@ export struct StartupMask {
   private startExit(): void {
     if (this.exiting) {
       return;
+    }
+    // v2.22：点击跳过可能抢在自然退出的 exitTimer 之前，先清掉未触发的定时器。
+    if (this.exitTimer >= 0) {
+      clearTimeout(this.exitTimer);
+      this.exitTimer = -1;
     }
     this.exiting = true;
     this.clearEnterTimers();
