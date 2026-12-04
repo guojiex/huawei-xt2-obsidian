@@ -1190,6 +1190,34 @@ function serializeEditedBlock(block: HTMLElement): string {
   return rendered.join('\n\n')
 }
 
+/**
+ * 2026-12-04 真机反馈：简单模式里对段落（如 "- "，marked 渲染成 <p>）点 ☑/☰/1. 后
+ * 杀进程重开，笔记内容被毁成一个字符。根因：段落下没有 li，task/list/ordered 落到
+ * execCommand('insertUnorderedList')，Chromium 产出非法嵌套 <p><ul><li>…</li></ul></p>；
+ * 随后 replaceSourceBlock → serializeEditedBlock 走 P 分支 serializeInline（无列表/
+ * 复选框语义，INPUT→''），复选框丢失、列表拍平、末尾 .trim() 再吞掉尾随空格，
+ * "- " 被序列化成 "-"。修复：段落型行元素不再交给 execCommand，手工包成 UL/OL > li
+ * （与渲染器产出的列表 DOM 同构），serializeList 才能正确还原源码；
+ * 列表块上的既有行为（toggle、无行元素时的 execCommand 兜底）不变。
+ */
+function wrapElementAsListItem(element: HTMLElement, ordered: boolean): HTMLElement {
+  const list = document.createElement(ordered ? 'ol' : 'ul')
+  const item = document.createElement('li')
+  while (element.firstChild) item.appendChild(element.firstChild)
+  list.appendChild(item)
+  element.replaceWith(list)
+  return item
+}
+
+/** 光标所在、可安全包成列表项的行元素：必须在块内，且不是 contenteditable 宿主自身 */
+function editableLineElementFor(start: HTMLElement | null, block: HTMLElement): HTMLElement | null {
+  if (!start) return null
+  const line = start.closest('p, h1, h2, h3, h4, h5, h6, div') as HTMLElement | null
+  if (!line || line === block || !block.contains(line)) return null
+  if (line.getAttribute('contenteditable') === 'true') return null
+  return line
+}
+
 function containsLockedSyntax(block: HTMLElement): boolean {
   const from = Number(block.dataset.sourceFrom)
   const to = Number(block.dataset.sourceTo)
@@ -3082,15 +3110,20 @@ const api: MdPreviewApi = {
     }
     const target = block ? editableElementFor(block) : null
     if (!block || !target || !target.isContentEditable) return
+    const listWrapTarget = editableLineElementFor(start ?? null, block)
     const commands: Record<string, string> = {
       paragraph: 'P', h1: 'H1', h2: 'H2', h3: 'H3', h4: 'H4', h5: 'H5', h6: 'H6', quote: 'BLOCKQUOTE'
     }
     if (kind === 'task') {
       let item = start?.closest('li') as HTMLElement | null
       if (!item) {
-        document.execCommand('insertUnorderedList')
-        const current = window.getSelection()?.anchorNode
-        item = (current instanceof HTMLElement ? current : current?.parentElement)?.closest('li') as HTMLElement | null
+        if (listWrapTarget) {
+          item = wrapElementAsListItem(listWrapTarget, false)
+        } else {
+          document.execCommand('insertUnorderedList')
+          const current = window.getSelection()?.anchorNode
+          item = (current instanceof HTMLElement ? current : current?.parentElement)?.closest('li') as HTMLElement | null
+        }
       }
       if (item) {
         let checkbox = item.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null
@@ -3108,8 +3141,13 @@ const api: MdPreviewApi = {
       }
     } else if (kind === 'bold') document.execCommand('bold')
     else if (kind === 'italic') document.execCommand('italic')
-    else if (kind === 'list') document.execCommand('insertUnorderedList')
-    else if (kind === 'ordered') document.execCommand('insertOrderedList')
+    else if (kind === 'list' || kind === 'ordered') {
+      if (listWrapTarget) {
+        wrapElementAsListItem(listWrapTarget, kind === 'ordered')
+      } else {
+        document.execCommand(kind === 'ordered' ? 'insertOrderedList' : 'insertUnorderedList')
+      }
+    }
     else document.execCommand('formatBlock', false, commands[kind])
     const updatedTarget = editableElementFor(block)
     replaceSourceBlock(block)
