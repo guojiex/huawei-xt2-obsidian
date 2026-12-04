@@ -10,6 +10,7 @@
  */
 import { webview } from '@kit.ArkWeb';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { BridgeCodec } from '../common/BridgeCodec';
 import { FontSize } from '../common/Tokens';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
@@ -32,11 +33,15 @@ class EditorNativeProxy {
       const vaultId: string = request['vaultId'];
       const relPath: string = request['relPath'];
       if (typeof vaultId !== 'string' || typeof relPath !== 'string') {
+        hilog.warn(EDITOR_DOMAIN, EDITOR_TAG, 'readAsset 参数无效');
         return '';
       }
       return this.readAssetHandler(vaultId, relPath);
-    } catch {
-      hilog.warn(EDITOR_DOMAIN, EDITOR_TAG, 'readAsset 参数无效');
+    } catch (error) {
+      // v2.20 20.5：不再吞错，错误码/描述进 hilog（不打请求内容，硬约束 16）。
+      const err = error as BusinessError;
+      hilog.warn(EDITOR_DOMAIN, EDITOR_TAG, 'readAsset 请求解析失败 code=%{public}d message=%{public}s',
+        err.code ?? -1, err.message ?? '');
       return '';
     }
   }
@@ -787,6 +792,15 @@ export struct EditorWebView {
           return true;
         })
         .onErrorReceive((event) => {
+          // v2.20 20.5：子资源加载失败不致命（同 PreviewWebView），只有主文档失败才走失败面。
+          if (!event.request.isMainFrame()) {
+            hilog.warn(EDITOR_DOMAIN, EDITOR_TAG,
+              '编辑器子资源加载失败 code=%{public}d info=%{public}s',
+              event.error.getErrorCode(), event.error.getErrorInfo());
+            return;
+          }
+          hilog.error(EDITOR_DOMAIN, EDITOR_TAG, '编辑器主文档加载失败 code=%{public}d info=%{public}s',
+            event.error.getErrorCode(), event.error.getErrorInfo());
           this.loadFailed = true;
           this.bridge.notifyUnavailable();
           this.onError('编辑器加载失败；原因未确定');

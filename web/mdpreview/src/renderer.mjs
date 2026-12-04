@@ -62,6 +62,20 @@ export function applyImageMarkdownAttributes(image) {
   }
 }
 
+/**
+ * v2.20 20.4：简单模式插入图片时，把 CommonMark 尖括号目标剥掉一层 <>。
+ * markdownReference 生成的引用是 `![图片](<attachments/…>)`；marked 全量渲染会剥尖括号，
+ * 但 insertText 的手搓 DOM 路径直接把捕获组塞进 img.src —— 不剥的话浏览器拿
+ * `<attachments/…jpg>` 去请求 rawfile，且 `.jpg>` 匹配不上 readAsset 的扩展名白名单，
+ * 真机表现为插入后立刻「图片不存在」（XT2 实测，2026-12-03）。
+ */
+export function insertedImageDestination(destination) {
+  if (destination.length >= 2 && destination.startsWith('<') && destination.endsWith('>')) {
+    return destination.slice(1, -1)
+  }
+  return destination
+}
+
 function imageWidthFromRaw(raw) {
   let labelEnd = -1
   for (let index = 2; index < raw.length - 1; index++) {

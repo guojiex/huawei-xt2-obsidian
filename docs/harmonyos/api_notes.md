@@ -3389,7 +3389,7 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 
 ---
 
-## AS 组：剪贴板图片粘贴与 cameraPicker 拍照（2026-12-02 v2.14 前置 spike，本地官方文档库核实；落码未开始）
+## AS 组：剪贴板图片粘贴与 cameraPicker 拍照（2026-12-02 v2.14 前置 spike，本地官方文档库核实；v2.14 已落码，2026-12-03 XT2 真机首验暴露缺陷由 v2.20 修复）
 
 > 背景：[v2.14](../../releases/v2.14/需求文档.md) 14.1 要求先裁定粘贴路线再落码。来源为本机官方文档库（API 参考 + ArkWeb 剪贴板开发指南 + cameraPicker 指南/FAQ），未经官方 Agent 问答；运行时表现未验证。**2026-12-02 用户拍板本版暂停**，结论先存档，恢复落码时以本组为准。
 
@@ -3425,6 +3425,23 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
   `camera.CameraPosition.CAMERA_POSITION_UNSPECIFIED` 占位）；`@kit.CameraKit`
   同时导出 `camera` 与 `cameraPicker` 两个命名空间，`cameraPosition` 枚举在 `camera`
   命名空间下。`saveUri` 无法直写外部授权目录，对两种库形态统一「先落沙箱临时、再进库」。
+- **⚠️ 真机实测两个坑（2026-12-03 XT2 首验暴露，v2.20 修复）：**
+  1. **`new cameraPicker.PickerProfile()` 后逐属性赋值在真机上抛
+     `Cannot assign to read only property`（code -1）**——系统 abc 类实例属性只读，
+     点击后 1ms 内同步抛错、相机根本拉不起来；**编译期、模拟器、静态检查均不可见**
+     （模拟器实例属性可写）。官方开发指南（faqs-camera-58 / cameraPicker 指南）用的都是
+     **带类型标注的对象字面量**，照抄即可。d.ts 位置：
+     `sdk\default\openharmony\ets\api\@ohos.multimedia.cameraPicker.d.ts`（`PickerProfile`
+     38-60 行：`cameraPosition` 单值、`saveUri?`、`videoDuration?`）。
+  2. **`fileIo.readSync(fd, buffer)` 形参必须是 `ArrayBuffer`**——传 `Uint8Array`
+     TS 能编过（结构兼容），真机 native 层抛 EINVAL
+     `13900020 Invalid argument. Read failed. Invalid arraybuffer or options.`。
+     正确形态：`new ArrayBuffer(stat.size)` 传入，用返回值截取
+     `new Uint8Array(buffer, 0, read)`（顺带防短读）。全仓其余 readSync/writeSync
+     调用点均已正确传 `.buffer`，坏点只有拍照链路这一处（v2.20 修复）。
+  3. 真机实测：`resultCode === 0` 拍摄确认、`saveUri` 直写沙箱 cacheDir 预建文件
+     可用；取消 / 失败返回 `-1`。相机拉起与拍照确认（22:44:02→22:44:13）在
+     PickerProfile 修复后真机验证通过；照片落库链路随 v2.20 验收。
 
 ## AT 组：ArkWeb 软键盘删除键的事件双派发（2026-12-03 XT2 真机实测）
 

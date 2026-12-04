@@ -14,6 +14,7 @@
  */
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { sanitizeVaultName } from './Vault';
 import { VaultRegistry } from './VaultRegistry';
 import { FileTree } from './FileTree';
@@ -272,8 +273,11 @@ export class NoteService {
       const helper: util.Base64Helper = new util.Base64Helper();
       const b64: string = helper.encodeToStringSync(bytes);
       return 'data:' + mimes[ext] + ';base64,' + b64;
-    } catch {
-      hilog.warn(NOTE_DOMAIN, NOTE_TAG, '读取附件失败');
+    } catch (error) {
+      // v2.20 20.5：错误码/描述进 hilog（不打路径，硬约束 16）；Web 侧显示图片占位。
+      const err = error as BusinessError;
+      hilog.warn(NOTE_DOMAIN, NOTE_TAG, '读取附件失败 code=%{public}d message=%{public}s',
+        err.code ?? -1, err.message ?? '');
       return '';
     }
   }

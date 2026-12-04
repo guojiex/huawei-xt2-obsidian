@@ -17,6 +17,7 @@
 import { marked } from 'marked'
 import {
   applyImageMarkdownAttributes,
+  insertedImageDestination,
   renderMermaidSvg,
   renderNoteTags,
   resolveVaultImagePath,
@@ -3161,7 +3162,9 @@ const api: MdPreviewApi = {
       wrapper.dataset.sourceMarkdown = text
       const image = document.createElement('img')
       image.alt = imageMatch[1]
-      image.src = imageMatch[2]
+      // v2.20 20.4：剥掉 CommonMark 尖括号目标的一层 <>，否则带 <> 的 src 既请求不到
+      // rawfile、又匹配不上 readAsset 的扩展名白名单，插入后立刻显示「图片不存在」。
+      image.src = insertedImageDestination(imageMatch[2])
       wrapper.appendChild(image)
       range.insertNode(wrapper)
       range.setStartAfter(wrapper)

@@ -1415,8 +1415,11 @@ export struct PreviewWebView {
         const bytes = this.base64.decodeSync(relB64);
         const relPath = new util.TextDecoder().decodeToString(bytes);
         return this.onReadAsset(relPath);
-      } catch (_error) {
-        hilog.warn(PREVIEW_DOMAIN, PREVIEW_TAG, 'readAsset 参数解码失败');
+      } catch (error) {
+        // v2.20 20.5：不再吞错，错误码/描述进 hilog（不打请求内容，硬约束 16）。
+        const err = error as BusinessError;
+        hilog.warn(PREVIEW_DOMAIN, PREVIEW_TAG,
+          'readAsset 参数解码失败 code=%{public}d message=%{public}s', err.code ?? -1, err.message ?? '');
         return '';
       }
     };
@@ -1567,6 +1570,17 @@ export struct PreviewWebView {
           return false;
         })
         .onErrorReceive((event) => {
+          // v2.20 20.5：子资源加载失败（如笔记引用的图片缺失）不再当致命错误把整个
+          // 预览面打掉——XT2 实测一张图片 404 就触发「预览 Web 失败」连带错误面。
+          // 只有主文档加载失败才走失败面；错误码/描述进 hilog（不打 URL，可能含附件名）。
+          if (!event.request.isMainFrame()) {
+            hilog.warn(PREVIEW_DOMAIN, PREVIEW_TAG,
+              '预览子资源加载失败 code=%{public}d info=%{public}s',
+              event.error.getErrorCode(), event.error.getErrorInfo());
+            return;
+          }
+          hilog.error(PREVIEW_DOMAIN, PREVIEW_TAG, '预览主文档加载失败 code=%{public}d info=%{public}s',
+            event.error.getErrorCode(), event.error.getErrorInfo());
           this.loadFailed = true;
           this.bridge.notifyUnavailable();
           this.onError('预览加载失败；原因未确定');
