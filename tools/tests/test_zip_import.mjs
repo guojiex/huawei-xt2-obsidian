@@ -620,8 +620,8 @@ test('v1.72 72.1/72.2 导出侧时间表写入与导入侧 manifest/DOS 接线�
   assert.match(deviceSource,
     /fileIo\.utimes\(TempVaultZipWriter\.resolveUnderRoot\(this\.rootDir, relativePath\), modifiedAtMs\);/);
   assert.match(deviceSource, /hilog\.warn\(0x0000, 'ZipImportDevice', '导入回填文件时间失败 %\{public\}d', err\.code\);/);
-  // importZipBackup 开启 preserveMtime
-  assert.match(indexSource, /\{ preserveMtime: true, onProgress: onProgress \}/);
+  // importZipBackup 开启 preserveMtime（重构分析 1.4 起随迁入 ZipImportFlow.ets）
+  assert.match(flowSource, /\{ preserveMtime: true, onProgress: onProgress \}/);
   // 方案 B：导出侧不再回填 payload mtime，改为收集源 mtime 写 yaoshi-mtime.json 时间表
   assert.doesNotMatch(shareSource, /restorePayloadMtime/);
   assert.doesNotMatch(shareSource, /fileIo\.utimes/);
@@ -651,11 +651,13 @@ test('v1.72 72.1/72.2 导出侧时间表写入与导入侧 manifest/DOS 接线�
 // ---------------------------------------------------------------------------
 
 const indexSource = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const flowSource = readSourceFile(new URL('../../entry/src/main/ets/model/ZipImportFlow.ets', import.meta.url));
 const registrySource = readSourceFile(new URL('../../entry/src/main/ets/model/VaultRegistry.ets', import.meta.url));
 
 test('v1.36 36.6 Index 清理暂存残留：启动清根、弹窗关闭清状态、临时目录后缀同源', () => {
   // 2026-11-13 起临时目录后缀不再本地自抄，与 VaultRegistry 的 GIT_IMPORTING_SUFFIX 同源。
-  assert.match(indexSource, /import \{ GIT_IMPORTING_SUFFIX, VaultRegistry \} from '\.\.\/model\/VaultRegistry';/);
+  // 重构分析 1.4 起 ZIP 导入编排迁入 model/ZipImportFlow.ets，断言同步迁移。
+  assert.match(flowSource, /import \{ GIT_IMPORTING_SUFFIX, VaultRegistry \} from '\.\/VaultRegistry';/);
   // aboutToAppear 尾部：启动即清 staging 根，残留不跨启动累积
   assert.match(indexSource, /this\.startExternalVaultPolling\(\);\r?\n\s*this\.cleanupZipImportStaging\(\);/);
   // 弹窗取消/关闭同步清理 zip 解析与暂存。
@@ -665,51 +667,54 @@ test('v1.36 36.6 Index 清理暂存残留：启动清根、弹窗关闭清状态
   assert.match(indexSource, /onCancel: clearImportDialogState/);
   assert.match(indexSource, /onChooseZip: \(\): Promise<ZipChooseOutcome> => this\.chooseZipBackup\(\)/);
   assert.match(indexSource, /onImportZip: \(name: string, onProgress: \(done: number, total: number\) => void\): Promise<ZipImportOutcome> =>/);
+  // Index 侧保留薄委托（懒加载 flow），流程实现在 ZipImportFlow.ets。
+  assert.match(indexSource, /private zipImport\(\): ZipImportFlow \{/);
   assert.match(indexSource, /private cleanupZipImportStaging\(\): void \{/);
-  assert.match(indexSource, /private cleanupZipImportState\(\): void \{[\s\S]*?removeStagingFile\(this\.pendingZipStagingPath\)/);
-  assert.match(indexSource, /private removePathTreeForImport\(/);
+  assert.match(flowSource, /cleanupZipImportState\(\): void \{[\s\S]*?removeStagingFile\(this\.pendingZipStagingPath\)/);
+  assert.match(flowSource, /private removePathTreeForImport\(/);
 });
 
 test('v1.36 36.1/36.2 chooseZipBackup：取消保原状态、暂存复制、解析预览与默认库名（源断言）', () => {
   // 选择器异常按取消处理（36.1：取消回到原状态，不弹失败）
-  assert.match(indexSource, /catch \(_error\) \{\r?\n\s*\/\/ 选择器异常按取消处理（36\.1：取消回到原状态）\r?\n\s*picked = null;\r?\n\s*\}/);
-  assert.match(indexSource, /status: 'cancelled', kind: 'corrupt', detail: '', fileName: '', summary: '', defaultVaultName: ''/);
+  assert.match(flowSource, /catch \(_error\) \{\r?\n\s*\/\/ 选择器异常按取消处理（36\.1：取消回到原状态）\r?\n\s*picked = null;\r?\n\s*\}/);
+  assert.match(flowSource, /status: 'cancelled', kind: 'corrupt', detail: '', fileName: '', summary: '', defaultVaultName: ''/);
   // 每次选择先清旧暂存与旧解析结果
-  assert.match(indexSource, /this\.cleanupZipImportState\(\);\r?\n\s*const fileName: string = picked\.fileName\.length > 0 \? picked\.fileName : '备份\.zip';/);
+  assert.match(flowSource, /this\.cleanupZipImportState\(\);\r?\n\s*const fileName: string = picked\.fileName\.length > 0 \? picked\.fileName : '备份\.zip';/);
   // staging 文件名带时间戳，避免重名覆盖
-  assert.match(indexSource, /resolveZipImportStaging\('import-' \+ Date\.now\(\)\.toString\(\) \+ '\.zip'\)/);
-  assert.match(indexSource, /await copyPickerZipToStaging\(picked\.uri, stagingPath\)/);
-  assert.match(indexSource, /parsed = await ZipImportService\.parse\(reader, ZipImportService\.DEFAULT_LIMITS\);/);
-  assert.match(indexSource, /' 篇笔记 · ' \+ parsed\.imageCount\.toString\(\) \+/);
-  assert.match(indexSource, /' 张图片 · 跳过 ' \+ parsed\.skippedCount\.toString\(\) \+ ' 个其他文件'/);
-  assert.match(indexSource, /defaultVaultName: registry\.uniqueVaultId\(sanitizeVaultName\(baseName\), ''\)/);
-  assert.match(indexSource, /this\.pendingZipParse = parsed;\r?\n\s*this\.pendingZipStagingPath = stagingPath;/);
+  assert.match(flowSource, /resolveZipImportStaging\('import-' \+ Date\.now\(\)\.toString\(\) \+ '\.zip'\)/);
+  assert.match(flowSource, /await copyPickerZipToStaging\(picked\.uri, stagingPath\)/);
+  assert.match(flowSource, /parsed = await ZipImportService\.parse\(reader, ZipImportService\.DEFAULT_LIMITS\);/);
+  assert.match(flowSource, /' 篇笔记 · ' \+ parsed\.imageCount\.toString\(\) \+/);
+  assert.match(flowSource, /' 张图片 · 跳过 ' \+ parsed\.skippedCount\.toString\(\) \+ ' 个其他文件'/);
+  assert.match(flowSource, /defaultVaultName: (?:this\.)?registry\.uniqueVaultId\(sanitizeVaultName\(baseName\), ''\)/);
+  assert.match(flowSource, /this\.pendingZipParse = parsed;\r?\n\s*this\.pendingZipStagingPath = stagingPath;/);
   // 失败清理暂存半成品并回填 failed
-  assert.match(indexSource, /removeStagingFile\(stagingPath\);\r?\n\s*this\.pendingZipParse = null;/);
+  assert.match(flowSource, /removeStagingFile\(stagingPath\);\r?\n\s*this\.pendingZipParse = null;/);
 });
 
 test('v1.36 36.3–36.7 importZipBackup：空间预检、隔离解压、原子登记与失败清理（源断言）', () => {
   // 弹窗状态与暂存不一致（stale）按 io 失败，不落盘；46.9 失败携带底层错误 detail
-  assert.match(indexSource, /const stale: ZipImportOutcome = \{\r?\n\s*status: 'failed', kind: 'io', detail: '暂存的解析结果已失效，请重新选择 ZIP 文件', result: null\r?\n\s*\};/);
-  assert.match(indexSource, /const tempId: string = registry\.uniqueVaultId\(finalId \+ GIT_IMPORTING_SUFFIX, ''\);/);
-  assert.match(indexSource, /registry\.beginGitImport\(finalId, tempId\);/);
+  assert.match(flowSource, /const stale: ZipImportOutcome = \{\r?\n\s*status: 'failed', kind: 'io', detail: '暂存的解析结果已失效，请重新选择 ZIP 文件', result: null\r?\n\s*\};/);
+  assert.match(flowSource, /const tempId: string = (?:this\.)?registry\.uniqueVaultId\(finalId \+ GIT_IMPORTING_SUFFIX, ''\);/);
+  assert.match(flowSource, /registry\.beginGitImport\(finalId, tempId\);/);
   // 36.7 空间预检：解压总量超过剩余空间按 no_space 失败，不报告虚假成功
-  assert.match(indexSource, /freeBytesUnder\(resolver\.vaultsRoot\(\)\) < parsed\.totalUncompressed/);
-  assert.match(indexSource, /throw new ZipImportError\('no_space', '设备存储空间不足'\);/);
-  assert.match(indexSource, /fileIo\.mkdirSync\(tempDir, true\);/);
-  assert.match(indexSource, /new TempVaultZipWriter\(tempDir\), new ZlibRawInflate\(\), parsed,/);
+  assert.match(flowSource, /freeBytesUnder\(resolver\.vaultsRoot\(\)\) < parsed\.totalUncompressed/);
+  assert.match(flowSource, /throw new ZipImportError\('no_space', '设备存储空间不足'\);/);
+  assert.match(flowSource, /fileIo\.mkdirSync\(tempDir, true\);/);
+  assert.match(flowSource, /new TempVaultZipWriter\(tempDir\), new ZlibRawInflate\(\), parsed,/);
   // extract 防御：写入条数与解析结果不一致按 corrupt
-  assert.match(indexSource, /if \(written !== parsed\.entries\.length\) \{\r?\n\s*throw new ZipImportError\('corrupt', 'ZIP 数据损坏'\);/);
+  assert.match(flowSource, /if \(written !== parsed\.entries\.length\) \{\r?\n\s*throw new ZipImportError\('corrupt', 'ZIP 数据损坏'\);/);
   // 36.3 只新建、不覆盖：目标目录已存在即拒绝
-  assert.match(indexSource, /if \(fileIo\.accessSync\(finalDir\)\) \{\r?\n\s*throw new ZipImportError\('io', '目标库目录已存在，拒绝覆盖'\);/);
-  assert.match(indexSource, /fileIo\.renameSync\(tempDir, finalDir\);/);
-  assert.match(indexSource, /const entry: VaultEntry = registry\.registerImportedLocal\(finalId\);/);
-  assert.match(indexSource, /registry\.finishGitImport\(finalId, tempId\);/);
-  assert.match(indexSource, /'已导入 ' \+ parsed\.noteCount\.toString\(\) \+ ' 篇笔记'/);
-  assert.match(indexSource, /void this\.switchVault\(entry\.id\);/);
+  assert.match(flowSource, /if \(fileIo\.accessSync\(finalDir\)\) \{\r?\n\s*throw new ZipImportError\('io', '目标库目录已存在，拒绝覆盖'\);/);
+  assert.match(flowSource, /fileIo\.renameSync\(tempDir, finalDir\);/);
+  assert.match(flowSource, /const entry: VaultEntry = (?:this\.)?registry\.registerImportedLocal\(finalId\);/);
+  assert.match(flowSource, /registry\.finishGitImport\(finalId, tempId\);/);
+  // 成功 toast 与切库留在 Index 侧薄委托（UI 副作用不进 flow）。
+  assert.match(indexSource, /'已导入 ' \+ outcome\.result\.noteCount\.toString\(\) \+ ' 篇笔记'/);
+  assert.match(indexSource, /void this\.switchVault\(outcome\.result\.vaultId\);/);
   // 失败清理：删临时目录树 + 撤销导入标记（残留留给启动恢复）
-  assert.match(indexSource, /this\.removePathTreeForImport\(tempDir\);/);
-  assert.match(indexSource, /registry\.cleanupGitImport\(finalId, tempId\);/);
+  assert.match(flowSource, /this\.removePathTreeForImport\(tempDir\);/);
+  assert.match(flowSource, /registry\.cleanupGitImport\(finalId, tempId\);/);
 });
 
 test('v1.36 36.6 Registry 提供本地导入登记并沿用 git 导入标记机制（源断言）', () => {
