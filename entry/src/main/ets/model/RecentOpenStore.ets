@@ -3,25 +3,14 @@
  * 只存库内相对路径，不存正文；读取时用当前库的有效 Markdown 候选清理失效项。
  */
 import { common } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
-import { hilog } from '@kit.PerformanceAnalysisKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BasePreferenceStore } from './BasePreferenceStore';
 
-const RECENT_DOMAIN: number = 0x0004;
-const RECENT_TAG: string = 'RecentOpenStore';
-
-export class RecentOpenStore {
+export class RecentOpenStore extends BasePreferenceStore {
   static readonly LIMIT: number = 10;
   static readonly PREF_NAME: string = 'recent_open_state';
-  private store: preferences.Preferences | null = null;
 
   constructor(context: common.UIAbilityContext) {
-    try {
-      this.store = preferences.getPreferencesSync(context, { name: RecentOpenStore.PREF_NAME });
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.error(RECENT_DOMAIN, RECENT_TAG, '最近打开存储初始化失败 code=%{public}d', err.code);
-    }
+    super(context, RecentOpenStore.PREF_NAME);
   }
 
   /** 过滤已删除或移动的路径；存储 key 按 vaultId 隔离。 */
@@ -64,22 +53,17 @@ export class RecentOpenStore {
 
   /** 已删除或移动的关闭目标不再提供重新打开入口。 */
   loadClosed(vaultId: string, pane: string, validPaths: string[]): string {
-    if (vaultId.length === 0 || !this.isPane(pane) || this.store === null) {
+    if (vaultId.length === 0 || !this.isPane(pane)) {
       return '';
     }
-    const key: string = this.closedKey(vaultId, pane);
-    try {
-      const path: string = this.store.getSync(key, '') as string;
-      if (path.length === 0) {
-        return '';
-      }
-      if (validPaths.indexOf(path) >= 0) {
-        return path;
-      }
-      this.writeClosed(vaultId, pane, '');
-    } catch (error) {
+    const path: string = this.getString(this.closedKey(vaultId, pane), '');
+    if (path.length === 0) {
       return '';
     }
+    if (validPaths.indexOf(path) >= 0) {
+      return path;
+    }
+    this.writeClosed(vaultId, pane, '');
     return '';
   }
 
@@ -108,12 +92,7 @@ export class RecentOpenStore {
     }
     this.write(vaultId, next);
     for (const pane of ['left', 'right']) {
-      let closed: string = '';
-      try {
-        closed = this.store?.getSync(this.closedKey(vaultId, pane), '') as string;
-      } catch (error) {
-        continue;
-      }
+      const closed: string = this.getString(this.closedKey(vaultId, pane), '');
       if (closed === oldPath || (isDir && closed.startsWith(oldPath + '/'))) {
         this.writeClosed(vaultId, pane, newPath + closed.substring(oldPath.length));
       }
@@ -121,11 +100,11 @@ export class RecentOpenStore {
   }
 
   private read(vaultId: string): string[] {
-    if (this.store === null || vaultId.length === 0) {
+    if (vaultId.length === 0) {
       return [];
     }
     try {
-      const raw: string = this.store.getSync('recent_' + vaultId, '[]') as string;
+      const raw: string = this.getString('recent_' + vaultId, '[]');
       const parsed: Object = JSON.parse(raw) as Object;
       if (!Array.isArray(parsed)) {
         return [];
@@ -144,16 +123,10 @@ export class RecentOpenStore {
   }
 
   private write(vaultId: string, paths: string[]): void {
-    if (this.store === null || vaultId.length === 0) {
+    if (vaultId.length === 0) {
       return;
     }
-    try {
-      this.store.putSync('recent_' + vaultId, JSON.stringify(paths));
-      this.store.flush();
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.error(RECENT_DOMAIN, RECENT_TAG, '最近打开写入失败 code=%{public}d', err.code);
-    }
+    this.putString('recent_' + vaultId, JSON.stringify(paths));
   }
 
   private isPane(pane: string): boolean {
@@ -165,16 +138,10 @@ export class RecentOpenStore {
   }
 
   private writeClosed(vaultId: string, pane: string, path: string): void {
-    if (this.store === null || vaultId.length === 0 || !this.isPane(pane)) {
+    if (vaultId.length === 0 || !this.isPane(pane)) {
       return;
     }
-    try {
-      this.store.putSync(this.closedKey(vaultId, pane), path);
-      this.store.flush();
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.error(RECENT_DOMAIN, RECENT_TAG, '最近关闭写入失败 code=%{public}d', err.code);
-    }
+    this.putString(this.closedKey(vaultId, pane), path);
   }
 
   private samePaths(left: string[], right: string[]): boolean {

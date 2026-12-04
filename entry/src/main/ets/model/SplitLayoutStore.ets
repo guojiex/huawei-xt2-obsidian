@@ -1,6 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BasePreferenceStore } from './BasePreferenceStore';
 import { DEFAULT_CONTENT_RATIO } from './PaneLayout';
 
 export interface SplitLayoutState {
@@ -8,29 +7,20 @@ export interface SplitLayoutState {
   contentRatio: number;
 }
 
-export class SplitLayoutStore {
+export class SplitLayoutStore extends BasePreferenceStore {
   static readonly PREF_NAME: string = 'pane_layout';
   private static readonly PREF_KEY: string = 'shared_split';
-  private store: preferences.Preferences | null = null;
 
   constructor(context: common.UIAbilityContext) {
-    try {
-      this.store = preferences.getPreferencesSync(context, { name: SplitLayoutStore.PREF_NAME });
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('初始化分栏设置失败 code=' + err.code);
-    }
+    super(context, SplitLayoutStore.PREF_NAME);
   }
 
   load(): SplitLayoutState {
-    if (this.store === null) {
+    const raw: string = this.getString(SplitLayoutStore.PREF_KEY, '');
+    if (raw.length === 0) {
       return { navigationRatio: -1, contentRatio: DEFAULT_CONTENT_RATIO };
     }
     try {
-      const raw: string = this.store.getSync(SplitLayoutStore.PREF_KEY, '') as string;
-      if (raw.length === 0) {
-        return { navigationRatio: -1, contentRatio: DEFAULT_CONTENT_RATIO };
-      }
       const value: Record<string, number> = JSON.parse(raw) as Record<string, number>;
       const nav: number = value['navigationRatio'];
       const content: number = value['contentRatio'];
@@ -45,28 +35,10 @@ export class SplitLayoutStore {
   }
 
   save(state: SplitLayoutState): void {
-    if (this.store === null) {
-      return;
-    }
-    try {
-      this.store.putSync(SplitLayoutStore.PREF_KEY, JSON.stringify(state));
-      this.store.flushSync();
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('保存分栏设置失败 code=' + err.code);
-    }
+    this.putString(SplitLayoutStore.PREF_KEY, JSON.stringify(state));
   }
 
   reset(): void {
-    if (this.store === null) {
-      return;
-    }
-    try {
-      this.store.deleteSync(SplitLayoutStore.PREF_KEY);
-      this.store.flushSync();
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('重置分栏设置失败 code=' + err.code);
-    }
+    this.deleteKey(SplitLayoutStore.PREF_KEY);
   }
 }

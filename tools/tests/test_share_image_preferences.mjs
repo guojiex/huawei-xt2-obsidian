@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { readSourceFile } from './lib/source.mjs';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 const source = readSourceFile(
   new URL('../../entry/src/main/ets/model/ShareImagePreferenceStore.ets', import.meta.url));
-const classStart = source.indexOf('export class ShareImagePreferenceStore {');
+const classStart = source.indexOf('export class ShareImagePreferenceStore');
 assert.ok(classStart >= 0, 'could not find ShareImagePreferenceStore');
-const classSource = source.slice(classStart).replace('export class ShareImagePreferenceStore {',
-  'class ShareImagePreferenceStore {');
-const code = transformSync(`${classSource}\nmodule.exports = ShareImagePreferenceStore;`, {
-  loader: 'ts',
-  format: 'cjs'
-}).code;
+const classSource = source.slice(classStart)
+  .replace('export class ShareImagePreferenceStore extends BasePreferenceStore {',
+    'class ShareImagePreferenceStore extends BasePreferenceStore {');
+const code = transformSync(
+  `${basePreferenceStoreSource}\n${classSource}\nmodule.exports = ShareImagePreferenceStore;`, {
+    loader: 'ts',
+    format: 'cjs'
+  }).code;
 
 function createStore(options = {}) {
   const calls = [];
@@ -56,7 +59,8 @@ function createStore(options = {}) {
     module,
     exports: module.exports,
     preferences,
-    console: { warn: (message) => warnings.push(message) }
+    console: { warn: (message) => warnings.push(message) },
+    hilog: hilogStub
   }));
   return {
     store: new module.exports({ filesDir: '/test/files' }),

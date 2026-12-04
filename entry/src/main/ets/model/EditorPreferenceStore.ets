@@ -1,72 +1,29 @@
 import { common } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BasePreferenceStore } from './BasePreferenceStore';
 
 /** App-wide editor display preferences shared by every vault and pane. */
-export class EditorPreferenceStore {
+export class EditorPreferenceStore extends BasePreferenceStore {
   static readonly PREF_NAME: string = 'editor_preferences';
   private static readonly SHOW_LINE_NUMBERS_KEY: string = 'show_line_numbers';
   private static readonly FOLLOW_PREVIEW_KEY: string = 'follow_preview';
-  private store: preferences.Preferences | null = null;
 
   constructor(context: common.UIAbilityContext) {
-    try {
-      this.store = preferences.getPreferencesSync(context, { name: EditorPreferenceStore.PREF_NAME });
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('初始化编辑器设置失败 code=' + err.code);
-    }
+    super(context, EditorPreferenceStore.PREF_NAME);
   }
 
   showLineNumbers(): boolean {
-    if (this.store === null) {
-      return false;
-    }
-    try {
-      return (this.store.getSync(EditorPreferenceStore.SHOW_LINE_NUMBERS_KEY, 'false') as string) === 'true';
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('读取编辑器设置失败 code=' + err.code);
-      return false;
-    }
+    return this.getString(EditorPreferenceStore.SHOW_LINE_NUMBERS_KEY, 'false') === 'true';
   }
 
   saveShowLineNumbers(show: boolean): void {
-    if (this.store === null) {
-      return;
-    }
-    try {
-      this.store.putSync(EditorPreferenceStore.SHOW_LINE_NUMBERS_KEY, show ? 'true' : 'false');
-      this.store.flushSync();
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('保存编辑器设置失败 code=' + err.code);
-    }
+    this.putString(EditorPreferenceStore.SHOW_LINE_NUMBERS_KEY, show ? 'true' : 'false');
   }
 
   followPreview(): boolean {
-    if (this.store === null) {
-      return true;
-    }
-    try {
-      return (this.store.getSync(EditorPreferenceStore.FOLLOW_PREVIEW_KEY, 'true') as string) === 'true';
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('读取编辑与预览跟随设置失败 code=' + err.code);
-      return true;
-    }
+    return this.getString(EditorPreferenceStore.FOLLOW_PREVIEW_KEY, 'true') === 'true';
   }
 
   saveFollowPreview(enabled: boolean): void {
-    if (this.store === null) {
-      return;
-    }
-    try {
-      this.store.putSync(EditorPreferenceStore.FOLLOW_PREVIEW_KEY, enabled ? 'true' : 'false');
-      this.store.flushSync();
-    } catch (error) {
-      const err = error as BusinessError;
-      console.warn('保存编辑与预览跟随设置失败 code=' + err.code);
-    }
+    this.putString(EditorPreferenceStore.FOLLOW_PREVIEW_KEY, enabled ? 'true' : 'false');
   }
 }

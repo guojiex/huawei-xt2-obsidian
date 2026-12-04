@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
@@ -20,8 +21,13 @@ vm.runInContext(code, vm.createContext({ module, exports: module.exports, JSON, 
 const { parseWorkspaceSession, workspaceSessionPaths, restoreWorkspacePane } = module.exports;
 
 // v1.47 47.4：每库会话键。切片覆盖整个类，用内存 Preferences 模拟鸿蒙 preferences。
+// Store 改为 extends BasePreferenceStore 后，基类源码需先于类切片在上下文里执行。
 const classStart = source.indexOf('export class WorkspaceSessionStore');
 assert.ok(classStart >= 0, 'could not find WorkspaceSessionStore class');
+const baseCode = transformSync(basePreferenceStoreSource, {
+  loader: 'ts',
+  format: 'cjs'
+}).code;
 const classCode = transformSync(source.slice(classStart).replace(/^export /gm, ''), {
   loader: 'ts',
   format: 'cjs'
@@ -50,10 +56,13 @@ function createStoreHarness(initial = {}) {
     JSON,
     Number,
     console: { warn() {} },
+    hilog: hilogStub,
     preferences: { getPreferencesSync: () => preferencesMock }
   });
-  // 先跑纯模型切片：类里的 parseWorkspaceSession 依赖它在同上下文声明
+  // 先跑纯模型切片：类里的 parseWorkspaceSession 依赖它在同上下文声明；
+  // 再跑基类切片，最后跑 Store 类切片。
   vm.runInContext(code, context);
+  vm.runInContext(baseCode, context);
   vm.runInContext(classCode, context);
   const StoreClass = classModule.exports;
   return { store: new StoreClass({}), preferencesMock };

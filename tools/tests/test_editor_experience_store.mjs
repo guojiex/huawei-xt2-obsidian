@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
@@ -11,11 +12,13 @@ const storeSource = fs.readFileSync(new URL('../../entry/src/main/ets/model/Edit
 const indexSource = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
 const settingsSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url), 'utf8');
 const editorSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/EditorWebView.ets', import.meta.url), 'utf8');
-const storeStart = storeSource.indexOf('export class EditorExperienceStore {');
+const storeStart = storeSource.indexOf('export class EditorExperienceStore');
 assert.ok(storeStart >= 0, 'could not find EditorExperienceStore');
-const classSource = storeSource.slice(storeStart).replace('export class EditorExperienceStore {', 'class EditorExperienceStore {');
+const classSource = storeSource.slice(storeStart)
+  .replace('export class EditorExperienceStore extends BasePreferenceStore {',
+    'class EditorExperienceStore extends BasePreferenceStore {');
 const policy = policySource.replace(/^export /gm, '');
-const code = transformSync(`${policy}\nconst EXPERIENCE_DOMAIN = 0;\nconst EXPERIENCE_TAG = 'test';\n${classSource}\nmodule.exports = EditorExperienceStore;`, {
+const code = transformSync(`${basePreferenceStoreSource}\n${policy}\n${classSource}\nmodule.exports = EditorExperienceStore;`, {
   loader: 'ts',
   format: 'cjs'
 }).code;
@@ -50,7 +53,7 @@ function createStore({ raw = undefined, initError = false, readError = false, wr
     module,
     exports: module.exports,
     preferences,
-    hilog: { error() {} },
+    hilog: hilogStub,
     JSON
   }));
   const store = new module.exports({ filesDir: '/test/files' });

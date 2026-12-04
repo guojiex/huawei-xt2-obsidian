@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
@@ -28,13 +29,16 @@ const policyModule = { exports: {} };
 vm.runInNewContext(policyCode, vm.createContext({ module: policyModule, exports: policyModule.exports }));
 const { resolvePreviewFollowPair } = policyModule.exports;
 
-const classStart = preferenceSource.indexOf('export class EditorPreferenceStore {');
+const classStart = preferenceSource.indexOf('export class EditorPreferenceStore');
 assert.ok(classStart >= 0, 'could not find EditorPreferenceStore');
-const classSource = preferenceSource.slice(classStart).replace('export class EditorPreferenceStore {', 'class EditorPreferenceStore {');
-const preferenceCode = transformSync(`${classSource}\nmodule.exports = EditorPreferenceStore;`, {
-  loader: 'ts',
-  format: 'cjs'
-}).code;
+const classSource = preferenceSource.slice(classStart)
+  .replace('export class EditorPreferenceStore extends BasePreferenceStore {',
+    'class EditorPreferenceStore extends BasePreferenceStore {');
+const preferenceCode = transformSync(
+  `${basePreferenceStoreSource}\n${classSource}\nmodule.exports = EditorPreferenceStore;`, {
+    loader: 'ts',
+    format: 'cjs'
+  }).code;
 
 function createPreferenceStore(raw = undefined) {
   let persisted = raw;
@@ -57,7 +61,9 @@ function createPreferenceStore(raw = undefined) {
     }
   };
   const module = { exports: {} };
-  vm.runInContext(preferenceCode, vm.createContext({ module, exports: module.exports, preferences, console }));
+  vm.runInContext(preferenceCode, vm.createContext({
+    module, exports: module.exports, preferences, console, hilog: hilogStub
+  }));
   return { store: new module.exports({}), calls, get persisted() { return persisted; } };
 }
 

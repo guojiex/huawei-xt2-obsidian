@@ -6,8 +6,10 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 import { readSourceFile } from './lib/source.mjs';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 const source = readSourceFile(new URL('../../entry/src/main/ets/model/RecentOpenStore.ets', import.meta.url));
-const code = transformSync(source.replace(/^import .*;\n/gm, ''), { loader: 'ts', format: 'cjs' }).code;
+const code = transformSync(basePreferenceStoreSource + '\n' + source.replace(/^import .*;\n/gm, ''),
+  { loader: 'ts', format: 'cjs' }).code;
 
 function createStore(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -17,14 +19,15 @@ function createStore(initial = {}) {
       return {
         getSync(key, fallback) { return values.has(key) ? values.get(key) : fallback; },
         putSync(key, value) { values.set(key, value); },
-        flush() {}
+        flush() {},
+        flushSync() {}
       };
     }
   };
   const context = vm.createContext({
     module: { exports: {} },
     preferences,
-    hilog: { error() {} }
+    hilog: hilogStub
   });
   vm.runInContext(code, context);
   const Store = context.module.exports.RecentOpenStore;

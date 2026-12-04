@@ -97,7 +97,7 @@ test('65.5 quote interval is a persisted app-level preference with a token sourc
   assert.match(tokens, /static readonly intervalLabels: string\[\] = \['不轮换', '15 秒', '30 秒', '1 分钟', '3 分钟', '5 分钟'\];/);
   assert.match(tokens, /static isValidInterval\(ms: number\): boolean \{/);
 
-  assert.match(store, /export class ScreenSaverPreferenceStore \{/);
+  assert.match(store, /export class ScreenSaverPreferenceStore extends BasePreferenceStore \{/);
   assert.match(store, /static readonly PREF_NAME: string = 'screensaver_preferences';/);
   assert.match(store, /private static readonly INTERVAL_KEY: string = 'quote_interval_ms';/);
   assert.match(store, /intervalMs\(\): number \{/);

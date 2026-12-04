@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
@@ -14,13 +15,16 @@ const editorSource = fs.readFileSync(new URL('../../entry/src/main/ets/component
 const prototypeSource = fs.readFileSync(new URL('../../docs/prototype/v2/index.html', import.meta.url), 'utf8');
 const editorBuildSource = fs.readFileSync(new URL('../../web/mdeditor/build.mjs', import.meta.url), 'utf8');
 
-const classStart = storeSource.indexOf('export class EditorPreferenceStore {');
+const classStart = storeSource.indexOf('export class EditorPreferenceStore');
 assert.ok(classStart >= 0, 'could not find EditorPreferenceStore');
-const classSource = storeSource.slice(classStart).replace('export class EditorPreferenceStore {', 'class EditorPreferenceStore {');
-const storeCode = transformSync(`${classSource}\nmodule.exports = EditorPreferenceStore;`, {
-  loader: 'ts',
-  format: 'cjs'
-}).code;
+const classSource = storeSource.slice(classStart)
+  .replace('export class EditorPreferenceStore extends BasePreferenceStore {',
+    'class EditorPreferenceStore extends BasePreferenceStore {');
+const storeCode = transformSync(
+  `${basePreferenceStoreSource}\n${classSource}\nmodule.exports = EditorPreferenceStore;`, {
+    loader: 'ts',
+    format: 'cjs'
+  }).code;
 
 function createStore({ raw = undefined, initError = false } = {}) {
   const calls = [];
@@ -47,7 +51,9 @@ function createStore({ raw = undefined, initError = false } = {}) {
     }
   };
   const module = { exports: {} };
-  vm.runInContext(storeCode, vm.createContext({ module, exports: module.exports, preferences, console: { warn() {} } }));
+  vm.runInContext(storeCode, vm.createContext({
+    module, exports: module.exports, preferences, console: { warn() {} }, hilog: hilogStub
+  }));
   const store = new module.exports({ filesDir: '/test/files' });
   return { store, calls, get persisted() { return persisted; } };
 }

@@ -183,9 +183,10 @@ test('58.12 原生：总开关门控入口 / 连写条 / 后台重算 / 设置�
   assert.match(settings, /@Prop statsEnabled: boolean = false;/);
   assert.match(settings, /Toggle\(\{ type: ToggleType\.Switch, isOn: this\.statsEnabled \}\)/);
   assert.match(settings, /onStatsEnabledChange: \(enabled: boolean\) => void = /);
-  // 持久化默认值为关闭，未设置 / 读取失败均回退为关。
+  // 持久化默认值为关闭，未设置 / 读取失败均回退为关（读失败由 BasePreferenceStore.getString 回退默认值）。
   assert.match(statsStore, /private static readonly DEFAULT_STATS_ENABLED: boolean = false;/);
-  assert.match(statsStore, /return VaultStatsPreferenceStore\.DEFAULT_STATS_ENABLED;/);
+  assert.match(statsStore, /this\.getString\(VaultStatsPreferenceStore\.STATS_ENABLED_KEY,/);
+  assert.match(statsStore, /VaultStatsPreferenceStore\.DEFAULT_STATS_ENABLED \? 'true' : 'false'\) === 'true'/);
   // 开启后立即排一次扫描，避免开启后连写条/弹窗需等冷启动才有数。
   assert.match(index, /private setStatsEnabled\(enabled: boolean\): void \{\s*this\.statsEnabled = enabled;/);
   assert.match(index, /} else \{\s*\/\/.*\n\s*this\.scheduleIdleStatsRefresh\(\);/);

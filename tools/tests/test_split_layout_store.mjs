@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { buildSync, transformSync } = require('esbuild');
 import { readSourceFile, resolveSourcePath } from './lib/source.mjs';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 const source = readSourceFile(new URL('../../entry/src/main/ets/model/SplitLayoutStore.ets', import.meta.url));
 const layoutBundle = buildSync({
   entryPoints: [resolveSourcePath(new URL('../../entry/src/main/ets/model/PaneLayout.ets', import.meta.url))],
@@ -23,13 +24,16 @@ new Function('module', 'exports', 'require', layoutBundle)(layoutModule, layoutM
   return { curves: { cubicBezierCurve: () => ({}) } };
 });
 const { DEFAULT_CONTENT_RATIO } = layoutModule.exports;
-const classStart = source.indexOf('export class SplitLayoutStore {');
+const classStart = source.indexOf('export class SplitLayoutStore');
 assert.ok(classStart >= 0, 'could not find SplitLayoutStore');
-const classSource = source.slice(classStart).replace('export class SplitLayoutStore {', 'class SplitLayoutStore {');
-const code = transformSync(`${classSource}\nmodule.exports = SplitLayoutStore;`, {
-  loader: 'ts',
-  format: 'cjs'
-}).code;
+const classSource = source.slice(classStart)
+  .replace('export class SplitLayoutStore extends BasePreferenceStore {',
+    'class SplitLayoutStore extends BasePreferenceStore {');
+const code = transformSync(
+  `${basePreferenceStoreSource}\n${classSource}\nmodule.exports = SplitLayoutStore;`, {
+    loader: 'ts',
+    format: 'cjs'
+  }).code;
 
 function createStore({ raw = '', initError = false } = {}) {
   const calls = [];
@@ -65,7 +69,8 @@ function createStore({ raw = '', initError = false } = {}) {
     exports: module.exports,
     preferences,
     DEFAULT_CONTENT_RATIO,
-    console: { warn() {} }
+    console: { warn() {} },
+    hilog: hilogStub
   }));
   const store = new module.exports({ filesDir: '/test/files' });
   return { store, calls, get persisted() { return persisted; } };
