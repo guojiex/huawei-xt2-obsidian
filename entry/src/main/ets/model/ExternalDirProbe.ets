@@ -31,6 +31,7 @@
  * 设备实测只替换这三个注入对象 —— UI 不承担任何核实逻辑。
  */
 import { errorCodeOf } from '../common/ErrorCode';
+import { ExternalDirectoryPolicy } from './ExternalVaultAuthorization';
 
 /** Picker 返回的目录 URI 形如 file://...，这里只做基本形状检查，不解析内容。 */
 export const PROBE_URI_PREFIX: string = 'file://';
@@ -46,11 +47,6 @@ export const PROBE_MARK: string = '<!-- probe -->';
 
 /** 遍历时跳过的段名，与沙箱侧既有过滤规则保持一致，不引入新toml。 */
 export const PROBE_EXCLUDED_SEGS: string[] = ['.git', '.trash', 'node_modules'];
-
-export interface ProbePolicy {
-  uri: string;
-  operationMode: number;
-}
 
 /** listFileSync 的选项：ArkTS 不允许用对象字面量当类型，必须显式声明。 */
 export interface ProbeListOptions {
@@ -91,8 +87,8 @@ export function isProbeDirectoryUri(uri: string): boolean {
   return trimmed.startsWith(PROBE_URI_PREFIX) && trimmed.length > PROBE_URI_PREFIX.length;
 }
 
-/** 构造 fileshare 需要的 PolicyInfo（READ + WRITE）。 */
-export function buildProbePolicy(uri: string): ProbePolicy {
+/** 构造 fileshare 需要的 PolicyInfo（READ + WRITE）。策略形态与产品侧统一（重构 2.1）。 */
+export function buildProbePolicy(uri: string): ExternalDirectoryPolicy {
   return { uri: uri, operationMode: PROBE_OPERATION_MODE };
 }
 
@@ -222,11 +218,11 @@ export interface ExternalDirPickerLike {
   selectFolder(): Promise<string[]>;
 }
 
-/** fileshare 注入契约：五个持久授权接口里本样例用到三个。 */
+/** fileshare 注入契约：五个持久授权接口里本样例用到三个。策略类型与产品端口统一（重构 2.1）。 */
 export interface FileShareLike {
-  persistPermission(policies: ProbePolicy[]): Promise<void>;
-  activatePermission(policies: ProbePolicy[]): Promise<void>;
-  checkPersistentPermission(policies: ProbePolicy[]): Promise<boolean[]>;
+  persistPermission(policies: ExternalDirectoryPolicy[]): Promise<void>;
+  activatePermission(policies: ExternalDirectoryPolicy[]): Promise<void>;
+  checkPersistentPermission(policies: ExternalDirectoryPolicy[]): Promise<boolean[]>;
 }
 
 /** fs 注入契约：只用递归列出、读文本、原子写三个动作。 */
