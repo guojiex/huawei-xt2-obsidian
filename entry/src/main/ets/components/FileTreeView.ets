@@ -130,6 +130,11 @@ export struct FileTreeView {
   @Prop @Watch('onVaultChanged') vaultId: string = '';
   /** 当前打开文件的库内相对路径（父级持有；这里只用于画选中态） */
   @Prop currentFilePath: string = '';
+  /**
+   * v2.21 21.2：活动栏顶层图片的库内相对路径（空 = 没有图片盖住栏笔记）。
+   * 图片行选中态画它；非空时栏笔记行的选中高亮让位（用户看到的是图片视图）。
+   */
+  @Prop currentImagePath: string = '';
   /** 重扫信号：父级 +1 → onRefresh → reload */
   @Prop @Watch('onRefresh') refreshSeq: number = 0;
   /** 文件树排序模式（v1.49）：父级切换 → onSortChanged → rescan 重排。 */
@@ -606,6 +611,21 @@ export struct FileTreeView {
   /** v2.21 21.1：图片文件行（快照自本版起含图片，与文搜图索引后缀同集）。 */
   private isImageNode(node: TreeNode): boolean {
     return !node.isDir && isVaultImageName(node.relPath);
+  }
+
+  /**
+   * v2.21 21.2：树行选中态统一口径。活动栏顶层图片盖住栏笔记时选图片行，
+   * 否则选当前笔记行（currentFilePath）；目录行恒不选中。行背景 / 标题色 /
+   * 图标色 / 行键（|s|u）都走这里，别再散写 === currentFilePath。
+   */
+  private isTreeRowSelected(node: TreeNode): boolean {
+    if (node.isDir) {
+      return false;
+    }
+    if (this.isImageNode(node)) {
+      return node.relPath === this.currentImagePath;
+    }
+    return this.currentImagePath.length === 0 && node.relPath === this.currentFilePath;
   }
 
   /** 展开/折叠：换整个数组触发刷新，并立刻落盘（需求 1.3） */
@@ -1655,13 +1675,15 @@ export struct FileTreeView {
                   .fontSize(Size.treeIcon)
                   .fontColor([$r('app.color.brand')])
               } else if (this.isImageNode(n)) {
+                // v2.21 21.2：图片行选中态随 currentImagePath 变色（与笔记行同款绑定通道）。
                 SymbolGlyph(symbolGlyphOf('image'))
                   .fontSize(Size.treeIcon)
-                  .fontColor([$r('app.color.text_secondary')])
+                  .fontColor([this.isTreeRowSelected(n)
+                    ? $r('app.color.brand') : $r('app.color.text_secondary')])
               } else {
                 SymbolGlyph(symbolGlyphOf('note'))
                   .fontSize(Size.treeIcon)
-                  .fontColor([n.relPath === this.currentFilePath
+                  .fontColor([this.isTreeRowSelected(n)
                     ? $r('app.color.brand') : $r('app.color.text_secondary')])
               }
             if (this.referenceOnly && !n.isDir) {
@@ -1686,7 +1708,7 @@ export struct FileTreeView {
               Text(this.displayName(n))
                 .fontSize(FontSize.body2)
                 .fontWeight(n.isDir ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(!n.isDir && n.relPath === this.currentFilePath
+                .fontColor(this.isTreeRowSelected(n)
                   ? $r('app.color.brand') : $r('app.color.text_primary'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -1756,8 +1778,7 @@ export struct FileTreeView {
           .alignItems(VerticalAlign.Center)
           .borderRadius(Radius.control)
           .backgroundColor(this.dropOverDir === n.relPath ? $r('app.color.brand_bg')
-            : !n.isDir && n.relPath === this.currentFilePath
-              ? $r('app.color.brand_bg_solid') : Color.Transparent)
+            : this.isTreeRowSelected(n) ? $r('app.color.brand_bg_solid') : Color.Transparent)
           // ⚠️ 踩坑（模拟器实测 2026-10-18）：行内子控件（图标 / 文件名 Text）会**吃掉点击**，
           // 点文件名「点不动」，只有点行的空白处才响应 —— 而目录行因为箭头图标在左侧、
           // 早期测试点到了图标附近才看起来正常。修法是给行内的缩进格与内容 Row 都设
@@ -1892,9 +1913,10 @@ export struct FileTreeView {
         // v1.50：置顶态进键值——不进的话切换置顶后行顺序变了、行内 pin 标记不刷新
         // （faqs-arkui-219 官方键值复用规则，与选中高亮同机理）。
         // v1.97：收藏态进键值——星标切换后行子树（星 / 描边星）复用不刷新，同机理。
+        // v2.21 21.2：选中判定换 isTreeRowSelected 统一口径（图片行跟随 currentImagePath）。
         return n.relPath + (this.isPinned(n.relPath) ? '|pin' : '') +
           (this.isFavorite(n.relPath) ? '|fav' : '') +
-          (n.relPath === this.currentFilePath ? '|s' : '|u');
+          (this.isTreeRowSelected(n) ? '|s' : '|u');
       })
     }
     .layoutWeight(1)

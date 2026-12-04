@@ -46,6 +46,8 @@ export struct VaultSidebar {
   @Prop sidebarTab: string = 'files';
   /** 当前打开文件的库内相对路径（父级持有，树只画选中态） */
   @Prop currentFilePath: string = '';
+  /** v2.21 21.2：活动栏顶层图片路径（父级持有，透传 FileTreeView 画图片行选中态）。 */
+  @Prop currentImagePath: string = '';
   @Prop chapters: ChapterEntry[] = [];
   @Prop selectedChapterIndex: number = -1;
   /**
@@ -859,6 +861,7 @@ export struct VaultSidebar {
           FileTreeView({
             vaultId: this.currentVaultId,
             currentFilePath: this.currentFilePath,
+            currentImagePath: this.currentImagePath,
             refreshSeq: this.refreshSeq,
             sortMode: this.sortMode,
             trashRefreshSeq: this.trashRefreshSeq,

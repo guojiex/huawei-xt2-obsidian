@@ -3657,6 +3657,12 @@ struct Index {
     return pane === 'right' ? this.rightFilePath : this.currentFilePath;
   }
 
+  /** v2.21 21.2：活动栏顶层图片路径（图片视图盖住栏笔记时，树选中态跟随图片行）。 */
+  private activePaneImagePath(): string {
+    const pane: string = this.activeNotePane();
+    return pane === 'right' ? this.rightImageRelPath : this.leftImageRelPath;
+  }
+
   private activeNoteMenuScopeLabel(): string {
     if (!this.isSingleScreenLayout() && this.isReferenceShown() &&
       this.currentFilePath.length > 0 && this.rightFilePath.length > 0) {
@@ -9631,6 +9637,7 @@ struct Index {
       noteCount: this.currentVaultNoteCount,
       sidebarTab: this.sidebarTab,
       currentFilePath: this.activeFilePath(),
+      currentImagePath: this.activePaneImagePath(),
       chapters: this.chapterEntries,
       selectedChapterIndex: this.selectedChapterIndex,
       refreshSeq: this.treeSeq,
