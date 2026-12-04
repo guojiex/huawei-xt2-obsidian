@@ -1198,7 +1198,8 @@ function serializeEditedBlock(block: HTMLElement): string {
  * 复选框语义，INPUT→''），复选框丢失、列表拍平、末尾 .trim() 再吞掉尾随空格，
  * "- " 被序列化成 "-"。修复：段落型行元素不再交给 execCommand，手工包成 UL/OL > li
  * （与渲染器产出的列表 DOM 同构），serializeList 才能正确还原源码；
- * 列表块上的既有行为（toggle、无行元素时的 execCommand 兜底）不变。
+ * 无行元素时的 execCommand 兜底不变；列表项内的同种 toggle-off 见
+ * unwrapListItemAsParagraph（2026-12-04 续）。
  */
 function wrapElementAsListItem(element: HTMLElement, ordered: boolean): HTMLElement {
   const list = document.createElement(ordered ? 'ol' : 'ul')
@@ -1216,6 +1217,59 @@ function editableLineElementFor(start: HTMLElement | null, block: HTMLElement): 
   if (!line || line === block || !block.contains(line)) return null
   if (line.getAttribute('contenteditable') === 'true') return null
   return line
+}
+
+/**
+ * 2026-12-04 续：光标在列表项内用 ☰/1. 做同种 toggle-off（UL 上点 ☰、OL 上点 1.）时，
+ * execCommand 产出「裸文本 + 空 <ul>」的残缺 DOM——裸文本节点不在 block.children 里，
+ * serializeEditedBlock 对其视而不见，序列化结果为空串，整块内容被空串覆盖
+ * （真机等同把 "- abc" 直接毁成 ""）。修复：同种 toggle-off 不再交给 execCommand，
+ * 手工把光标所在项拆成普通段落（复选框不带走、后续项拆进新表），走删标记特征已
+ * 验证过的 [UL?, P, UL?] 序列化路径；含嵌套列表的项与嵌套列表内的项仍走 execCommand。
+ */
+function unwrapListItemAsParagraph(list: HTMLElement, item: HTMLElement): void {
+  const movable: Node[] = []
+  for (let index = 0; index < item.childNodes.length; index++) {
+    const child = item.childNodes[index]
+    if (child instanceof HTMLElement &&
+      (child.tagName === 'INPUT' || child.tagName === 'UL' || child.tagName === 'OL')) continue
+    movable.push(child)
+  }
+  const paragraph = document.createElement('p')
+  for (let index = 0; index < movable.length; index++) paragraph.appendChild(movable[index])
+  const follow = document.createElement(list.tagName)
+  let reached = false
+  const siblings = Array.from(list.children)
+  for (let index = 0; index < siblings.length; index++) {
+    const sibling = siblings[index]
+    if (sibling === item) {
+      reached = true
+      continue
+    }
+    if (reached) follow.appendChild(sibling)
+  }
+  item.remove()
+  const parent = list.parentElement
+  if (!parent) return
+  if (list.children.length === 0) list.replaceWith(paragraph)
+  else list.after(paragraph)
+  if (follow.children.length > 0) paragraph.after(follow)
+  if (paragraph.childNodes.length === 0) paragraph.appendChild(document.createElement('br'))
+  const selection = window.getSelection()
+  if (selection) {
+    const range = document.createRange()
+    range.setStart(paragraph, 0)
+    range.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+}
+
+/** 异种列表互转（UL↔OL）：整表换标签，嵌套表保持原标签 */
+function retagListElement(list: HTMLElement, ordered: boolean): void {
+  const replacement = document.createElement(ordered ? 'ol' : 'ul')
+  while (list.firstChild) replacement.appendChild(list.firstChild)
+  list.replaceWith(replacement)
 }
 
 function containsLockedSyntax(block: HTMLElement): boolean {
@@ -3145,7 +3199,16 @@ const api: MdPreviewApi = {
       if (listWrapTarget) {
         wrapElementAsListItem(listWrapTarget, kind === 'ordered')
       } else {
-        document.execCommand(kind === 'ordered' ? 'insertOrderedList' : 'insertUnorderedList')
+        const item = start?.closest('li') as HTMLElement | null
+        const list = item?.parentElement
+        if (selection.isCollapsed && item && list instanceof HTMLElement &&
+          (list.tagName === 'UL' || list.tagName === 'OL') && block.firstElementChild === list &&
+          item.querySelector(':scope > ul, :scope > ol') === null) {
+          if ((list.tagName === 'UL') === (kind === 'list')) unwrapListItemAsParagraph(list, item)
+          else retagListElement(list, kind === 'ordered')
+        } else {
+          document.execCommand(kind === 'ordered' ? 'insertOrderedList' : 'insertUnorderedList')
+        }
       }
     }
     else document.execCommand('formatBlock', false, commands[kind])
