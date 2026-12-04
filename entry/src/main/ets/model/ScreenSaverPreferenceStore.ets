@@ -11,7 +11,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { ScreenSaver } from '../common/Tokens';
 
 export class ScreenSaverPreferenceStore {
-  private static readonly PREF_NAME: string = 'screensaver_preferences';
+  static readonly PREF_NAME: string = 'screensaver_preferences';
   private static readonly INTERVAL_KEY: string = 'quote_interval_ms';
   private store: preferences.Preferences | null = null;
 

@@ -3,7 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 export class ShareImagePreferenceStore {
-  private static readonly PREF_NAME: string = 'share_image_preferences';
+  static readonly PREF_NAME: string = 'share_image_preferences';
   private static readonly THEME_KEY: string = 'theme';
   private static readonly WIDTH_KEY: string = 'width';
   private static readonly VALID_WIDTHS: string[] = ['phone', 'wide', 'pane'];

@@ -6,7 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 export class VaultStatsPreferenceStore {
   /** 默认关闭：新用户开箱即隐藏写作统计，需手动在设置中开启。 */
   private static readonly DEFAULT_STATS_ENABLED: boolean = false;
-  private static readonly PREF_NAME: string = 'vault_stats_preferences';
+  static readonly PREF_NAME: string = 'vault_stats_preferences';
   private static readonly STATS_ENABLED_KEY: string = 'stats_enabled';
   private store: preferences.Preferences | null = null;
 

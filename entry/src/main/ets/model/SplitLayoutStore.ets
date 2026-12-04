@@ -9,7 +9,7 @@ export interface SplitLayoutState {
 }
 
 export class SplitLayoutStore {
-  private static readonly PREF_NAME: string = 'pane_layout';
+  static readonly PREF_NAME: string = 'pane_layout';
   private static readonly PREF_KEY: string = 'shared_split';
   private store: preferences.Preferences | null = null;
 

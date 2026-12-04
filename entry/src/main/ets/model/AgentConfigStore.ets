@@ -45,7 +45,7 @@ export class AgentConfigStore {
   private static initialized: boolean = false;
   private static invalidStoredValue: boolean = false;
   private static storageUnavailable: boolean = false;
-  private static readonly PREF_NAME: string = 'agent_settings';
+  static readonly PREF_NAME: string = 'agent_settings';
   private static readonly PREF_KEY: string = 'settings_json';
 
   static initialize(context: common.UIAbilityContext): void {

@@ -377,7 +377,7 @@ export class FileTree {
  * FileTree 类本身已经可以不依赖任何 @kit 包，能在 Node 单测里跑（见 test_file_tree_snapshot）。
  */
 export class ExpandStore {
-  private static readonly PREF_NAME: string = 'file_tree_state';
+  static readonly PREF_NAME: string = 'file_tree_state';
   private store: preferences.Preferences | null = null;
 
   constructor(context: common.UIAbilityContext) {

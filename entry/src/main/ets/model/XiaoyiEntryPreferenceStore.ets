@@ -8,7 +8,7 @@ const TAG: string = 'XiaoyiEntryPreferenceStore';
 
 /** 应用级小艺对话入口显隐偏好；新安装与读失败均默认关闭。 */
 export class XiaoyiEntryPreferenceStore {
-  private static readonly PREF_NAME: string = 'xiaoyi_entry_preferences';
+  static readonly PREF_NAME: string = 'xiaoyi_entry_preferences';
   private static readonly SHOW_ENTRY_KEY: string = 'show_dialog_entry';
   private store: preferences.Preferences | null = null;
 

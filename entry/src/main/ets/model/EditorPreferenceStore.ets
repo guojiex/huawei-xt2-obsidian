@@ -4,7 +4,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 
 /** App-wide editor display preferences shared by every vault and pane. */
 export class EditorPreferenceStore {
-  private static readonly PREF_NAME: string = 'editor_preferences';
+  static readonly PREF_NAME: string = 'editor_preferences';
   private static readonly SHOW_LINE_NUMBERS_KEY: string = 'show_line_numbers';
   private static readonly FOLLOW_PREVIEW_KEY: string = 'follow_preview';
   private store: preferences.Preferences | null = null;

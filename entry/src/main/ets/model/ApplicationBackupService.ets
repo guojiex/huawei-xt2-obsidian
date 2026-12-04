@@ -19,27 +19,16 @@ import {
   InflatePort, ZipImportError, ZipParsed, ZipParsedEntry, ZipPickResult, ZipWriterPort, ZipImportService
 } from './ZipImportService';
 import { DeviceZipPicker, StagingZipReader, ZlibRawInflate, copyPickerZipToStaging, freeBytesUnder } from './ZipImportDevice';
+import { PREFERENCE_STORE_NAMES } from './PreferenceStoreRegistry';
 
 const APP_BACKUP_FORMAT: string = 'yaoshi-application-backup';
 const APP_BACKUP_SCHEMA_VERSION: number = 1;
 const BACKUP_MANIFEST_FILE: string = 'manifest.json';
 const BACKUP_PREFERENCES_DIR: string = 'preferences';
 const LEGACY_GIT_PREFERENCES: string = 'git_sync';
-const APPLICATION_PREFERENCE_STORES: string[] = [
-  'vault_registry',
-  'editor_preferences',
-  'pane_layout',
-  'file_tree_state',
-  'recent_open_state',
-  'workspace_session',
-  'screensaver_preferences',
-  'share_image_preferences',
-  'vault_stats_preferences',
-  'xiaoyi_entry_preferences',
-  'agent_settings',
-  'recent_error_diagnostics',
-  'app_update_check'
-];
+/** 备份搬运的全部偏好店名来自注册表单一真源（重构 2.2）：各 Store 的 PREF_NAME 有编译期联系，
+ *  新增 Store 未登记会被 tools/tests/test_preference_store_registry.mjs 拦下。 */
+const APPLICATION_PREFERENCE_STORES: string[] = PREFERENCE_STORE_NAMES.slice();
 // The obsolete git_sync store may contain a plaintext token. Never serialize it into the
 // transaction journal; clear it only after the restore commit succeeds.
 const TRANSACTION_PREFERENCE_STORES: string[] = APPLICATION_PREFERENCE_STORES.slice();

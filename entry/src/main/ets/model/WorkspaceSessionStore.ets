@@ -121,7 +121,7 @@ export function parseWorkspaceSession(raw: string): WorkspaceSession | null {
 }
 
 export class WorkspaceSessionStore {
-  private static readonly PREF_NAME: string = 'workspace_session';
+  static readonly PREF_NAME: string = 'workspace_session';
   private static readonly PREF_KEY: string = 'latest';
   private store: preferences.Preferences | null = null;
 

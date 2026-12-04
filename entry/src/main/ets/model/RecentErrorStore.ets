@@ -62,7 +62,7 @@ export class RecentErrorStore {
   static readonly MAX_SERIALIZED_LENGTH: number = 8192;
   static readonly MAX_MESSAGE_LENGTH: number = 300;
   static readonly UNKNOWN_CODE: number = -1;
-  private static readonly PREF_NAME: string = 'recent_error_diagnostics';
+  static readonly PREF_NAME: string = 'recent_error_diagnostics';
   private static readonly PREF_KEY: string = 'latest';
   private store: preferences.Preferences | null = null;
   private available: boolean = false;

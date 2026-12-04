@@ -60,7 +60,7 @@ export class VaultRegistry implements SearchVaultRegistry {
   private static instance: VaultRegistry | null = null;
 
   /** preferences 实例名（单一真源，plan.md Data Model）。 */
-  private readonly PREF_NAME: string = 'vault_registry';
+  static readonly PREF_NAME: string = 'vault_registry';
   /** 注册表 JSON 所在 key（单一真源）。 */
   private readonly PREF_KEY: string = 'vault_registry_json';
 
@@ -104,7 +104,7 @@ export class VaultRegistry implements SearchVaultRegistry {
       return;
     }
     try {
-      this.store = preferences.getPreferencesSync(this.context, { name: this.PREF_NAME });
+      this.store = preferences.getPreferencesSync(this.context, { name: VaultRegistry.PREF_NAME });
     } catch (error) {
       hilog.error(REG_DOMAIN, REG_TAG, 'getPreferencesSync 失败');
       this.store = null;
@@ -195,7 +195,7 @@ export class VaultRegistry implements SearchVaultRegistry {
 
   /** Reload the just-restored registry and discard accessors bound to the previous library set. */
   reloadAfterBackupRestore(): void {
-    const store: preferences.Preferences = preferences.getPreferencesSync(this.context, { name: this.PREF_NAME });
+    const store: preferences.Preferences = preferences.getPreferencesSync(this.context, { name: VaultRegistry.PREF_NAME });
     const rawJson: string = store.getSync(this.PREF_KEY, '') as string;
     const loaded: VaultRegistryState | null = this.parseState(rawJson);
     if (loaded === null) {

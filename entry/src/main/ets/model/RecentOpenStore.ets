@@ -12,7 +12,7 @@ const RECENT_TAG: string = 'RecentOpenStore';
 
 export class RecentOpenStore {
   static readonly LIMIT: number = 10;
-  private static readonly PREF_NAME: string = 'recent_open_state';
+  static readonly PREF_NAME: string = 'recent_open_state';
   private store: preferences.Preferences | null = null;
 
   constructor(context: common.UIAbilityContext) {

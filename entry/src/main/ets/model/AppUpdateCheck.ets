@@ -64,7 +64,7 @@ export type AppUpdateLastOutcome = 'latest' | 'available';
 
 /** 鍐峰嵈鎸佷箙鍖栵紙Preferences锛?app_update_check'锛岄敭 lastCheckMs / lastOutcome锛夈€?*/
 export class AppUpdateCheckStore {
-  private static readonly PREF_NAME: string = 'app_update_check';
+  static readonly PREF_NAME: string = 'app_update_check';
   private static readonly KEY_LAST_CHECK_MS: string = 'lastCheckMs';
   private static readonly KEY_LAST_OUTCOME: string = 'lastOutcome';
   private readonly store: preferences.Preferences | null;
