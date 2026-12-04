@@ -25,6 +25,19 @@ export interface WikiLinkUpdateReport {
   scanFailed: boolean;
 }
 
+/** 知识图谱（v2.13 13.10）复用双链索引导出的无向边：source → target（按文件路径）。 */
+export interface WikiLinkGraphEdge {
+  source: string;
+  target: string;
+}
+
+/** 双链索引快照：库内全部笔记路径 + 去重后的无向边，供图谱页面构图。 */
+export interface WikiLinkGraphSnapshot {
+  files: string[];
+  edges: WikiLinkGraphEdge[];
+  failed: boolean;
+}
+
 type AtomicWriter = (path: string, content: string) => Promise<void>;
 
 /** Derived current-vault link graph. Markdown files remain the source of truth. */
@@ -54,6 +67,45 @@ export class WikiLinkService {
     return WikiLinkService.ensureIndex(registry, vaultId).then((index: WikiLinkIndex): string[] => {
       const sources: string[] | undefined = index.incoming.get(targetPath);
       return sources === undefined ? [] : sources.slice();
+    });
+  }
+
+  /** 知识图谱（v2.13 13.10）：从已建索引导出全部笔记与去重无向边；失败给空快照 + failed。 */
+  static graphSnapshot(registry: VaultRegistry, vaultId: string): Promise<WikiLinkGraphSnapshot> {
+    if (WikiLinkService.activeVaultId !== vaultId) {
+      WikiLinkService.activate(vaultId);
+    }
+    return WikiLinkService.ensureIndex(registry, vaultId).then((index: WikiLinkIndex): WikiLinkGraphSnapshot => {
+      const edges: WikiLinkGraphEdge[] = [];
+      const seen: Set<string> = new Set<string>();
+      index.outgoing.forEach((targets: string[], source: string): void => {
+        for (let i = 0; i < targets.length; i++) {
+          const target: string = targets[i];
+          if (target === source || target.length === 0) {
+            continue;
+          }
+          const key: string = source < target ? source + '\u0000' + target : target + '\u0000' + source;
+          if (seen.has(key)) {
+            continue;
+          }
+          seen.add(key);
+          edges.push({ source: source, target: target });
+        }
+      });
+      return { files: index.files.slice(), edges: edges, failed: false };
+    }).catch((_error: Error): WikiLinkGraphSnapshot => {
+      return { files: [], edges: [], failed: true };
+    });
+  }
+
+  /** 知识图谱详情（v2.13 13.10）：指定笔记的去重出链列表（复用索引，不另建）。 */
+  static outgoingOf(registry: VaultRegistry, vaultId: string, sourcePath: string): Promise<string[]> {
+    if (WikiLinkService.activeVaultId !== vaultId) {
+      WikiLinkService.activate(vaultId);
+    }
+    return WikiLinkService.ensureIndex(registry, vaultId).then((index: WikiLinkIndex): string[] => {
+      const targets: string[] | undefined = index.outgoing.get(sourcePath);
+      return targets === undefined ? [] : targets.slice();
     });
   }
 

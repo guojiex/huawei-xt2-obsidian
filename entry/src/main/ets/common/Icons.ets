@@ -42,6 +42,8 @@ const P_DOC: string = 'M7 3h6l4 4v14H7zM13 3v7h4';
 // 文件树笔记（按 v2 icons.note 绘制；圆角用三次贝塞尔代替椭圆弧，缩放参数无 flag 歧义）。
 const P_NOTE: string = 'M14 3H6C4.9 3 4 3.9 4 5V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V9ZM14 3V9H20M8 13H16M8 17H13';
 const P_PLUS: string = 'M12 5v14M5 12h14';
+// 缩小（v2.13 知识图谱缩放按钮）：与 P_PLUS 同字重的一条横线
+const P_MINUS: string = 'M5 12h14';
 const P_RENAME: string = 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4';
 const P_MOVE: string = 'M4 12h16M9 7l-5 5 5 5M15 7l5 5-5 5';
 const P_TRASH: string = 'M4 7h16M10 4h4M6 7l1 14h10l1-14M10 11v6M14 11v6';
@@ -141,6 +143,8 @@ function pathOf(name: string): string {
     return P_NOTE;
   } else if (name === 'plus') {
     return P_PLUS;
+  } else if (name === 'minus') {
+    return P_MINUS;
   } else if (name === 'rename') {
     return P_RENAME;
   } else if (name === 'move') {

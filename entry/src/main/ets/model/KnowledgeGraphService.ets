@@ -1,0 +1,562 @@
+/**
+ * KnowledgeGraphService.ets —— 知识图谱纯逻辑层（v2.13 13.10 原生）
+ *
+ * 口径真源：
+ *  - 数据：节点 = 库内 Markdown 笔记、边 = 已解析双链（WikiLinkService 索引导出，不另建索引）；
+ *  - 布局：力导向参数 1:1 取自原型 graphLayout（docs/prototype/v2/index.html；
+ *    关系图谱设计.md §2.1：目标边长 90、刚度 0.08、斥力 80000/d²、向心 0.01、阻尼 0.85、
+ *    迭代 400 次、碰撞分离 r1+r2+20），节点 id 哈希做初相位 → 同一库同一数据同一布局；
+ *  - 子集：本篇 BFS 深度裁剪（13.5）、文件夹隐藏 / 孤立开关（13.6）；
+ *  - 配色：顶层文件夹按名排序依次取 callout 色板（13.3，同库不重复直到 6 色用完）。
+ *
+ * 本文件只做纯计算，不 import ArkUI，可在 Node vm 里做定向测试（见 tools/tests）。
+ * 红线（硬约束 16）：图谱数据不埋点、不写日志、不上报。
+ */
+import { Graph } from '../common/Tokens';
+import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
+
+export interface GraphNode {
+  path: string;
+  title: string;
+  /** 库根相对目录（'' = 根目录）。 */
+  folder: string;
+  /** 第一段目录名，根笔记为「根目录」（配色与图例的分组键）。 */
+  topFolder: string;
+  /** 去重无向边端点计数。 */
+  degree: number;
+  /** callout 色板序（0–5），由顶层文件夹排序位置决定。 */
+  toneIndex: number;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+}
+
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface GraphPoint {
+  x: number;
+  y: number;
+}
+
+interface GraphLayoutPoint extends GraphPoint {
+  vx: number;
+  vy: number;
+}
+
+export interface GraphViewFilter {
+  /** 'global' | 'local'（本篇）。 */
+  focus: string;
+  centerPath: string;
+  depth: number;
+  showOrphans: boolean;
+  hiddenFolders: Set<string>;
+}
+
+export interface GraphLinkItem {
+  path: string;
+  title: string;
+  folder: string;
+  topFolder: string;
+}
+
+export interface GraphLinks {
+  out: GraphLinkItem[];
+  back: GraphLinkItem[];
+}
+
+/** 节点 / 边命中测试与渲染都围绕这两个纯函数，半径口径唯一。 */
+export class KnowledgeGraphService {
+  /** callout 色板长度（cb_note/tip/warn/purple/danger/gray 的 toneIndex 模长）。 */
+  static readonly toneCount: number = 6;
+  static readonly rootFolderLabel: string = '根目录';
+
+  static topFolderOf(path: string): string {
+    const slash: number = path.indexOf('/');
+    if (slash <= 0) {
+      return KnowledgeGraphService.rootFolderLabel;
+    }
+    return path.substring(0, slash);
+  }
+
+  static folderOf(path: string): string {
+    const slash: number = path.lastIndexOf('/');
+    return slash >= 0 ? path.substring(0, slash) : '';
+  }
+
+  /** int32 哈希（原型同式：h = h*31 + charCode | 0），布局初相位与边弯曲方向共用。 */
+  static hashOf(value: string): number {
+    let h: number = 0;
+    for (let i: number = 0; i < value.length; i++) {
+      h = (h * 31 + value.charCodeAt(i)) | 0;
+    }
+    return h;
+  }
+
+  /**
+   * 快照 → 图数据：顶层文件夹排序定色序（[...new Set].sort() 同式），
+   * 度数 = 端点计数。nodes 顺序沿用 files 顺序（ForEach 稳定键用 path）。
+   */
+  static buildData(files: string[], edges: GraphEdge[]): GraphData {
+    const folders: string[] = [];
+    const seenFolders: Set<string> = new Set<string>();
+    for (let i: number = 0; i < files.length; i++) {
+      const top: string = KnowledgeGraphService.topFolderOf(files[i]);
+      if (!seenFolders.has(top)) {
+        seenFolders.add(top);
+        folders.push(top);
+      }
+    }
+    folders.sort((left: string, right: string): number => left < right ? -1 : (left > right ? 1 : 0));
+    const toneOf: Map<string, number> = new Map<string, number>();
+    for (let i: number = 0; i < folders.length; i++) {
+      toneOf.set(folders[i], i % KnowledgeGraphService.toneCount);
+    }
+    const degrees: Map<string, number> = new Map<string, number>();
+    for (let i: number = 0; i < edges.length; i++) {
+      degrees.set(edges[i].source, (degrees.get(edges[i].source) ?? 0) + 1);
+      degrees.set(edges[i].target, (degrees.get(edges[i].target) ?? 0) + 1);
+    }
+    const nodes: GraphNode[] = [];
+    for (let i: number = 0; i < files.length; i++) {
+      const path: string = files[i];
+      const top: string = KnowledgeGraphService.topFolderOf(path);
+      const node: GraphNode = {
+        path: path,
+        title: noteDisplayNameOfPath(path),
+        folder: KnowledgeGraphService.folderOf(path),
+        topFolder: top,
+        degree: degrees.get(path) ?? 0,
+        toneIndex: toneOf.get(top) ?? 0
+      };
+      nodes.push(node);
+    }
+    return { nodes: nodes, edges: edges };
+  }
+
+  /**
+   * 13.5 / 13.6：本篇 = 以中心做 BFS，只留深度 ≤ depth 的节点与两端都在内的边
+   * （真裁剪重新布局，不是镜头拉近）；再叠加文件夹隐藏与孤立开关。
+   */
+  static subsetOf(data: GraphData, filter: GraphViewFilter): GraphData {
+    let keep: Set<string> | null = null;
+    if (filter.focus === 'local' && filter.centerPath.length > 0) {
+      const adjacency: Map<string, string[]> = new Map<string, string[]>();
+      for (let i = 0; i < data.nodes.length; i++) {
+        adjacency.set(data.nodes[i].path, []);
+      }
+      for (let i = 0; i < data.edges.length; i++) {
+        const edge: GraphEdge = data.edges[i];
+        const forward: string[] | undefined = adjacency.get(edge.source);
+        if (forward !== undefined) {
+          forward.push(edge.target);
+        }
+        const backward: string[] | undefined = adjacency.get(edge.target);
+        if (backward !== undefined) {
+          backward.push(edge.source);
+        }
+      }
+      keep = new Set<string>([filter.centerPath]);
+      let frontier: string[] = [filter.centerPath];
+      for (let level: number = 0; level < filter.depth; level++) {
+        const next: string[] = [];
+        for (let i = 0; i < frontier.length; i++) {
+          const neighbors: string[] | undefined = adjacency.get(frontier[i]);
+          if (neighbors === undefined) {
+            continue;
+          }
+          for (let j = 0; j < neighbors.length; j++) {
+            if (!keep.has(neighbors[j])) {
+              keep.add(neighbors[j]);
+              next.push(neighbors[j]);
+            }
+          }
+        }
+        frontier = next;
+      }
+    }
+    const nodes: GraphNode[] = [];
+    for (let i = 0; i < data.nodes.length; i++) {
+      const node: GraphNode = data.nodes[i];
+      if (keep !== null && !keep.has(node.path)) {
+        continue;
+      }
+      if (filter.hiddenFolders.has(node.topFolder)) {
+        continue;
+      }
+      if (!filter.showOrphans && node.degree === 0 && node.path !== filter.centerPath) {
+        continue;
+      }
+      nodes.push(node);
+    }
+    const kept: Set<string> = new Set<string>();
+    for (let i = 0; i < nodes.length; i++) {
+      kept.add(nodes[i].path);
+    }
+    const edges: GraphEdge[] = [];
+    for (let i = 0; i < data.edges.length; i++) {
+      if (kept.has(data.edges[i].source) && kept.has(data.edges[i].target)) {
+        edges.push(data.edges[i]);
+      }
+    }
+    return { nodes: nodes, edges: edges };
+  }
+
+  /**
+   * 13.3 标题分级阈值：度数降序取第 max(2, floor(N×35%)) 位（末位封顶），
+   * 阈值以下且非当前 / 选中 / 悬停 / 邻居的节点不显示标题。
+   */
+  static labelCutOf(nodes: GraphNode[]): number {
+    if (nodes.length === 0) {
+      return 0;
+    }
+    const degrees: number[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      degrees.push(nodes[i].degree);
+    }
+    degrees.sort((left: number, right: number): number => right - left);
+    const index: number = Math.min(degrees.length - 1,
+      Math.max(2, Math.floor(degrees.length * Graph.labelCutRatio)));
+    return degrees[index] > 0 ? degrees[index] : 0;
+  }
+
+  /** 半径口径唯一（13.20 星图 8–22；一/二稿简洁外观 5–15 档）。 */
+  static nodeRadius(node: GraphNode, cosmos: boolean): number {
+    if (cosmos) {
+      return Math.max(Graph.nodeRMin,
+        Math.min(Graph.nodeRMax, Graph.nodeRMin + node.degree * Graph.nodeRGrowth));
+    }
+    return Math.max(Graph.plainRMin,
+      Math.min(Graph.plainRMax, Graph.plainRMin + node.degree * Graph.plainRGrowth));
+  }
+
+  /** 顶栏查找（13.6）：标题包含匹配（大小写不敏感；空查询恒不匹配）。 */
+  static matchesQuery(node: GraphNode, query: string): boolean {
+    const needle: string = query.trim().toLowerCase();
+    if (needle.length === 0) {
+      return false;
+    }
+    return node.title.toLowerCase().indexOf(needle) >= 0;
+  }
+
+  /** 13.4 详情：选中笔记的出链 / 反链列表（边来自双链索引快照，天然去重）。 */
+  static linksOf(data: GraphData, path: string): GraphLinks {
+    const byPath: Map<string, GraphNode> = new Map<string, GraphNode>();
+    for (let i = 0; i < data.nodes.length; i++) {
+      byPath.set(data.nodes[i].path, data.nodes[i]);
+    }
+    const out: GraphLinkItem[] = [];
+    const back: GraphLinkItem[] = [];
+    for (let i = 0; i < data.edges.length; i++) {
+      const edge: GraphEdge = data.edges[i];
+      if (edge.source === path) {
+        const target: GraphNode | undefined = byPath.get(edge.target);
+        if (target !== undefined) {
+          out.push(KnowledgeGraphService.toLinkItem(target));
+        }
+      } else if (edge.target === path) {
+        const source: GraphNode | undefined = byPath.get(edge.source);
+        if (source !== undefined) {
+          back.push(KnowledgeGraphService.toLinkItem(source));
+        }
+      }
+    }
+    return { out: out, back: back };
+  }
+
+  private static toLinkItem(node: GraphNode): GraphLinkItem {
+    return {
+      path: node.path,
+      title: node.title,
+      folder: node.folder,
+      topFolder: node.topFolder
+    };
+  }
+
+  /**
+   * 13.4 摘要：剥 frontmatter 与块级标记，压缩空白后取前约 90 字
+   * （原型同式：^块id、# > * ` [ ] _ | ~ = - 与连续空白逐层替换）。
+   */
+  static excerptOf(text: string): string {
+    let body: string = text;
+    if (body.startsWith('---')) {
+      const close: number = body.indexOf('\n---', 3);
+      if (close >= 0) {
+        body = body.substring(close + 4);
+      }
+    }
+    let stripped: string = body.replace(/\^[\w-]+/g, '').replace(/[#>*`[\]_|~=-]/g, '');
+    stripped = stripped.replace(/\s+/g, ' ').trim();
+    if (stripped.length > Graph.excerptLen) {
+      return stripped.substring(0, Graph.excerptLen);
+    }
+    return stripped;
+  }
+
+  /** 13.4 字数：去全部空白后的字符数（原型同式）。 */
+  static wordCountOf(text: string): number {
+    return text.replace(/\s/g, '').length;
+  }
+
+  /**
+   * 力导向布局（原型 graphLayout 1:1）：id 哈希初相位 → 400 轮
+   * 斥力 / 弹簧 / 向心 / 阻尼 / 碰撞分离。确定性：同输入同输出。
+   * 返回 path → 坐标（画布坐标系，未经视口拟合）。
+   * 实现用平行数组（nodes[i] ↔ points[i]），避免 Map 取值非空断言。
+   */
+  static layout(data: GraphData, width: number, height: number, cosmos: boolean): Map<string, GraphPoint> {
+    const nodes: GraphNode[] = data.nodes;
+    const count: number = nodes.length;
+    const points: GraphLayoutPoint[] = [];
+    const radii: number[] = [];
+    const indexOf: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < count; i++) {
+      const node: GraphNode = nodes[i];
+      const hash: number = KnowledgeGraphService.hashOf(node.path);
+      const angle: number = (i / count) * Math.PI * 2 + (hash % 7 - 3) * 0.02;
+      points.push({
+        x: width / 2 + Math.cos(angle) * 60,
+        y: height / 2 + Math.sin(angle) * 60,
+        vx: 0,
+        vy: 0
+      });
+      radii.push(KnowledgeGraphService.nodeRadius(node, cosmos));
+      indexOf.set(node.path, i);
+    }
+    for (let iteration = 0; iteration < Graph.iterations; iteration++) {
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const a: GraphLayoutPoint = points[i];
+          const b: GraphLayoutPoint = points[j];
+          let dx: number = a.x - b.x;
+          let dy: number = a.y - b.y;
+          const dist: number = Math.max(8, Math.sqrt(dx * dx + dy * dy));
+          const force: number = Graph.repulsion / (dist * dist);
+          dx = dx / dist * force;
+          dy = dy / dist * force;
+          a.vx += dx;
+          a.vy += dy;
+          b.vx -= dx;
+          b.vy -= dy;
+        }
+      }
+      for (let e = 0; e < data.edges.length; e++) {
+        const ia: number | undefined = indexOf.get(data.edges[e].source);
+        const ib: number | undefined = indexOf.get(data.edges[e].target);
+        if (ia === undefined || ib === undefined) {
+          continue;
+        }
+        const a: GraphLayoutPoint = points[ia];
+        const b: GraphLayoutPoint = points[ib];
+        const dx: number = b.x - a.x;
+        const dy: number = b.y - a.y;
+        const dist: number = Math.max(8, Math.sqrt(dx * dx + dy * dy));
+        const force: number = (dist - Graph.linkLength) * Graph.springK;
+        const fx: number = dx / dist * force;
+        const fy: number = dy / dist * force;
+        a.vx += fx;
+        a.vy += fy;
+        b.vx -= fx;
+        b.vy -= fy;
+      }
+      for (let i = 0; i < count; i++) {
+        const p: GraphLayoutPoint = points[i];
+        p.vx += (width / 2 - p.x) * Graph.gravity;
+        p.vy += (height / 2 - p.y) * Graph.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= Graph.damping;
+        p.vy *= Graph.damping;
+      }
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const a: GraphLayoutPoint = points[i];
+          const b: GraphLayoutPoint = points[j];
+          let dx: number = a.x - b.x;
+          let dy: number = a.y - b.y;
+          let dist: number = Math.sqrt(dx * dx + dy * dy);
+          const minDist: number = radii[i] + radii[j] + Graph.collidePad;
+          if (dist < minDist) {
+            if (dist < 0.01) {
+              dx = Math.cos(i * 2.4);
+              dy = Math.sin(i * 2.4);
+              dist = 1;
+            }
+            const push: number = (minDist - dist) / 2;
+            dx = dx / dist * push;
+            dy = dy / dist * push;
+            a.x += dx;
+            a.y += dy;
+            b.x -= dx;
+            b.y -= dy;
+          }
+        }
+      }
+    }
+    const result: Map<string, GraphPoint> = new Map<string, GraphPoint>();
+    for (let i = 0; i < count; i++) {
+      result.set(nodes[i].path, { x: points[i].x, y: points[i].y });
+    }
+    return result;
+  }
+
+  /**
+   * 视口拟合（原型 renderGraph 后半段 1:1）：布局坐标缩放平移进
+   * padX×padTop..padBot 可视区，scale 封顶 3。就地改写 points。
+   */
+  static fitToViewport(points: Map<string, GraphPoint>, nodes: GraphNode[],
+    width: number, height: number, cosmos: boolean): void {
+    let minX: number = Number.POSITIVE_INFINITY;
+    let maxX: number = Number.NEGATIVE_INFINITY;
+    let minY: number = Number.POSITIVE_INFINITY;
+    let maxY: number = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < nodes.length; i++) {
+      const p: GraphPoint | undefined = points.get(nodes[i].path);
+      if (p === undefined) {
+        continue;
+      }
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    if (minX === Number.POSITIVE_INFINITY) {
+      return;
+    }
+    const padX: number = Math.min(80, width * 0.1);
+    const padTop: number = cosmos ? 104 : 72;
+    const padBottom: number = width < 500 ? 60 : 84;
+    const spanX: number = Math.max(maxX - minX, 1);
+    const spanY: number = Math.max(maxY - minY, 1);
+    const availW: number = width - padX * 2;
+    const availH: number = height - padTop - padBottom;
+    const scale: number = Math.min(availW / spanX, availH / spanY, 3);
+    const offX: number = padX + (availW - spanX * scale) / 2;
+    const offY: number = padTop + (availH - spanY * scale) / 2;
+    points.forEach((p: GraphPoint): void => {
+      p.x = offX + (p.x - minX) * scale;
+      p.y = offY + (p.y - minY) * scale;
+    });
+  }
+
+  /**
+   * 边的二次贝塞尔控制点（原型 graphEdgePath 1:1）：中点沿垂直方向
+   * 偏移 ±0.13（方向由边键哈希奇偶决定），返回 [cx, cy]。
+   */
+  static edgeControlPoint(ax: number, ay: number, bx: number, by: number, key: string): number[] {
+    const mx: number = (ax + bx) / 2;
+    const my: number = (ay + by) / 2;
+    const dx: number = bx - ax;
+    const dy: number = by - ay;
+    const hash: number = KnowledgeGraphService.hashOf(key);
+    const k: number = ((hash & 1) === 1 ? 1 : -1) * Graph.edgeBend;
+    return [mx - dy * k, my + dx * k];
+  }
+
+  /** 拖拽时的局部松弛（原型 graphRelax 1:1，轮数少、钉住拖拽节点）。 */
+  static relax(points: Map<string, GraphPoint>, data: GraphData, width: number, height: number,
+    cosmos: boolean, rounds: number, pinnedPath: string): void {
+    const nodes: GraphNode[] = data.nodes;
+    const present: GraphNode[] = [];
+    const live: GraphLayoutPoint[] = [];
+    const radii: number[] = [];
+    const indexOf: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < nodes.length; i++) {
+      const p: GraphPoint | undefined = points.get(nodes[i].path);
+      if (p === undefined) {
+        continue;
+      }
+      indexOf.set(nodes[i].path, present.length);
+      present.push(nodes[i]);
+      live.push({ x: p.x, y: p.y, vx: 0, vy: 0 });
+      radii.push(KnowledgeGraphService.nodeRadius(nodes[i], cosmos));
+    }
+    const count: number = present.length;
+    for (let round = 0; round < rounds; round++) {
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const a: GraphLayoutPoint = live[i];
+          const b: GraphLayoutPoint = live[j];
+          let dx: number = a.x - b.x;
+          let dy: number = a.y - b.y;
+          const dist: number = Math.max(8, Math.sqrt(dx * dx + dy * dy));
+          const force: number = Graph.repulsion / (dist * dist);
+          dx = dx / dist * force;
+          dy = dy / dist * force;
+          a.vx += dx;
+          a.vy += dy;
+          b.vx -= dx;
+          b.vy -= dy;
+        }
+      }
+      for (let e = 0; e < data.edges.length; e++) {
+        const ia: number | undefined = indexOf.get(data.edges[e].source);
+        const ib: number | undefined = indexOf.get(data.edges[e].target);
+        if (ia === undefined || ib === undefined) {
+          continue;
+        }
+        const a: GraphLayoutPoint = live[ia];
+        const b: GraphLayoutPoint = live[ib];
+        const dx: number = b.x - a.x;
+        const dy: number = b.y - a.y;
+        const dist: number = Math.max(8, Math.sqrt(dx * dx + dy * dy));
+        const force: number = (dist - Graph.linkLength) * Graph.springK;
+        const fx: number = dx / dist * force;
+        const fy: number = dy / dist * force;
+        a.vx += fx;
+        a.vy += fy;
+        b.vx -= fx;
+        b.vy -= fy;
+      }
+      for (let i = 0; i < count; i++) {
+        const p: GraphLayoutPoint = live[i];
+        if (present[i].path === pinnedPath) {
+          p.vx = 0;
+          p.vy = 0;
+          continue;
+        }
+        p.vx += (width / 2 - p.x) * Graph.gravity;
+        p.vy += (height / 2 - p.y) * Graph.gravity;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= Graph.damping;
+        p.vy *= Graph.damping;
+      }
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const a: GraphLayoutPoint = live[i];
+          const b: GraphLayoutPoint = live[j];
+          let dx: number = a.x - b.x;
+          let dy: number = a.y - b.y;
+          let dist: number = Math.sqrt(dx * dx + dy * dy);
+          const minDist: number = radii[i] + radii[j] + Graph.collidePad;
+          if (dist < minDist) {
+            if (dist < 0.01) {
+              dx = 1;
+              dy = 0;
+              dist = 1;
+            }
+            const push: number = (minDist - dist) / 2;
+            dx = dx / dist * push;
+            dy = dy / dist * push;
+            a.x += dx;
+            a.y += dy;
+            b.x -= dx;
+            b.y -= dy;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      const target: GraphPoint | undefined = points.get(present[i].path);
+      if (target !== undefined) {
+        target.x = live[i].x;
+        target.y = live[i].y;
+      }
+    }
+  }
+}

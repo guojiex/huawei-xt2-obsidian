@@ -30,7 +30,8 @@ import { NotePathMutationResult, NoteService } from '../model/NoteService';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
 import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/WikiLinkParser';
-import { WikiLinkService, WikiLinkUpdateReport } from '../model/WikiLinkService';
+import { WikiLinkService, WikiLinkUpdateReport, WikiLinkGraphSnapshot } from '../model/WikiLinkService';
+import { GraphData, GraphEdge, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { MarkdownImageParts, MarkdownInlineParser } from '../model/MarkdownInlineParser';
 import { ChapterEntry, VaultSidebar } from '../components/VaultSidebar';
 import { VaultManagerShareSummary, VaultManagerView } from '../components/VaultManagerView';
@@ -42,6 +43,7 @@ import {
   VaultStatsService
 } from '../model/VaultStatsService';
 import { VaultStatsPage } from '../components/VaultStatsPage';
+import { KnowledgeGraphPage } from '../components/KnowledgeGraphPage';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
@@ -388,6 +390,9 @@ struct Index {
   @State vaultStatsFailed: boolean = false;
   @State gitsyncReturnView: string = 'note';
   @State gitsyncEntryId: string = '';
+  /** v2.13 13.10：知识图谱入口传入的中心笔记（'' = 全库视角，无中心）。 */
+  @State graphEntryCenterPath: string = '';
+  @State graphReturnView: string = 'note';
   @State settingsReturnView: string = 'note';
   @State settingsCategory: string = 'general';
   @State settingsDetail: boolean = false;
@@ -2859,6 +2864,8 @@ struct Index {
       this.returnFromVaultStats();
     } else if (this.topView === 'gitsync') {
       this.returnFromGitSync();
+    } else if (this.topView === 'graph') {
+      this.returnFromGraph();
     } else {
       this.topView = 'note';
     }
@@ -2951,6 +2958,48 @@ struct Index {
     if (focusReturnId.length > 0) {
       setTimeout((): void => { FocusRequest.safely(this.getUIContext(), focusReturnId); }, 0);
     }
+  }
+
+  /**
+   * v2.13 13.10：打开「知识图谱」全屏页（topView 切换，与统计 / 同步页同范式）。
+   * 两个入口：「⋯」应用组（全库视角，centerPath=''）与笔记组「在图谱中查看」
+   * （以当前笔记为中心）。进入前冲刷未落盘编辑，保证图谱读到最新内容；
+   * 快照构建失败由页面自行呈现空态，此处不拦截。
+   */
+  private async openKnowledgeGraph(centerPath: string): Promise<void> {
+    if (this.topView === 'note' && !await this.flushWorkspaceSaves()) {
+      return;
+    }
+    this.moreMenuOpen = false;
+    this.graphReturnView = this.topView === 'note' ? 'note' : this.topView;
+    this.graphEntryCenterPath = centerPath;
+    this.topView = 'graph';
+    this.scheduleWorkspaceSessionSave();
+  }
+
+  /** v2.13：退出知识图谱页，回到进入前的视图。 */
+  private returnFromGraph(): void {
+    this.topView = this.graphReturnView;
+    this.scheduleWorkspaceSessionSave();
+  }
+
+  /**
+   * v2.13 13.10：图谱数据回调——双链索引导出快照，再经纯逻辑层构图。
+   * WikiLinkGraphEdge 与 GraphEdge 是两个名字的接口（arkts-no-structural-typing，
+   * api_notes T9），逐条拷贝成 GraphEdge 后交给 buildData；失败给 null 走页面空态。
+   */
+  private loadGraphDataForGraph(): Promise<GraphData | null> {
+    return WikiLinkService.graphSnapshot(VaultRegistry.get(), this.currentVaultId)
+      .then((snapshot: WikiLinkGraphSnapshot): GraphData | null => {
+        if (snapshot.failed) {
+          return null;
+        }
+        const edges: GraphEdge[] = [];
+        for (let i: number = 0; i < snapshot.edges.length; i++) {
+          edges.push({ source: snapshot.edges[i].source, target: snapshot.edges[i].target });
+        }
+        return KnowledgeGraphService.buildData(snapshot.files, edges);
+      });
   }
 
   /**
@@ -4777,6 +4826,9 @@ struct Index {
     }
     if (this.topView === 'stats') {
       return '写作统计';
+    }
+    if (this.topView === 'graph') {
+      return '知识图谱';
     }
     return '设置与关于';
   }
@@ -8021,7 +8073,14 @@ struct Index {
         .height('100%')
         .visibility(this.topView === 'note' ? Visibility.Visible : Visibility.Hidden)
 
-      if (this.topView !== 'note') {
+      if (this.topView === 'graph') {
+        // v2.13 13.10：图谱页自带深空底与自绘顶栏，绕过 Appbar 全屏沉浸。
+        Column() {
+          this.GraphPane()
+        }
+        .width('100%')
+        .height('100%')
+      } else if (this.topView !== 'note') {
         Column() {
           this.Appbar()
           // 次级页面覆盖在工作区上方，工作区 Web 编辑器保持挂载。
@@ -9261,6 +9320,11 @@ struct Index {
         this.activeFilePath().length > 0, (): void => {
           this.toggleBacklinks(this.activeNotePane());
         })
+      // v2.13 13.10：以当前笔记为中心打开知识图谱（本篇视角 + 预选中）。
+      this.MobileMoreMenuItem('graphFromNote', 'link', '在图谱中查看',
+        this.activeFilePath().length > 0, (): void => {
+          void this.openKnowledgeGraph(this.activeFilePath());
+        })
       if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.activeFilePath().length > 0) {
         this.MobileMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {
@@ -9325,6 +9389,10 @@ struct Index {
       if (this.statsEnabled) {
         this.MobileMoreStatsItem()
       }
+      // v2.13 13.10：知识图谱入口（全库视角，无中心）。
+      this.MobileMoreMenuItem('graph', 'link', '知识图谱', true, (): void => {
+        void this.openKnowledgeGraph('');
+      })
       // v1.65 65.1：屏保 / 台历常驻入口；设置与关于仍保持组末位。
       this.MobileMoreMenuItem('screenSaver', 'screenSaver', '屏保 / 台历', true, (): void => {
         this.openScreenSaver();
@@ -10499,6 +10567,31 @@ struct Index {
       scanning: this.vaultStatsScanning,
       singleScreen: this.isSingleScreenLayout(),
       windowWidthVp: this.windowWidthVp
+    })
+      .width('100%')
+      .height('100%')
+  }
+
+  /** v2.13 13.10：知识图谱全屏页（自绘顶栏 + Canvas 星图；数据 / 详情 / 打开笔记全走回调）。 */
+  @Builder
+  GraphPane() {
+    KnowledgeGraphPage({
+      vaultName: this.currentVaultName(),
+      singleScreen: this.isSingleScreenLayout(),
+      currentNotePath: this.activeFilePath(),
+      entryCenterPath: this.graphEntryCenterPath,
+      loadGraphData: (): Promise<GraphData | null> => {
+        return this.loadGraphDataForGraph();
+      },
+      readNoteText: (path: string): string => {
+        return NoteService.readNote(VaultRegistry.get(), this.currentVaultId, path);
+      },
+      onOpenNote: (path: string): void => {
+        this.onSelectFile(path, this.activePane, true);
+      },
+      onBack: (): void => {
+        this.returnFromGraph();
+      }
     })
       .width('100%')
       .height('100%')

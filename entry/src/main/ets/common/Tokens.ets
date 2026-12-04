@@ -401,3 +401,122 @@ export class ScreenSaver {
     return ScreenSaver.intervalOptions.indexOf(ms) >= 0;
   }
 }
+
+/**
+ * 知识图谱（v2.13）—— 数值真源：docs/prototype/v2/index.html graphLayout / graphRadii /
+ * .graph-* 与三稿需求 13.19–13.22。颜色走 `$r('app.color.graph_*')`（固定深色，只在 base）。
+ */
+export class Graph {
+  /** 节点半径下限 / 上限与增长斜率（13.20：r = max(8, min(22, 8 + degree × 1.8))）。 */
+  static readonly nodeRMin: number = 8;
+  static readonly nodeRMax: number = 22;
+  static readonly nodeRGrowth: number = 1.8;
+  /** 简洁外观（非星图）半径档（一 / 二稿 5–15 档保留给「星图」关闭时）。 */
+  static readonly plainRMin: number = 5;
+  static readonly plainRMax: number = 15;
+  static readonly plainRGrowth: number = 1.6;
+  /** 力导向参数（v2.4 §2.1 / 关系图谱设计.md，本版不改）。 */
+  static readonly linkLength: number = 90;
+  static readonly springK: number = 0.08;
+  static readonly repulsion: number = 80000;
+  static readonly gravity: number = 0.01;
+  static readonly damping: number = 0.85;
+  static readonly iterations: number = 400;
+  /** 碰撞分离：两节点圆心距 ≥ r1 + r2 + 20。 */
+  static readonly collidePad: number = 20;
+  /** 弧线边弯曲系数（原型 graphEdgePath：±0.13 按边哈希定向）。 */
+  static readonly edgeBend: number = 0.13;
+  /** 标题分级：按度数取前 ~35% 的阈值（13.3）。 */
+  static readonly labelCutRatio: number = 0.35;
+  /** 详情卡宽（13.17：约 300vp，宽屏右上浮动）。 */
+  static readonly detailW: number = 300;
+  /** 单屏底部详情卡最高占 42%（13.2）。 */
+  static readonly detailMaxHRatio: number = 0.42;
+  /** 缩放范围（13.7：0.4–3）；按缩放显示全部标题阈值（13.16：≥1.6）。 */
+  static readonly zoomMin: number = 0.4;
+  static readonly zoomMax: number = 3;
+  static readonly zoomLabelAll: number = 1.6;
+  /** 按钮单次缩放系数（原型 graphZoomIn 1.25 / graphZoomOut 0.8）。 */
+  static readonly zoomStepIn: number = 1.25;
+  static readonly zoomStepOut: number = 0.8;
+  /** 镜头目标缩放（13.22：选中 1.15–1.45）。 */
+  static readonly flyMin: number = 1.15;
+  static readonly flyMax: number = 1.45;
+  /** 悬停放大（13.20：1.2）。 */
+  static readonly hoverScale: number = 1.2;
+  /** 选中时其余节点淡出（13.14：约 15%）。 */
+  static readonly dimAlpha: number = 0.15;
+  /** 摘要长度（13.4：正文前约 90 字）。 */
+  static readonly excerptLen: number = 90;
+  /* ---- Canvas 绘制常量（fillStyle/strokeStyle 需具体色值，Resource 进不去；
+     真源 = 原型三稿样式 L445–475 与 color.json graph_*；ArkUI 面板仍走 $r 资源 ---- */
+  /** 三稿深空径向渐变三停（.graph-stage：70%×60% @ 50% 46%）。 */
+  static readonly spaceGradient: string[] = ['#1D2A5A', '#0D1431', '#05070F'];
+  /** 标题文字 / 描边（cosmos：12px 500 #eef3ff + #05070fcc 4px）。 */
+  static readonly labelInk: string = '#EEF3FF';
+  static readonly labelStroke: string = '#05070FCC';
+  static readonly labelStrokeWidth: number = 4;
+  static readonly labelOffsetCosmos: number = 18;
+  static readonly labelOffsetPlain: number = 15;
+  /** 连线基色（cosmos #a9c4ff · 透明度 0.2 · 宽 1.1；选中加粗 2.2）。 */
+  static readonly edgeInk: string = '#A9C4FF';
+  static readonly edgeAlpha: number = 0.2;
+  static readonly edgeHoverAlpha: number = 0.08;
+  static readonly edgeHotAlpha: number = 1;
+  static readonly edgeWidth: number = 1.1;
+  static readonly edgeHotWidth: number = 2.2;
+  /** 暗角（.graph-stage::after #00000080）。 */
+  static readonly vignette: string = '#00000080';
+  /** 星点（.graph-stage::before #fff 系；明暗闪烁动效延后）。 */
+  static readonly starInk: string = '#FFFFFF';
+  static readonly starCount: number = 90;
+  /** 星图节点色板（[data-theme=dark] cb：note/tip/warn/purple/danger/gray）。 */
+  static readonly toneCosmos: string[] = ['#5AA4FF', '#75C7A0', '#E2A54C', '#A991F0', '#EF7A80', '#9AA1AD'];
+  /** 简洁外观节点色板（:root cb 同序）。 */
+  static readonly tonePlain: string[] = ['#007DFF', '#35916D', '#C77A12', '#7A5CD6', '#CF4048', '#7C8390'];
+  /** 简洁外观：底 / 点阵 / 连线（muted 35%）/ 标题 / 标题描边（= bg_page/line/text_primary 同值）。 */
+  static readonly plainBg: string = '#E9EDF2';
+  static readonly plainGrid: string = '#E7E9ED';
+  static readonly plainGridStep: number = 24;
+  static readonly plainEdge: string = '#7C839059';
+  static readonly plainEdgeWidth: number = 1.2;
+  static readonly plainEdgeHotWidth: number = 2;
+  static readonly plainLabel: string = '#202530';
+  static readonly plainLabelStroke: string = '#FCFCFD';
+  /** 查找命中描边（cb-warn dark / light）。 */
+  static readonly matchStrokeCosmos: string = '#E2A54C';
+  static readonly matchStrokePlain: string = '#C77A12';
+  /** 选中 / 当前笔记描边（cosmos ink 2px；简洁外观 ink 2.5px）。 */
+  static readonly focusStroke: string = '#E8EEFB';
+  /** 简洁外观：孤儿描边（muted）/ 热边全彩 / 纸面底色。 */
+  static readonly plainMuted: string = '#7C8390';
+  static readonly plainEdgeHot: string = '#7C8390';
+  static readonly plainPaper: string = '#FFFFFF';
+  /** 画布标题字号（cosmos 12 / 简洁 11）与截断长度。 */
+  static readonly labelFontCosmos: number = 12;
+  static readonly labelFontPlain: number = 11;
+  static readonly labelMaxChars: number = 14;
+  /** 详情卡顶部让位（cosmos 宽屏 top:84px）；宽屏卡宽 34% 让位与最高占比。 */
+  static readonly detailTop: number = 84;
+  static readonly detailWRatio: number = 0.34;
+  static readonly detailMaxWideHRatio: number = 0.62;
+  /** 缩略图（.graph-minimap：150×100，右下角，单屏隐藏）；显示选项面板宽。 */
+  static readonly minimapW: number = 150;
+  static readonly minimapH: number = 100;
+  static readonly optionW: number = 220;
+  /** 查找框宽（宽屏顶栏内嵌 180；单屏整行）。 */
+  static readonly searchW: number = 180;
+  /** 浮动控件：圆形按钮 40 / 胶囊与输入高 36。 */
+  static readonly floatBtn: number = 40;
+  static readonly controlH: number = 36;
+  /** 星点半径与亮度范围（三稿 .graph-stage::before 星点观感）。 */
+  static readonly starMinR: number = 0.3;
+  static readonly starMaxR: number = 0.9;
+  static readonly starMinA: number = 0.25;
+  static readonly starMaxA: number = 0.9;
+  /** 手势阈值：拖拽判定 8 / 双击间隔 300ms 与距离 24 / 命中放宽 6。 */
+  static readonly dragSlop: number = 8;
+  static readonly doubleTapMs: number = 300;
+  static readonly doubleTapDist: number = 24;
+  static readonly tapSlop: number = 6;
+}

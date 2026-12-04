@@ -54,6 +54,16 @@
     { "name": "mask", "value": "#66172638" },
     { "name": "snack_bg", "value": "#2E3033" },
     { "name": "snack_text", "value": "#EAFFFFFF" },
-    { "name": "snack_action", "value": "#7FB2FF" }
+    { "name": "snack_action", "value": "#7FB2FF" },
+
+    { "name": "graph_space_1", "value": "#22305C" },
+    { "name": "graph_space_2", "value": "#0F1633" },
+    { "name": "graph_space_3", "value": "#070A18" },
+    { "name": "graph_star", "value": "#FFFFFFA6" },
+    { "name": "graph_ink", "value": "#E8EEFB" },
+    { "name": "graph_muted", "value": "#9AA7C2" },
+    { "name": "graph_line", "value": "#FFFFFF1F" },
+    { "name": "graph_blue", "value": "#8FC4FF" },
+    { "name": "graph_float", "value": "#0B1230B8" }
   ]
 }
