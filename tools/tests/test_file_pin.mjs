@@ -28,7 +28,13 @@ assert.ok(start >= 0 && end > start, '找不到 FileTree 类体');
 const code = transformSync(
   source.slice(start, end).replace('export class', 'class') +
   '\nmodule.exports = { FileTree };', { loader: 'ts', format: 'cjs' }).code;
-const context = vm.createContext({ module: { exports: {} }, console });
+// v2.21 21.1：FileTree.notesOfEntries 按笔记后缀过滤（快照含图片后置顶/收藏仍只认笔记），
+// 类体引用模块级 isVaultNoteName，此处注入同口径 mock（.md/.markdown）。
+const context = vm.createContext({
+  module: { exports: {} },
+  console,
+  isVaultNoteName: (name) => /\.(md|markdown)$/i.test(name)
+});
 vm.runInContext(code, context);
 const { FileTree } = context.module.exports;
 

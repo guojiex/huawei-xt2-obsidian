@@ -15,8 +15,10 @@ const prototype = fs.readFileSync(
   new URL('../../docs/prototype/v2/index.html', import.meta.url), 'utf8');
 
 test('71.1 main tree rows are draggable; referenceOnly keeps notes-only Agent behavior', () => {
-  // 主树全行可拖（笔记 + 文件夹），Agent 引用树保持仅笔记行。
-  assert.match(fileTree, /\.draggable\(!this\.referenceOnly \|\| !n\.isDir\)/);
+  // 主树全行可拖（笔记 + 文件夹），Agent 引用树保持仅笔记行；
+  // v2.21 21.1：图片行只读入口，禁止拖拽（不产出图片引用负载）。
+  assert.match(fileTree,
+    /\.draggable\(!this\.isImageNode\(n\) && \(!this\.referenceOnly \|\| !n\.isDir\)\)/);
   assert.doesNotMatch(fileTree, /\.draggable\(this\.referenceOnly && !n\.isDir\)/);
   // Agent 拖放零回归：extraInfo 分场景，payload 新增 isDir 不破坏旧解析（只读 vaultId/path）。
   assert.match(fileTree,

@@ -22,7 +22,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { FileTree, ExpandStore, PinStore, FavoriteStore, TreeNode, PinnedNote } from '../model/FileTree';
-import { VaultAccess, VaultDirChild, VaultFileStat } from '../model/VaultAccess';
+import { VaultAccess, VaultDirChild, VaultFileStat, isVaultImageName } from '../model/VaultAccess';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { FullTextSearchService } from '../model/FullTextSearchService';
 import { Icon, symbolGlyphOf } from '../common/Icons';
@@ -156,6 +156,11 @@ export struct FileTreeView {
   @Prop clusterOffsetVp: number = 0;
   /** 选中文件回调（把相对路径交给父级，由父级决定编辑器要做什么） */
   onSelectFile: (relPath: string) => void = (relPath: string) => {};
+  /**
+   * v2.21 21.2：点按图片行回调——父级（Index）在当前活动栏顶层打开原生图片视图。
+   * 图片行是只读入口：不参与置顶 / 收藏 / 左滑 / 拖拽 / 路径菜单。
+   */
+  onOpenImage: (relPath: string) => void = (relPath: string) => {};
   /** 从行尾按钮在另一栏打开笔记。 */
   onOpenOtherPane: (relPath: string) => void = (relPath: string) => {};
   /** 仅引用模式下点击文件行；不打开编辑器。 */
@@ -414,6 +419,18 @@ export struct FileTreeView {
     const access: VaultAccess = VaultRegistry.get().accessFor(this.vaultId);
     const entries: VaultDirChild[] = access.snapshot();
     let nodes: TreeNode[] = FileTree.scanEntries(entries, this.expanded);
+    // v2.21 21.1：Agent 引用树（referenceOnly）不列图片行——图片不在引用语义内，
+    // 过滤后引用树内容与 v2.20 前零变化（collectTree 本就不剪空目录，目录行不受影响）。
+    if (this.referenceOnly) {
+      const filtered: TreeNode[] = [];
+      for (let i = 0; i < nodes.length; i++) {
+        if (!nodes[i].isDir && isVaultImageName(nodes[i].relPath)) {
+          continue;
+        }
+        filtered.push(nodes[i]);
+      }
+      nodes = filtered;
+    }
     // v1.49 排序（v1.62 恢复纯规则）：mtime 按修改时间重排，stat 拿不到按最旧；
     // 置顶已在 62.2 从树内排序中移除，两种模式都不受置顶影响。
     nodes = FileTree.resort(nodes, this.sortMode === 'mtime' ? 'mtime' : 'name',
@@ -514,6 +531,10 @@ export struct FileTreeView {
   }
 
   private openPathMenu(node: TreeNode): void {
+    // v2.21 21.1：图片行不提供路径菜单（只读入口，操作类需求回需求池）。
+    if (this.isImageNode(node)) {
+      return;
+    }
     this.pathMenuReturnFocusId = this.treeRowFocusId(node);
     this.pathMenuPath = node.relPath;
   }
@@ -580,6 +601,11 @@ export struct FileTreeView {
       return node.name;
     }
     return noteDisplayName(node.name);
+  }
+
+  /** v2.21 21.1：图片文件行（快照自本版起含图片，与文搜图索引后缀同集）。 */
+  private isImageNode(node: TreeNode): boolean {
+    return !node.isDir && isVaultImageName(node.relPath);
   }
 
   /** 展开/折叠：换整个数组触发刷新，并立刻落盘（需求 1.3） */
@@ -1623,10 +1649,21 @@ export struct FileTreeView {
               // 图标颜色不能经全局 @Builder 按值实参传递（api_notes L-7/Z2：首帧固化，
               // 切换笔记后蓝图标停在旧笔记上）。内联 SymbolGlyph（v2.6 官方 Symbol）让
               // .fontColor 与行背景 / 标题色一样直接绑定 currentFilePath，走同一条局部更新通道。
-              SymbolGlyph(symbolGlyphOf(n.isDir ? 'folder' : 'note'))
-                .fontSize(Size.treeIcon)
-                .fontColor([n.isDir ? $r('app.color.brand') : n.relPath === this.currentFilePath
-                  ? $r('app.color.brand') : $r('app.color.text_secondary')])
+              // v2.21 21.1：图片行 'image' 字面量分支（只读入口，不随选中变色）。
+              if (n.isDir) {
+                SymbolGlyph(symbolGlyphOf('folder'))
+                  .fontSize(Size.treeIcon)
+                  .fontColor([$r('app.color.brand')])
+              } else if (this.isImageNode(n)) {
+                SymbolGlyph(symbolGlyphOf('image'))
+                  .fontSize(Size.treeIcon)
+                  .fontColor([$r('app.color.text_secondary')])
+              } else {
+                SymbolGlyph(symbolGlyphOf('note'))
+                  .fontSize(Size.treeIcon)
+                  .fontColor([n.relPath === this.currentFilePath
+                    ? $r('app.color.brand') : $r('app.color.text_secondary')])
+              }
             if (this.referenceOnly && !n.isDir) {
               Column() {
                 Text(this.displayName(n))
@@ -1698,7 +1735,7 @@ export struct FileTreeView {
               })
               // v1.10 读屏：纯图标按钮没有可见文字，必须自带名称
               .accessibilityText('在「' + n.name + '」下新建')
-            } else if (!n.isDir && !this.referenceOnly && !this.hideOtherPane &&
+            } else if (!n.isDir && !this.isImageNode(n) && !this.referenceOnly && !this.hideOtherPane &&
               !this.isNarrowNav()) {
               Row() {
                 Icon('fileReference', Space.s5, $r('app.color.text_secondary'), 1.7)
@@ -1728,6 +1765,11 @@ export struct FileTreeView {
           .onClick(() => {
             if (n.isDir) {
               this.toggleDir(n.relPath);
+            } else if (this.isImageNode(n)) {
+              // v2.21 21.2：图片行点按 → 当前活动栏顶层图片视图；Agent 引用树不开图片。
+              if (!this.referenceOnly) {
+                this.onOpenImage(n.relPath);
+              }
             } else if (this.referenceOnly) {
               this.onReferenceNote(n.relPath, this.vaultId);
             } else if (n.relPath !== this.currentFilePath) {
@@ -1752,7 +1794,8 @@ export struct FileTreeView {
         .padding({ right: Space.s2 })
         // v1.71（71.1）：主树笔记 / 文件夹整行可拖；referenceOnly（Agent 引用树）
         // 保持仅笔记行可拖，Agent 对话区拖放零回归。
-        .draggable(!this.referenceOnly || !n.isDir)
+        // v2.21 21.1：图片行不参与拖拽（无移动语义，也不是可引用的笔记负载）。
+        .draggable(!this.isImageNode(n) && (!this.referenceOnly || !n.isDir))
         .onDragStart((event: DragEvent): DragItemInfo => {
           this.dragSourcePath = n.relPath;
           this.dragSourceIsDir = n.isDir;
@@ -1817,16 +1860,17 @@ export struct FileTreeView {
         // - 滑过操作条 + swipeDelExtra 再松手 → onAction（第三档）：
         //   文件行 = 移入回收站 + 5 秒撤销（不弹确认框）；目录行 = 空操作（原型不给目录滑到底删除）。
         // - edgeEffect.Spring：越过操作条后有阻尼回弹（原型 DAMP 的系统等价物）。
+        // - v2.21 21.1：图片行是只读入口，不出操作条、滑到底不删除（操作类需求回需求池）。
         .swipeAction({
           end: {
             builder: (): void => {
-              if (!this.referenceOnly) {
+              if (!this.referenceOnly && !this.isImageNode(n)) {
                 this.SwipeBar(n);
               }
             },
-            actionAreaDistance: this.referenceOnly ? 0 : Size.swipeDelExtra,
+            actionAreaDistance: this.referenceOnly || this.isImageNode(n) ? 0 : Size.swipeDelExtra,
             onAction: (): void => {
-              if (!this.referenceOnly && !n.isDir) {
+              if (!this.referenceOnly && !n.isDir && !this.isImageNode(n)) {
                 hilog.info(TREE_DOMAIN, TREE_TAG, '文件树操作：滑动删除');
                 this.onSwipeDelete(n.relPath);
               }

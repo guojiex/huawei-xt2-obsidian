@@ -73,7 +73,7 @@ test('native hides the cross-pane button below Size.narrowNavW via measured tree
   // List 实测宽回填（onAreaChange 的 Area.width，vp）
   assert.match(fileTreeView,
     /\.onAreaChange\(\(oldArea: Area, newArea: Area\) => \{\s*\n\s*if \(typeof newArea\.width === 'number'\) \{\s*\n\s*this\.treeWidthVp = newArea\.width;/)
-  // 跨栏按钮渲染条件纳入窄栏判断
+  // 跨栏按钮渲染条件纳入窄栏判断（v2.21 21.1：图片行不渲染跨栏按钮）
   assert.match(fileTreeView,
-    /\} else if \(!n\.isDir && !this\.referenceOnly && !this\.hideOtherPane &&\s*\n\s*!this\.isNarrowNav\(\)\) \{/)
+    /\} else if \(!n\.isDir && !this\.isImageNode\(n\) && !this\.referenceOnly && !this\.hideOtherPane &&\s*\n\s*!this\.isNarrowNav\(\)\) \{/)
 })

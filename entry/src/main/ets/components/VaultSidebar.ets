@@ -107,6 +107,8 @@ export struct VaultSidebar {
   onCreateNote: () => void = () => {};
   /** 选中文件回调（向父级传递，由父级决定编辑器行为） */
   onSelectFile: (relPath: string) => void = (relPath: string) => {};
+  /** v2.21 21.2：图片行点按回调，父级（Index）在当前活动栏顶层打开图片视图。侧栏只透传。 */
+  onOpenImage: (relPath: string) => void = (relPath: string) => {};
   onSidebarTabChange: (tab: string) => void = (tab: string) => {};
   onSelectChapter: (index: number) => void = (index: number) => {};
   /** 文件行尾的跨栏打开入口。 */
@@ -866,6 +868,7 @@ export struct VaultSidebar {
             clusterOffsetVp: this.fileTreeClusterOffsetVp(),
             tagFilter: this.tagFilter,
             onSelectFile: (relPath: string): void => { this.onSelectFile(relPath); },
+            onOpenImage: (relPath: string): void => { this.onOpenImage(relPath); },
             onOpenOtherPane: (relPath: string): void => { this.onOpenOtherPane(relPath); },
             onReferenceNote: (relPath: string, vaultId: string): void => {
               this.onReferenceNote(relPath, vaultId);

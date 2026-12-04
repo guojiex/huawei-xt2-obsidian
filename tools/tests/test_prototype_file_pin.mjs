@@ -217,7 +217,11 @@ test('treeHtml rendering: folders lead, pin status never reorders, marker stays 
     esc: (value) => String(value),
     svg: (name) => '<svg data-icon="' + name + '"></svg>',
     activeNoteId: () => '',
-    isFavorite: () => false
+    isFavorite: () => false,
+    // v2.21 21.1：treeHtml 在 files 循环后追加图片行（imageRowsFor/imageRowHtml）；
+    // 本用例聚焦置顶语义，注入空实现即可。
+    imageRowsFor: () => [],
+    imageRowHtml: (img, depth) => ''
   });
   context.renderTree = () => {};
   context.scheduleUrl = () => {};

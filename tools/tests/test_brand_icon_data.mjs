@@ -49,7 +49,10 @@ test('native file-tree note icon renders the official Symbol glyph at token size
   assert.match(icons, /'note': \$r\('sys\.symbol\.doc_text'\),/);
   assert.match(tokens, /static readonly treeIcon: number = 18;/);
   // L-7/Z2：内联 SymbolGlyph + .fontColor 直接绑定 currentFilePath（不走全局 @Builder 按值传参）。
-  assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\(n\.isDir \? 'folder' : 'note'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
+  // v2.21 21.1：folder / image / note 三分支；笔记分支仍内联绑定 currentFilePath。
+  assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('folder'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
+  assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('image'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
+  assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('note'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
   assert.match(fileTree, /n\.relPath === this\.currentFilePath[\s\S]{0,120}\$r\('app\.color\.brand'\)/);
   assert.doesNotMatch(fileTree, /Icon\(n\.isDir \? 'folder' : 'doc', 18,/);
 });

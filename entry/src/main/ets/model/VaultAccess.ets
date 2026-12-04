@@ -90,6 +90,23 @@ export function isVaultNoteName(name: string): boolean {
   return false;
 }
 
+/**
+ * v2.21 21.1：认作图片文件的后缀，口径与 VisionIndexSync 文搜图索引同集（含 bmp）。
+ * 图片进入文件树快照（listDir / snapshot），但 allNotes / 置顶 / 收藏 / 搜索仍只认笔记。
+ */
+export const VAULT_IMAGE_SUFFIXES: string[] =
+  ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'];
+
+export function isVaultImageName(name: string): boolean {
+  const lower: string = name.toLowerCase();
+  for (let i = 0; i < VAULT_IMAGE_SUFFIXES.length; i++) {
+    if (lower.endsWith(VAULT_IMAGE_SUFFIXES[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
   if (left.length !== right.length) {
     return false;
@@ -187,7 +204,7 @@ export interface VaultAccess {
   /** List all non-hidden content; includeHidden is reserved for controlled migrations. */
   listAll(relDir: string, includeHidden?: boolean): VaultDirChild[];
 
-  /** 列一层可见子节点（已过滤隐藏项；只保留目录与笔记文件），目录在前、字典序。 */
+  /** 列一层可见子节点（已过滤隐藏项；保留目录、笔记与图片文件，v2.21 21.1），目录在前、字典序。 */
   listDir(relDir: string): VaultDirChild[];
 
   /** 全量目录 relPath（不受展开状态影响），供新建笔记对话框的目录选择器用。 */
@@ -357,7 +374,8 @@ export class SandboxVaultAccess implements VaultAccess {
     const all: VaultDirChild[] = this.listAll(relDir);
     const out: VaultDirChild[] = [];
     for (let i = 0; i < all.length; i++) {
-      if (all[i].isDir || isVaultNoteName(all[i].name)) {
+      // v2.21 21.1：图片文件与笔记一并进入快照（文件树可见行）。
+      if (all[i].isDir || isVaultNoteName(all[i].name) || isVaultImageName(all[i].name)) {
         out.push(all[i]);
       }
     }
@@ -863,7 +881,8 @@ export class ExternalVaultAccess implements VaultAccess {
     const all: VaultDirChild[] = this.listAll(relDir);
     const out: VaultDirChild[] = [];
     for (let i = 0; i < all.length; i++) {
-      if (all[i].isDir || isVaultNoteName(all[i].name)) {
+      // v2.21 21.1：图片文件与笔记一并进入快照（与沙箱实现同口径）。
+      if (all[i].isDir || isVaultNoteName(all[i].name) || isVaultImageName(all[i].name)) {
         out.push(all[i]);
       }
     }

@@ -22,6 +22,7 @@ const methods = [
   method('toggleDir', 'relPath: string): void'),
   method('treeRowFocusId', 'node: TreeNode): string'),
   method('pathMenuFocusId', 'node: TreeNode, action: string): string'),
+  method('isImageNode', 'node: TreeNode): boolean'),
   method('openPathMenu', 'node: TreeNode): void'),
   method('closePathMenu', 'restoreFocus: boolean): void'),
   method('onPathMenuDismiss', 'action: DismissPopupAction): void'),
@@ -49,6 +50,9 @@ function createHarness(expanded = []) {
     KeyCode,
     KeyType,
     DismissReason,
+    // v2.21 21.1：isImageNode 的真实判定走 VaultAccess.isVaultImageName，
+    // 此处注入同口径 mock（七后缀小写匹配）。
+    isVaultImageName: (name) => /\.(png|jpg|jpeg|gif|webp|svg|bmp)$/i.test(name),
     // 2026-11-08 DFX 收口后 closePathMenu 走 FocusRequest.safely（真实实现见
     // common/FocusRequest.ets，行为由 test_focus_keyboard_regression.mjs 断言）；
     // 此处注入等行为 mock：命中即请求。
@@ -138,6 +142,17 @@ test('key-up, unmodified F10, and reference-only rows do not open the menu', () 
   assert.equal(app.onTreeRowKey(folder, key(KeyCode.KEYCODE_F10, KeyType.Down, false, false)), false);
   app.referenceOnly = true;
   assert.equal(app.onTreeRowKey(folder, key(KeyCode.KEYCODE_MENU)), false);
+  assert.equal(app.pathMenuPath, '');
+});
+
+test('v2.21: image rows never open the path menu (MENU / Shift+F10 gated by isImageNode)', () => {
+  const { app } = createHarness();
+  const image = { isDir: false, relPath: '50_Assets/笔记流程.svg' };
+
+  assert.equal(app.isImageNode(image), true);
+  assert.equal(app.onTreeRowKey(image, key(KeyCode.KEYCODE_MENU)), true);
+  assert.equal(app.pathMenuPath, '');
+  assert.equal(app.onTreeRowKey(image, key(KeyCode.KEYCODE_F10, KeyType.Down, true)), true);
   assert.equal(app.pathMenuPath, '');
 });
 

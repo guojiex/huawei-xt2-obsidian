@@ -4,8 +4,9 @@
  * 设计要点：
  * 1. **扁平化输出**：返回「当前可见」的节点数组（父目录折叠 → 子树整体不出现），
  *    渲染层只按数组画，不做递归组件（ArkUI 里递归组件容易踩状态复用的坑）。
- * 2. **只显示目录与 .md**：隐藏文件/隐藏目录（以 `.` 开头）与其它扩展名一律不显示 ——
- *    这是笔记库，不是文件管理器，混进 .DS_Store / 图片会让树变得不可读。
+ * 2. **只显示目录、.md 与图片**：隐藏文件/隐藏目录（以 `.` 开头）与其它扩展名一律
+ *    不显示——这是笔记库，不是文件管理器。v2.21 21.1 起图片文件（与文搜图索引同集）
+ *    也进入可见行；其余扩展名仍不进树。
  *    过滤不在这里做，由 VaultAccess 的两 Implementer 各自保证（并有用例锁住）。
  * 3. **有上限**：深度 ≤ 8、节点 ≤ 1000，防止超大目录把 UI 线程卡死。
  * 4. **展开状态持久化**：按库分别记忆（需求 1.3），存 preferences，切库回来还是原样。
@@ -16,7 +17,7 @@
  *    「按展开状态剪枝 + 排版」，沙箱库与外部库共用这一份代码，不可能再出现
  *    「沙箱能列出来的外部列不出来」这类差异。副作用是它变成了纯逻辑，可以在 Node 里跑。
  */
-import { VaultAccess, VaultDirChild } from './VaultAccess';
+import { VaultAccess, VaultDirChild, isVaultNoteName } from './VaultAccess';
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -120,13 +121,13 @@ export class FileTree {
 
   /**
    * 快照内的全量笔记路径（v1.62 置顶区用）：不受展开状态影响。
-   * VaultAccess.listDir 已过滤隐藏项与非笔记文件，故这里只需排除目录；
+   * v2.21 21.1：快照自本版起含图片文件，置顶 / 收藏只认笔记，这里按笔记后缀过滤；
    * `.trash` 属隐藏项，回收站里的笔记不在其中（62.4 删除隐藏 / 恢复回显）。
    */
   static notesOfEntries(entries: VaultDirChild[]): string[] {
     const out: string[] = [];
     for (let i = 0; i < entries.length; i++) {
-      if (!entries[i].isDir) {
+      if (!entries[i].isDir && isVaultNoteName(entries[i].name)) {
         out.push(entries[i].name);
       }
     }

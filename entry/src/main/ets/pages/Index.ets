@@ -84,6 +84,7 @@ import {
 } from '../components/PreviewWebView';
 import { AgentWorkspace } from '../components/AgentWorkspace';
 import { StartupMask } from '../components/StartupMask';
+import { VaultImagePaneView } from '../components/VaultImagePaneView';
 import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { FontSize, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
@@ -585,6 +586,13 @@ struct Index {
   @State rightCodeBlockActive: boolean = false;
   @State leftBlockAnchor: PreviewBlockAnchor | null = null;
   @State rightBlockAnchor: PreviewBlockAnchor | null = null;
+  /**
+   * v2.21 21.2：栏顶层图片视图的库内相对路径（空 = 无图片视图）。
+   * 生命周期：打开任意笔记（loadFile / loadRightFile 入口）、切库、关栏即清空；
+   * 不持久化、不进最近打开与会话恢复（需求文档 §4 明确不做）。
+   */
+  @State leftImageRelPath: string = '';
+  @State rightImageRelPath: string = '';
   @State rightImagePickerBusy: boolean = false;
   @State chapterEntries: ChapterEntry[] = [];
   @State selectedChapterIndex: number = -1;
@@ -1353,9 +1361,12 @@ struct Index {
       } catch (error) {
         leftOpened = false;
         rightOpened = false;
-        this.currentFilePath = '';
-        this.rightFilePath = '';
-        this.rightPaneIntentionallyEmpty = false;
+      this.currentFilePath = '';
+      this.rightFilePath = '';
+      // v2.21 21.2：切库即关两栏图片视图（图片态不跨库，需求文档 §3 21.2 生命周期）。
+      this.leftImageRelPath = '';
+      this.rightImageRelPath = '';
+      this.rightPaneIntentionallyEmpty = false;
         this.sidebarTab = 'files';
         this.pendingRestoredChapterOffset = -1;
         this.leftSession = null;
@@ -4929,6 +4940,15 @@ struct Index {
    * 单屏态额外做两件事：关抽屉 + 回编辑态 —— 在只有一个栏位的地方点了文件，
    * 默认意图是「看/改它」，而不是开抽屉也不看 preview。
    */
+  /** v2.21 21.2：文件树点按图片行 → 当前活动栏顶层原生图片视图（不动两栏笔记状态）。 */
+  private openVaultImage(relPath: string): void {
+    if (this.activePane === 'right') {
+      this.rightImageRelPath = relPath;
+    } else {
+      this.leftImageRelPath = relPath;
+    }
+  }
+
   private onSelectFile(relPath: string, targetPane: string = this.activePane, returnFocus: boolean = false): void {
     const pane: string = targetPane === 'right' ? 'right' : 'left';
     if (pane !== this.activePane) {
@@ -5044,10 +5064,13 @@ struct Index {
       if (pane === 'right') {
         clearRequestId = ++this.rightOpenRequestId;
         this.rightFilePath = '';
+        // v2.21 21.2：栏清空即关图片视图（需求文档 §3 21.2 生命周期）。
+        this.rightImageRelPath = '';
         this.rightPaneIntentionallyEmpty = true;
       } else {
         clearRequestId = ++this.leftOpenRequestId;
         this.currentFilePath = '';
+        this.leftImageRelPath = '';
       }
       pointerCleared = true;
       const cleared: boolean = pane === 'right'
@@ -5491,6 +5514,8 @@ struct Index {
   }
 
   private async loadRightFile(relPath: string): Promise<void> {
+    // v2.21 21.2：右栏打开笔记（含点当前右栏同一篇，越过下方同路径早退）即关图片视图。
+    this.rightImageRelPath = '';
     const previousPath: string = this.rightFilePath;
     const vaultId: string = this.currentVaultId;
     if (relPath === previousPath) {
@@ -5801,6 +5826,8 @@ struct Index {
    * 改成先切指针后 flush，UI 立刻跟上；flush 用捕获的 prev 写旧内容，**不会串到新路径**。
    */
   private async loadFile(relPath: string): Promise<void> {
+    // v2.21 21.2：左栏打开任意笔记即关图片视图（需求文档 §3 21.2 生命周期）。
+    this.leftImageRelPath = '';
     this.workspaceOpenRequests++;
     try {
       this.resetSaveFeedback();
@@ -9666,6 +9693,7 @@ struct Index {
         this.openTrashPreviewDialog(relPath);
       },
       onSelectFile: (relPath: string): void => { this.onSelectFile(relPath); },
+      onOpenImage: (relPath: string): void => { this.openVaultImage(relPath); },
       onSidebarTabChange: (tab: string): void => { this.setSidebarTab(tab); },
       onSelectChapter: (index: number): void => { this.selectChapter(index); },
       onOpenOtherPane: (relPath: string): void => { this.openFileInOtherPane(relPath); },
@@ -9705,6 +9733,17 @@ struct Index {
           .height(Size.paneSelectionIndicator)
           .backgroundColor($r('app.color.brand'))
           .hitTestBehavior(HitTestMode.None)
+      }
+
+      // v2.21 21.2：左栏顶层图片视图（盖编辑器 / 预览，左栏笔记打开状态不动）。
+      if (this.leftImageRelPath.length > 0) {
+        VaultImagePaneView({
+          vaultId: this.currentVaultId,
+          relPath: this.leftImageRelPath,
+          onClose: (): void => { this.leftImageRelPath = ''; }
+        })
+          .width('100%')
+          .height('100%')
       }
 
       // v1.71 修复：左栏拖拽护盾（见 treeDragActive 声明处注释）——根 Stack 末位、
@@ -10003,7 +10042,10 @@ struct Index {
 
   @Builder
   RightWorkspacePane() {
-    Column() {
+    // v2.21 21.2：Stack 外壳——右栏顶层图片视图与栏内容同尺寸叠放（本版唯一新增层，
+    // 下方 Column 主体保持原缩进未动）。
+    Stack() {
+      Column() {
       if (this.rightFilePath.length === 0 && this.activePane === 'right') {
         Row() {}
           .width('100%')
@@ -10216,6 +10258,20 @@ struct Index {
     .onDragLeave((event: DragEvent): void => { this.onPaneDragLeave('right'); })
     .onDrop((event: DragEvent): void => { this.onPaneDrop('right'); })
     .border({ width: 1, color: this.paneDropOver === 'right' ? $r('app.color.brand') : Color.Transparent })
+
+      // v2.21 21.2：右栏顶层图片视图（盖 PaneTitle 与 Web，右栏笔记打开状态不动）。
+      if (this.rightImageRelPath.length > 0) {
+        VaultImagePaneView({
+          vaultId: this.currentVaultId,
+          relPath: this.rightImageRelPath,
+          onClose: (): void => { this.rightImageRelPath = ''; }
+        })
+          .width('100%')
+          .height('100%')
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   /**
