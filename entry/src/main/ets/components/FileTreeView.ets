@@ -1256,9 +1256,9 @@ export struct FileTreeView {
     .alignItems(VerticalAlign.Center)
     .borderRadius(Radius.control)
     .onClick((): void => {
-      if (row.relPath !== this.currentFilePath) {
-        this.onSelectFile(row.relPath);
-      }
+      // v2.21 21.2 缺陷修复：同路径点击不再由树侧吞掉，统一交给 Index.onSelectFile
+      //（其同路径分支只关图片视图、不重载，与原先守卫的「不重载」语义等价）。
+      this.onSelectFile(row.relPath);
     })
     .focusable(true)
     .id('tagfilter-row-' + this.vaultId + ':' + row.relPath)
@@ -1353,9 +1353,8 @@ export struct FileTreeView {
     .alignItems(VerticalAlign.Center)
     .borderRadius(Radius.control)
     .onClick((): void => {
-      if (row.relPath !== this.currentFilePath) {
-        this.onSelectFile(row.relPath);
-      }
+      // v2.21 21.2 缺陷修复：同路径点击不再由树侧吞掉（同标签过滤行修改）。
+      this.onSelectFile(row.relPath);
     })
     .onHover((isHover: boolean): void => {
       if (isPin) {
@@ -1793,7 +1792,10 @@ export struct FileTreeView {
               }
             } else if (this.referenceOnly) {
               this.onReferenceNote(n.relPath, this.vaultId);
-            } else if (n.relPath !== this.currentFilePath) {
+            } else {
+              // v2.21 21.2 缺陷修复：同路径点击不再由树侧吞掉 —— 图片视图盖栏时点
+              // 当前笔记要能退回正文（需求 §3 21.2「打开任意笔记即关图片视图」）；
+              // 「同路径不重载」保护移入 Index.onSelectFile 同路径分支。
               this.onSelectFile(n.relPath);
             }
           })

@@ -4896,6 +4896,24 @@ struct Index {
       }
       this.smMode = 'edit';
     }
+    // v2.21 21.2 缺陷修复：点当前栏已打开的同一篇不整段重载，但必须关掉可能盖在
+    // 栏顶层的图片视图（需求 §3 21.2「打开任意笔记时图片视图同步关闭」）。原先
+    // 文件树侧把同路径点击整个吞掉，onSelectFile 不执行，图片视图退不掉。
+    if (pane === 'right') {
+      if (relPath === this.rightFilePath) {
+        this.rightImageRelPath = '';
+        if (returnFocus) {
+          this.focusPaneBody(pane);
+        }
+        return;
+      }
+    } else if (relPath === this.currentFilePath) {
+      this.leftImageRelPath = '';
+      if (returnFocus) {
+        this.focusPaneBody(pane);
+      }
+      return;
+    }
     const vaultId: string = this.currentVaultId;
     const opening: Promise<void> = pane === 'right'
       ? this.loadRightFile(relPath) : this.loadFile(relPath);
