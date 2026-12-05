@@ -429,8 +429,10 @@ export class Graph {
   static readonly iterations: number = 400;
   /** 碰撞分离：两节点圆心距 ≥ r1 + r2 + 20。 */
   static readonly collidePad: number = 20;
-  /** 弧线边弯曲系数（原型 graphEdgePath：±0.13 按边哈希定向）。 */
-  static readonly edgeBend: number = 0.13;
+  /** 弧线边弯曲系数（原型 0.13 实测过弯，2026-12-05 验收反馈降为轻微弧线）。 */
+  static readonly edgeBend: number = 0.05;
+  /** 弧线弯曲封顶：控制点垂直偏移 ≤ 该值（px），长边不甩大弯。 */
+  static readonly edgeBendMax: number = 30;
   /** 标题分级：按度数取前 ~35% 的阈值（13.3）。 */
   static readonly labelCutRatio: number = 0.35;
   /** 详情卡宽（13.17：约 300vp，宽屏右上浮动）。 */

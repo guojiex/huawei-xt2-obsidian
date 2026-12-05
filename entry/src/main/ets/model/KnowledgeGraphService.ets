@@ -447,17 +447,23 @@ export class KnowledgeGraphService {
   }
 
   /**
-   * 边的二次贝塞尔控制点（原型 graphEdgePath 1:1）：中点沿垂直方向
-   * 偏移 ±0.13（方向由边键哈希奇偶决定），返回 [cx, cy]。
+   * 边的二次贝塞尔控制点：中点沿垂直方向偏移 min(edgeBend×边长, edgeBendMax)
+   * （方向由边键哈希奇偶决定，返回 [cx, cy]）。原型 graphEdgePath 为 ±0.13×边长，
+   * 2026-12-05 验收反馈「连线过弯」后收敛为轻微弧线并加 px 封顶。
    */
   static edgeControlPoint(ax: number, ay: number, bx: number, by: number, key: string): number[] {
     const mx: number = (ax + bx) / 2;
     const my: number = (ay + by) / 2;
     const dx: number = bx - ax;
     const dy: number = by - ay;
+    const len: number = Math.sqrt(dx * dx + dy * dy);
+    if (len <= 0) {
+      return [mx, my];
+    }
     const hash: number = KnowledgeGraphService.hashOf(key);
-    const k: number = ((hash & 1) === 1 ? 1 : -1) * Graph.edgeBend;
-    return [mx - dy * k, my + dx * k];
+    const sign: number = (hash & 1) === 1 ? 1 : -1;
+    const offset: number = Math.min(Graph.edgeBend * len, Graph.edgeBendMax) * sign;
+    return [mx - (dy / len) * offset, my + (dx / len) * offset];
   }
 
   /** 拖拽时的局部松弛（原型 graphRelax 1:1，轮数少、钉住拖拽节点）。 */

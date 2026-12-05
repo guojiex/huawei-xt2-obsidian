@@ -269,15 +269,24 @@ test('fitToViewport：就地改写，全部坐标落进 pad 留白后的可视�
   KGS.fitToViewport(new Map(), [], 800, 600, true);
 });
 
-test('edgeControlPoint：中点垂直偏移 ±0.13，方向由边键哈希奇偶决定', () => {
+test('edgeControlPoint：中点垂直偏移 0.05×边长（封顶 30px），方向由边键哈希奇偶决定', () => {
   const even = KGS.edgeControlPoint(0, 0, 100, 0, 'even-key');
   const odd = KGS.edgeControlPoint(0, 0, 100, 0, 'odd-key');
-  // 水平边：控制点 x=中点 50，y=±13；两条不同键至少一条非零且方向由哈希奇偶定。
+  // 水平边：控制点 x=中点 50，y=±min(0.05×100, 30)=±5；两条不同键至少一条非零且方向由哈希奇偶定。
   assert.equal(even[0], 50);
   assert.equal(odd[0], 50);
-  assert.ok(Math.abs(even[1]) === 13 || Math.abs(odd[1]) === 13);
-  const sign = (KGS.hashOf('even-key') & 1) === 1 ? 13 : -13;
+  assert.ok(Math.abs(even[1]) === 5 || Math.abs(odd[1]) === 5);
+  const sign = (KGS.hashOf('even-key') & 1) === 1 ? 5 : -5;
   assert.equal(even[1], sign);
+  // 长边封顶：2000px 水平边偏移 = min(0.05×2000, 30) = 30，不再随边长放大。
+  const longEven = KGS.edgeControlPoint(0, 0, 2000, 0, 'even-key');
+  const longOdd = KGS.edgeControlPoint(0, 0, 2000, 0, 'odd-key');
+  assert.equal(Math.abs(longEven[1]), 30);
+  assert.equal(Math.abs(longOdd[1]), 30);
+  // 零长边退化为中点。
+  const zero = KGS.edgeControlPoint(40, 40, 40, 40, 'k');
+  assert.equal(zero[0], 40);
+  assert.equal(zero[1], 40);
 });
 
 test('relax：钉住节点位置不动，其余节点就地松弛', () => {
