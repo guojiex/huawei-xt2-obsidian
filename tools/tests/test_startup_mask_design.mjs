@@ -319,18 +319,17 @@ test('v1.64 fix: ambience animations start on onAppear, never in aboutToAppear',
   assert.match(ambience, /if \(this\.reduceMotion\) \{\s*this\.auraFade = 1;/);
 });
 
-test('v2.22 cold-start tap skips the remaining entrance hold, gated on ready', () => {
-  // 点击跳过：冷启动分支置位意图；就绪后点击立即走既有退出，未就绪不直接隐藏
-  assert.match(mask, /private skipRequested: boolean = false;/);
-  assert.match(mask, /this\.skipRequested = true;/);
-  assert.match(mask, /this\.skipRequested = true;\s*\n\s*if \(this\.ready\) \{\s*\n\s*this\.startExit\(\);/);
-  // 就绪回调尊重跳过意图：跳过 holdMs 剩余等待，就绪即退
-  assert.match(mask, /if \(this\.skipRequested\) \{\s*\n\s*this\.startExit\(\);/);
+test('v2.22 cold-start tap exits immediately regardless of ready (2026-12-05 user ruling)', () => {
+  // 点击即退：冷启动分支不再等 ready / 不再记跳过意图，未就绪也立即揭开（恢复中的工作区随后自行填充）
+  const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
+  assert.match(onClickBlock, /this\.startExit\(\);/);
+  assert.ok(!onClickBlock.includes('maskGone'), 'tap must not bypass startExit single entry');
+  // 首版跳过意图字段整体删除，不留死代码
+  assert.ok(!mask.includes('skipRequested'), 'skip-intent field must be removed');
+  // 就绪回调只剩自然退出路径：exiting / screenSaver 守卫 + holdMs 剩余等待
+  assert.match(mask, /if \(!this\.ready \|\| this\.exiting \|\| this\.screenSaver\) \{/);
   // 退出单入口：startExit 幂等守卫 + 清理未触发的自然退出定时器
   assert.match(mask, /clearTimeout\(this\.exitTimer\);\s*\n\s*this\.exitTimer = -1;/);
-  // 原子首帧语义：onClick 冷启动分支不绕过 startExit 直接改 maskGone / maskOpacity
-  const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
-  assert.ok(!onClickBlock.includes('maskGone'), 'tap must not bypass ready gating');
   // 既有自然退出路径（就绪 + 编排播完才淡出）零变化
   assert.match(mask, /Math\.max\(this\.holdMs - elapsed, 0\)/);
 });
