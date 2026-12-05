@@ -376,3 +376,170 @@ test('源级：空双链库隐藏图谱入口（hasLinks + 两处入口闸门）
   assert.ok((indexSource.match(/if \(this\.vaultHasWikiLinks\) \{/g) || []).length >= 2,
     '「在图谱中查看」与「知识图谱」两处菜单入口必须由 vaultHasWikiLinks 闸门');
 });
+
+/* ------------------- 动效纯逻辑：缓动曲线（13.13 / 13.14） ------------------- */
+
+test('cubicBezierAt：端点 0/1，中段连续，popEase 过冲 > 1 后回落（原型 1:1）', () => {
+  assert.equal(KGS.cubicBezierAt(0.2, 1.5, 0.4, 1, 0), 0);
+  assert.equal(KGS.cubicBezierAt(0.2, 1.5, 0.4, 1, 1), 1);
+  // 钳制：越界入参安全。
+  assert.equal(KGS.cubicBezierAt(0.2, 1.5, 0.4, 1, -0.5), 0);
+  assert.equal(KGS.cubicBezierAt(0.2, 1.5, 0.4, 1, 1.5), 1);
+  // pop 曲线中段过冲超过 1（cubic-bezier(.2,1.5,.4,1) 的定义行为）。
+  let peak = 0;
+  for (let i = 1; i < 100; i++) {
+    const v = KGS.popEaseAt(i / 100);
+    assert.ok(v >= -1e-9, 'pop 缓动不得为负');
+    peak = Math.max(peak, v);
+  }
+  assert.ok(peak > 1.02 && peak < 1.3, `pop 过冲异常：${peak}`);
+  assert.ok(KGS.popEaseAt(0.999) < 1.001, 'pop 结尾应回落到 1');
+  // easeOut 单调不减。
+  let prev = -1;
+  for (let i = 0; i <= 100; i++) {
+    const v = KGS.easeOutAt(i / 100);
+    assert.ok(v >= prev - 1e-9, 'easeOut 必须单调不减');
+    prev = v;
+  }
+  assert.equal(KGS.easeOutAt(1), 1);
+});
+
+test('flyEaseAt：e = 1-(1-k)³，0.5 → 0.875，端点 0/1', () => {
+  assert.equal(KGS.flyEaseAt(0), 0);
+  assert.equal(KGS.flyEaseAt(1), 1);
+  assert.equal(KGS.flyEaseAt(0.5), 0.875);
+  assert.ok(KGS.flyEaseAt(0.25) > 0.25 && KGS.flyEaseAt(0.25) < KGS.flyEaseAt(0.5),
+    '飞行缓动应先快后慢');
+});
+
+test('quadPointAt：端点重合、k=0.5 落中点、越界钳制', () => {
+  assert.equal(KGS.quadPointAt(0, 0, 50, 100, 100, 0, 0)[0], 0);
+  assert.equal(KGS.quadPointAt(0, 0, 50, 100, 100, 0, 1)[0], 100);
+  // 对称控制点：k=0.5 恰为折半混合（x=50，y=50）。
+  assert.equal(KGS.quadPointAt(0, 0, 50, 100, 100, 0, 0.5)[0], 50);
+  assert.equal(KGS.quadPointAt(0, 0, 50, 100, 100, 0, 0.5)[1], 50);
+  assert.equal(KGS.quadPointAt(0, 0, 50, 100, 100, 0, 2)[0], 100);
+});
+
+/* ------------------- 动效纯逻辑：入场 / 回放编排（13.13 / 13.15） ------------------- */
+
+test('introDelaysOf：距舞台中心升序 × 34ms 错峰，无坐标排最后', () => {
+  const mk = (path, x, y) => ({ path, x, y });
+  const points = new Map([
+    ['a.md', mk('a.md', 400, 300)], // 舞台正中心 → rank 0
+    ['b.md', mk('b.md', 500, 300)], // 距中心 100
+    ['c.md', mk('c.md', 300, 300)], // 距中心 100（与 b 平手按路径 c > b）
+    ['d.md', mk('d.md', 0, 0)]
+  ]);
+  const nodes = ['d.md', 'c.md', 'a.md', 'b.md'].map((p) => ({ path: p, title: p }));
+  const delays = KGS.introDelaysOf(points, nodes, 800, 600);
+  assert.equal(delays.get('a.md'), 0);
+  assert.equal(delays.get('b.md'), Graph.introStaggerMs);
+  assert.equal(delays.get('c.md'), Graph.introStaggerMs * 2);
+  assert.equal(delays.get('d.md'), Graph.introStaggerMs * 3);
+  assert.equal(Graph.introStaggerMs, 34);
+});
+
+test('replayDelaysOf：mtime 升序 × 170ms，缺时间排最后、路径字典序决平手', () => {
+  const nodes = ['z.md', 'm.md', 'a.md', 'n.md'].map((p) => ({ path: p, title: p }));
+  const mtimes = new Map([['m.md', 200], ['a.md', 100], ['n.md', 150]]);
+  const delays = KGS.replayDelaysOf(nodes, mtimes);
+  assert.equal(delays.get('a.md'), 0);
+  assert.equal(delays.get('n.md'), Graph.replayStaggerMs);
+  assert.equal(delays.get('m.md'), Graph.replayStaggerMs * 2);
+  assert.equal(delays.get('z.md'), Graph.replayStaggerMs * 3);
+  assert.equal(Graph.replayStaggerMs, 170);
+  // 两个缺时间节点按路径字典序，保证确定性。
+  const ties = KGS.replayDelaysOf(
+    [{ path: 'y.md' }, { path: 'x.md' }], new Map());
+  assert.equal(ties.get('x.md'), 0);
+  assert.equal(ties.get('y.md'), Graph.replayStaggerMs);
+});
+
+test('buildData：mtimes 透传进 GraphData，缺省为空 Map（13.15 数据链）', () => {
+  const mtimes = new Map([['项目/Alpha.md', 12345]]);
+  const data = KGS.buildData(FILES, EDGES, mtimes);
+  assert.equal(data.mtimes.get('项目/Alpha.md'), 12345);
+  assert.equal(data.mtimes.has('readme.md'), false);
+  // subsetOf 保留 mtimes 引用（回放视角下仍可读时间）。
+  const sub = KGS.subsetOf(data, filterOf({ focus: 'local', centerPath: '项目/Alpha.md', depth: 1 }));
+  assert.equal(sub.mtimes.get('项目/Alpha.md'), 12345);
+  const bare = KGS.buildData(FILES, EDGES);
+  assert.equal(bare.mtimes.size, 0);
+});
+
+test('Graph 动效常量切片：与原型数值一致（防漂移）', () => {
+  assert.equal(Graph.introNodeDurMs, 750);
+  assert.equal(Graph.introEdgeDurMs, 900);
+  assert.equal(Graph.introEdgeExtraMs, 120);
+  assert.equal(Graph.introLabelDelayMs, 300);
+  assert.equal(Graph.introLabelDurMs, 500);
+  assert.equal(Graph.flyDurMs, 560);
+  assert.equal(Graph.flowPeriodMs, 1400);
+  assert.equal(Graph.flowDashOn, 0.03);
+  assert.equal(Graph.flowDashOff, 0.022);
+  assert.equal(Graph.flowOffset, 0.052);
+  assert.equal(Graph.flowWidthPlain, 2);
+  assert.equal(Graph.flowWidthCosmos, 2.2);
+  assert.equal(Graph.flowInkPlain, '#007DFF');
+  assert.equal(Graph.pulsePeriodMs, 2400);
+  assert.equal(Graph.pulseScaleFrom, 0.85);
+  assert.equal(Graph.pulseScaleTo, 1.7);
+  assert.equal(Graph.pulseAlphaFrom, 0.8);
+  assert.equal(Graph.replayEdgeExtraMs, 60);
+  assert.equal(Graph.replayEndHoldMs, 1800);
+  assert.equal(Graph.animFrameMs, 16);
+});
+
+/* ------------------- 源级断言：动效接线（13.13 / 13.14 / 13.15） ------------------- */
+
+test('源级：页面动效状态机 —— 16ms 帧驱动 + 生命周期清理', () => {
+  assert.ok(pageSource.includes('@Prop reduceMotion'), 'reduceMotion 属性缺失');
+  assert.ok(pageSource.includes('setInterval'), '帧驱动 setInterval 缺失');
+  assert.ok(pageSource.includes('clearInterval'), 'clearInterval 缺失');
+  assert.ok(pageSource.includes('aboutToDisappear'), 'aboutToDisappear 缺失');
+  assert.ok(pageSource.includes('this.stopTicker();'), 'aboutToDisappear 未停帧驱动');
+  assert.ok(pageSource.includes('private animTick()'), 'animTick 缺失');
+});
+
+test('源级：applyFilters(intro) —— 入场只在该播的时机播', () => {
+  // 打开（aboutToAppear）/ 切视角 / 切深度 → true；外观与筛选开关 → false。
+  assert.ok(pageSource.includes('private applyFilters(intro: boolean)'), '签名未带 intro 参数');
+  assert.ok(pageSource.includes('this.applyFilters(!this.introPlayed)'), 'onStageArea 未用 introPlayed 闸门');
+  assert.ok(pageSource.includes('this.applyFilters(false)'), '筛选 / 外观开关应传 false');
+});
+
+test('源级：回放角标文案与帧进度（13.15）', () => {
+  assert.ok(pageSource.includes('第 '), '「第 k / N 篇」文案缺失');
+  assert.ok(pageSource.includes(' / '), '分隔符缺失');
+  assert.ok(pageSource.includes(' 篇 · '), '标题连接符缺失');
+  assert.ok(pageSource.includes('回放完成 · '), '完成文案缺失');
+  assert.ok(pageSource.includes('private startReplay()'), 'startReplay 缺失');
+  assert.ok(pageSource.includes('private replayTick('), 'replayTick 缺失');
+  assert.ok(pageSource.includes('this.ReplayRow()'), '面板缺回放入口');
+  assert.ok(pageSource.includes('this.ReplayCaption()'), 'build 缺回放角标挂载');
+  // 回放先清空选中（原型行为：replayMode 不受选中态影响）。
+  assert.ok(/private startReplay\(\): void \{[\s\S]*?this\.deselect\(\);/.test(pageSource),
+    'startReplay 应先 deselect');
+});
+
+test('源级：13.14 流动虚线 / 脉冲环 / 镜头飞行接线', () => {
+  assert.ok(pageSource.includes('setLineDash'), '流动虚线 setLineDash 缺失');
+  assert.ok(pageSource.includes('lineDashOffset'), 'lineDashOffset 缺失');
+  assert.ok(pageSource.includes('Graph.flowPeriodMs'), '流线周期常量未引用');
+  assert.ok(pageSource.includes('Graph.pulsePeriodMs'), '脉冲周期常量未引用');
+  assert.ok(pageSource.includes('Graph.flyDurMs'), '飞行时长常量未引用');
+  assert.ok(pageSource.includes('KnowledgeGraphService.flyEaseAt'), '飞行缓动未接服务层');
+  // 手势打断飞行：拖拽 / 捏合 / 缩放按钮 / 重置 / 缩略图跳转。
+  const cancels = (pageSource.match(/this\.flyActive = false;/g) || []).length;
+  assert.ok(cancels >= 7, `飞行打断点不足（期望 ≥7 处，实际 ${cancels}）`);
+});
+
+test('源级：Index 把 snapshot.mtimes 传给 buildData（mtime 回退链路）', () => {
+  assert.ok(indexSource.includes('snapshot.mtimes'),
+    'loadGraphDataForGraph 未透传 mtimes');
+  assert.ok(wikiSource.includes('mtimes: Map<string, number>'),
+    'WikiLinkGraphSnapshot 缺 mtimes 字段');
+  assert.ok(/graphSnapshot[\s\S]*?mtimeSec/.test(wikiSource),
+    'graphSnapshot 未用 stat().mtimeSec 填 mtimes');
+});

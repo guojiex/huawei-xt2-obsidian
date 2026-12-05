@@ -3030,10 +3030,10 @@ struct Index {
           return null;
         }
         const edges: GraphEdge[] = [];
-        for (let i: number = 0; i < snapshot.edges.length; i++) {
+        for (let i = 0; i < snapshot.edges.length; i++) {
           edges.push({ source: snapshot.edges[i].source, target: snapshot.edges[i].target });
         }
-        return KnowledgeGraphService.buildData(snapshot.files, edges);
+        return KnowledgeGraphService.buildData(snapshot.files, edges, snapshot.mtimes);
       });
   }
 

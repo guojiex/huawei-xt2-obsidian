@@ -9,13 +9,17 @@
  * + 全屏画布 + 浮动控件（显示选项 / 图例 / 缩略图 / 缩放 / 详情卡）。
  * 外观（13.19）：默认星图（深空 + 星点 + 暗角），可切简洁外观（浅底点阵）。
  *
- * 已知有意偏离（验收记录 §6.2 详述）：无飞行动画（镜头即时定位）、选中不重布局
- * （世界坐标在筛选时固定，拖拽经 relax 局部松弛）、无滚轮缩放（ArkUI Canvas 无滚轮事件）、
- * 生长回放不在首版。
+ * 已知有意偏离（验收记录 §6.2 详述）：选中不重布局（世界坐标在筛选时固定，
+ * 拖拽经 relax 局部松弛）、无滚轮缩放（ArkUI Canvas 无滚轮事件）。
+ *
+ * 动效（13.13 / 13.14 / 13.15，2026-12-05 补齐）：16ms 帧驱动 —— 入场（节点弹入 +
+ * 连线生长 + 标题淡入）、选中（流动虚线热边 + 0.56s 镜头飞行 + 当前笔记脉冲环）、
+ * 生长回放（创建时间回退 mtime 排序 + 顶部角标）。reduceMotion 时入场直接呈现终态、
+ * 镜头即时定位（系统「减少动态效果」读取口未核实，见 api_notes U1，默认 false）。
  *
  * 红线（硬约束 16）：图谱不埋点、不写日志、不上报。
  */
-import { GraphData, GraphLinkItem, GraphLinks, GraphNode, GraphPoint,
+import { GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNode, GraphPoint,
   GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
@@ -38,6 +42,8 @@ export struct KnowledgeGraphPage {
 
   /** v2.13 13.10：入口指定的中心笔记（'' = 全库视角）；与 currentNotePath（当前笔记环）分离。 */
   @Prop entryCenterPath: string = '';
+  /** 13.13：系统「减少动态效果」（宿主传入；读取口未核实 api_notes U1，默认关）。 */
+  @Prop reduceMotion: boolean = false;
   loadGraphData: () => Promise<GraphData | null> = (): Promise<GraphData | null> => {
     return Promise.resolve(null);
   };
@@ -114,6 +120,27 @@ export struct KnowledgeGraphPage {
   private mDragOrigY: number = 0;
   private mPanOrigX: number = 0;
   private mPanOrigY: number = 0;
+  // 13.13 / 13.14 / 13.15 动效：16ms 帧驱动 + 入场 / 飞行 / 回放三组状态
+  private animTimer: number = -1;
+  private animT0: number = 0;
+  private introActive: boolean = false;
+  private introPlayed: boolean = false;
+  private introNodeDelay: Map<string, number> = new Map<string, number>();
+  private introEdgeDelay: Map<string, number> = new Map<string, number>();
+  private introTotalMs: number = 0;
+  private flyActive: boolean = false;
+  private flyT0: number = 0;
+  private flyFromZoom: number = 1;
+  private flyFromX: number = 0;
+  private flyFromY: number = 0;
+  private flyToZoom: number = 1;
+  private flyToX: number = 0;
+  private flyToY: number = 0;
+  private replayActive: boolean = false;
+  private replayShownCount: number = 0;
+  private replayOrder: string[] = [];
+  @State private replayCaption: string = '';
+  @State private replayCaptionVisible: boolean = false;
 
   aboutToAppear(): void {
     // 13.5：从笔记入口进来 → 本篇视角 + 预选中；从「⋯」应用组进来 → 全库视角不预选。
@@ -153,7 +180,7 @@ export struct KnowledgeGraphPage {
       this.pathToNode = byPath;
       this.legendFolders = folders;
       if (this.stageW > 0 && this.stageH > 0) {
-        this.applyFilters();
+        this.applyFilters(true);
       }
       if (this.selectedPath.length > 0) {
         this.loadDetail(this.selectedPath);
@@ -162,6 +189,10 @@ export struct KnowledgeGraphPage {
       this.loading = false;
       this.loadFailed = true;
     });
+  }
+
+  aboutToDisappear(): void {
+    this.stopTicker();
   }
 
   /* ---- 取值 ---- */
@@ -225,11 +256,14 @@ export struct KnowledgeGraphPage {
 
   /* ---- 数据与视图 ---- */
 
-  private applyFilters(): void {
+  /** intro = 13.13 入场动效播不播：打开 / 切视角 / 切深度传 true；筛选与外观开关传 false。 */
+  private applyFilters(intro: boolean): void {
     const full: GraphData | null = this.fullData;
     if (full === null || this.stageW <= 0 || this.stageH <= 0) {
       return;
     }
+    this.cancelReplay();
+    this.flyActive = false;
     const filter: GraphViewFilter = {
       focus: this.viewFocus,
       centerPath: this.centerPath,
@@ -246,8 +280,164 @@ export struct KnowledgeGraphPage {
     this.panY = 0;
     this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
     this.viewNoteCount = view.nodes.length;
+    if (intro && !this.reduceMotion && view.nodes.length > 0) {
+      this.startIntro();
+    } else {
+      if (intro) {
+        this.introPlayed = true;
+      }
+      this.drawGraph();
+      this.drawMinimap();
+    }
+    this.ensureTicker();
+  }
+
+  /* ---- 13.13 / 13.14 / 13.15 动效驱动 ---- */
+
+  /** 13.13 入场编排：节点按距中心距离弹入（34ms 错峰）、连线生长、标题淡入。 */
+  private startIntro(): void {
+    const view: GraphData | null = this.viewData;
+    if (view === null || view.nodes.length === 0) {
+      this.introPlayed = true;
+      return;
+    }
+    this.cancelReplay();
+    this.introNodeDelay = KnowledgeGraphService.introDelaysOf(this.points, view.nodes,
+      this.stageW, this.stageH);
+    this.stageEdgeDelays(Graph.introEdgeExtraMs);
+    this.animT0 = Date.now();
+    this.introActive = true;
+    this.introPlayed = true;
+    this.ensureTicker();
     this.drawGraph();
     this.drawMinimap();
+  }
+
+  /** 13.15 生长回放：清空选中，按创建时间（回退 mtime）逐篇点亮 + 顶部角标。 */
+  private startReplay(): void {
+    const view: GraphData | null = this.viewData;
+    if (view === null || view.nodes.length === 0) {
+      return;
+    }
+    this.deselect();
+    const mtimes: Map<string, number> = this.fullData === null
+      ? new Map<string, number>() : this.fullData.mtimes;
+    this.introNodeDelay = KnowledgeGraphService.replayDelaysOf(view.nodes, mtimes);
+    this.stageEdgeDelays(Graph.replayEdgeExtraMs);
+    const order: string[] = [];
+    for (let i = 0; i < view.nodes.length; i++) {
+      order.push(view.nodes[i].path);
+    }
+    order.sort((left: string, right: string): number =>
+      (this.introNodeDelay.get(left) ?? 0) - (this.introNodeDelay.get(right) ?? 0));
+    this.replayOrder = order;
+    this.replayShownCount = 0;
+    this.replayCaption = '';
+    this.replayCaptionVisible = true;
+    this.replayActive = true;
+    this.animT0 = Date.now();
+    this.introActive = true;
+    this.ensureTicker();
+    this.drawGraph();
+    this.drawMinimap();
+  }
+
+  /** 中断回放（筛选 / 入场重播 / 手动停止）；画布终态由调用方重绘。 */
+  private cancelReplay(): void {
+    if (!this.replayActive && !this.replayCaptionVisible) {
+      return;
+    }
+    this.replayActive = false;
+    this.replayCaptionVisible = false;
+    this.replayCaption = '';
+    this.introActive = false;
+  }
+
+  /** 依据节点延迟表生成 边键 → 延迟（max 两端 + extra），并累计动画总时长。 */
+  private stageEdgeDelays(extraMs: number): void {
+    const view: GraphData | null = this.viewData;
+    const edgeDelay: Map<string, number> = new Map<string, number>();
+    let total: number = 0;
+    if (view !== null) {
+      for (let i = 0; i < view.nodes.length; i++) {
+        const d: number = this.introNodeDelay.get(view.nodes[i].path) ?? 0;
+        total = Math.max(total, d + Graph.introNodeDurMs,
+          d + Graph.introLabelDelayMs + Graph.introLabelDurMs);
+      }
+      for (let i = 0; i < view.edges.length; i++) {
+        const edge: GraphEdge = view.edges[i];
+        const d: number = Math.max(this.introNodeDelay.get(edge.source) ?? 0,
+          this.introNodeDelay.get(edge.target) ?? 0) + extraMs;
+        edgeDelay.set(edge.source + '|' + edge.target, d);
+        total = Math.max(total, d + Graph.introEdgeDurMs);
+      }
+    }
+    this.introEdgeDelay = edgeDelay;
+    this.introTotalMs = total;
+  }
+
+  /** 13.15 回放角标：每 170ms 点亮一篇（「第 k / N 篇 · 标题」），完成 1800ms 后隐藏。 */
+  private replayTick(now: number): void {
+    const elapsed: number = now - this.animT0;
+    const count: number = this.replayOrder.length;
+    const lit: number = Math.min(count, Math.floor(elapsed / Graph.replayStaggerMs));
+    if (lit !== this.replayShownCount) {
+      this.replayShownCount = lit;
+      if (lit >= count) {
+        this.replayCaption = '回放完成 · ' + count.toString() + ' 篇笔记';
+      } else {
+        const node: GraphNode | undefined = this.pathToNode.get(this.replayOrder[lit]);
+        this.replayCaption = '第 ' + (lit + 1).toString() + ' / ' + count.toString()
+          + ' 篇 · ' + (node === undefined ? '' : node.title);
+      }
+    }
+    if (lit >= count && elapsed >= count * Graph.replayStaggerMs + Graph.replayEndHoldMs) {
+      this.replayCaptionVisible = false;
+      this.replayActive = false;
+    }
+  }
+
+  private ensureTicker(): void {
+    if (this.animTimer < 0) {
+      this.animTimer = setInterval((): void => { this.animTick(); }, Graph.animFrameMs);
+    }
+  }
+
+  private stopTicker(): void {
+    if (this.animTimer >= 0) {
+      clearInterval(this.animTimer);
+      this.animTimer = -1;
+    }
+  }
+
+  /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线与脉冲环持续重绘，空闲即停。 */
+  private animTick(): void {
+    const animating: boolean = this.introActive || this.flyActive || this.replayActive;
+    const looping: boolean = (this.selectedPath.length > 0 && this.points.has(this.selectedPath))
+      || (this.currentNotePath.length > 0 && this.points.has(this.currentNotePath));
+    if (!animating && !looping) {
+      this.stopTicker();
+      return;
+    }
+    const now: number = Date.now();
+    if (this.introActive && now - this.animT0 >= this.introTotalMs) {
+      this.introActive = false;
+    }
+    if (this.flyActive) {
+      const k: number = Math.min(1, (now - this.flyT0) / Graph.flyDurMs);
+      const e: number = KnowledgeGraphService.flyEaseAt(k);
+      this.zoom = this.flyFromZoom + (this.flyToZoom - this.flyFromZoom) * e;
+      this.panX = this.flyFromX + (this.flyToX - this.flyFromX) * e;
+      this.panY = this.flyFromY + (this.flyToY - this.flyFromY) * e;
+      if (k >= 1) {
+        this.flyActive = false;
+        this.drawMinimap();
+      }
+    }
+    if (this.replayActive) {
+      this.replayTick(now);
+    }
+    this.drawGraph();
   }
 
   private loadDetail(path: string): void {
@@ -282,7 +472,8 @@ export struct KnowledgeGraphPage {
     this.drawGraph();
   }
 
-  /** 镜头即时定位（13.22：目标缩放 1.15–1.45，宽屏让位详情卡，单屏纵向偏上）。 */
+  /** 13.14/13.22 镜头飞行：0.56s 平滑飞到目标（ease 1-(1-k)³，缩放 1.15–1.45）；
+   * reduceMotion 时即时定位。宽屏让位详情卡，单屏纵向偏上。 */
   private flyTo(path: string): void {
     const p: GraphPoint | undefined = this.points.get(path);
     if (p === undefined || this.stageW <= 0) {
@@ -291,16 +482,33 @@ export struct KnowledgeGraphPage {
     const target: number = Math.min(Graph.flyMax, Math.max(Graph.flyMin, this.zoom));
     const room: number = this.singleScreen ? 0
       : Math.min(Graph.detailW, this.stageW * Graph.detailWRatio) + Space.s6;
-    this.zoom = target;
-    this.panX = (this.stageW - room) / 2 - p.x * target;
-    this.panY = (this.singleScreen ? this.stageH * 0.32 : this.stageH / 2) - p.y * target;
-    this.drawMinimap();
+    const toZoom: number = target;
+    const toX: number = (this.stageW - room) / 2 - p.x * target;
+    const toY: number = (this.singleScreen ? this.stageH * 0.32 : this.stageH / 2) - p.y * target;
+    if (this.reduceMotion) {
+      this.zoom = toZoom;
+      this.panX = toX;
+      this.panY = toY;
+      this.flyActive = false;
+      this.drawMinimap();
+      return;
+    }
+    this.flyFromZoom = this.zoom;
+    this.flyFromX = this.panX;
+    this.flyFromY = this.panY;
+    this.flyToZoom = toZoom;
+    this.flyToX = toX;
+    this.flyToY = toY;
+    this.flyT0 = Date.now();
+    this.flyActive = true;
+    this.ensureTicker();
   }
 
   private zoomStep(factor: number): void {
     if (this.stageW <= 0) {
       return;
     }
+    this.flyActive = false;
     const target: number = Math.min(Graph.zoomMax, Math.max(Graph.zoomMin, this.zoom * factor));
     const cx: number = this.stageW / 2;
     const cy: number = this.stageH / 2;
@@ -314,6 +522,7 @@ export struct KnowledgeGraphPage {
   }
 
   private resetView(): void {
+    this.flyActive = false;
     this.zoom = 1;
     this.panX = 0;
     this.panY = 0;
@@ -346,19 +555,19 @@ export struct KnowledgeGraphPage {
     } else {
       this.viewFocus = 'global';
     }
-    this.applyFilters();
+    this.applyFilters(true);
   }
 
   private flipOption(key: string): void {
     if (key === 'orphans') {
       this.showOrphans = !this.showOrphans;
-      this.applyFilters();
+      this.applyFilters(false);
     } else if (key === 'labels') {
       this.allLabels = !this.allLabels;
       this.drawGraph();
     } else if (key === 'cosmos') {
       this.cosmos = !this.cosmos;
-      this.applyFilters();
+      this.applyFilters(false);
     }
   }
 
@@ -376,7 +585,7 @@ export struct KnowledgeGraphPage {
       next.push(folder);
     }
     this.hiddenFolders = next;
-    this.applyFilters();
+    this.applyFilters(false);
   }
 
   /* ---- 画布：主图 ---- */
@@ -460,6 +669,13 @@ export struct KnowledgeGraphPage {
     }
     const hov: string = this.hoverPath;
     const query: string = this.searchQuery.trim();
+    const now: number = Date.now();
+    const introOn: boolean = this.introActive;
+    let selTone: string = '';
+    if (selVisible) {
+      const selNode: GraphNode | undefined = this.pathToNode.get(sel);
+      selTone = selNode === undefined ? '' : this.toneColor(selNode.toneIndex);
+    }
     for (let i = 0; i < view.edges.length; i++) {
       const edge = view.edges[i];
       const pa: GraphPoint | undefined = this.points.get(edge.source);
@@ -467,8 +683,42 @@ export struct KnowledgeGraphPage {
       if (pa === undefined || pb === undefined) {
         continue;
       }
+      const edgeKey: string = edge.source + '|' + edge.target;
       const hot: boolean = (selVisible && (edge.source === sel || edge.target === sel))
         || (hov.length > 0 && (edge.source === hov || edge.target === hov));
+      const c: number[] = KnowledgeGraphService.edgeControlPoint(pa.x, pa.y, pb.x, pb.y, edgeKey);
+      // 13.14：选中节点的连线 = 流动虚线（cosmos 用选中节点色调，简洁用主题蓝）。
+      if (!introOn && selVisible && (edge.source === sel || edge.target === sel)) {
+        const len: number = this.quadLengthOf(pa, c, pb);
+        ctx.globalAlpha = 1;
+        if (this.cosmos) {
+          ctx.strokeStyle = selTone;
+          ctx.lineWidth = Graph.flowWidthCosmos;
+        } else {
+          ctx.strokeStyle = Graph.flowInkPlain;
+          ctx.lineWidth = Graph.flowWidthPlain;
+        }
+        ctx.setLineDash([len * Graph.flowDashOn, len * Graph.flowDashOff]);
+        ctx.lineDashOffset = -len * Graph.flowOffset
+          * ((now % Graph.flowPeriodMs) / Graph.flowPeriodMs);
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.quadraticCurveTo(c[0], c[1], pb.x, pb.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineDashOffset = 0;
+        continue;
+      }
+      // 13.13 / 13.15：入场 / 回放期间连线按分数生长（dashoffset 1→0 的 Canvas 等价）。
+      let fraction: number = 1;
+      if (introOn) {
+        const delay: number = this.introEdgeDelay.get(edgeKey) ?? 0;
+        const k: number = (now - this.animT0 - delay) / Graph.introEdgeDurMs;
+        if (k <= 0) {
+          continue;
+        }
+        fraction = k >= 1 ? 1 : KnowledgeGraphService.easeOutAt(k);
+      }
       if (this.cosmos) {
         ctx.globalAlpha = hot ? Graph.edgeHotAlpha : (selVisible ? Graph.edgeHoverAlpha : Graph.edgeAlpha);
         ctx.strokeStyle = Graph.edgeInk;
@@ -478,11 +728,18 @@ export struct KnowledgeGraphPage {
         ctx.strokeStyle = hot ? Graph.plainEdgeHot : Graph.plainEdge;
         ctx.lineWidth = hot ? Graph.plainEdgeHotWidth : Graph.plainEdgeWidth;
       }
-      const c: number[] = KnowledgeGraphService.edgeControlPoint(pa.x, pa.y, pb.x, pb.y,
-        edge.source + '|' + edge.target);
       ctx.beginPath();
       ctx.moveTo(pa.x, pa.y);
-      ctx.quadraticCurveTo(c[0], c[1], pb.x, pb.y);
+      if (fraction >= 1) {
+        ctx.quadraticCurveTo(c[0], c[1], pb.x, pb.y);
+      } else {
+        const steps: number = 14;
+        for (let s = 1; s <= steps; s++) {
+          const q: number[] = KnowledgeGraphService.quadPointAt(pa.x, pa.y, c[0], c[1],
+            pb.x, pb.y, fraction * s / steps);
+          ctx.lineTo(q[0], q[1]);
+        }
+      }
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -492,15 +749,36 @@ export struct KnowledgeGraphPage {
       if (p === undefined) {
         continue;
       }
-      let r: number = KnowledgeGraphService.nodeRadius(node, this.cosmos);
+      // 13.13：入场弹出（cubic-bezier(.2,1.5,.4,1)，含过冲）；未到出场时间的节点整段跳过。
+      const introDelay: number = this.introNodeDelay.get(node.path) ?? 0;
+      let introScale: number = 1;
+      let introAlpha: number = 1;
+      let labelAlpha: number = 1;
+      if (introOn) {
+        const k: number = (now - this.animT0 - introDelay) / Graph.introNodeDurMs;
+        if (k <= 0) {
+          continue;
+        }
+        const eased: number = KnowledgeGraphService.popEaseAt(Math.min(1, k));
+        introScale = k >= 1 ? 1 : eased;
+        introAlpha = k >= 1 ? 1 : Math.min(1, eased);
+        const kl: number = (now - this.animT0 - introDelay - Graph.introLabelDelayMs)
+          / Graph.introLabelDurMs;
+        if (kl <= 0) {
+          labelAlpha = 0;
+        } else {
+          labelAlpha = kl >= 1 ? 1 : KnowledgeGraphService.easeOutAt(kl);
+        }
+      }
+      let r: number = KnowledgeGraphService.nodeRadius(node, this.cosmos) * introScale;
       if (node.path === hov) {
         r *= Graph.hoverScale;
       }
-      let alpha: number = 1;
+      let alpha: number = introAlpha;
       if (query.length > 0) {
-        alpha = KnowledgeGraphService.matchesQuery(node, query) ? 1 : 0.18;
+        alpha *= KnowledgeGraphService.matchesQuery(node, query) ? 1 : 0.18;
       } else if (selVisible) {
-        alpha = (node.path === sel || neighbors.has(node.path)) ? 1 : Graph.dimAlpha;
+        alpha *= (node.path === sel || neighbors.has(node.path)) ? 1 : Graph.dimAlpha;
       }
       const tone: string = this.toneColor(node.toneIndex);
       ctx.globalAlpha = alpha;
@@ -548,13 +826,18 @@ export struct KnowledgeGraphPage {
         ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2);
         ctx.stroke();
       } else if (node.path === this.currentNotePath) {
+        // 13.14：当前笔记 = 无限脉冲环（2.4s ease-out，scale .85→1.7，alpha .8→0）。
+        const phase: number = (now % Graph.pulsePeriodMs) / Graph.pulsePeriodMs;
+        const pe: number = KnowledgeGraphService.easeOutAt(phase);
+        ctx.globalAlpha = alpha * Graph.pulseAlphaFrom * (1 - pe);
         ctx.strokeStyle = Graph.focusStroke;
         ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, (r + 3)
+          * (Graph.pulseScaleFrom + (Graph.pulseScaleTo - Graph.pulseScaleFrom) * pe),
+          0, Math.PI * 2);
         ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.globalAlpha = alpha;
       }
       if (query.length > 0 && KnowledgeGraphService.matchesQuery(node, query)) {
         ctx.strokeStyle = this.cosmos ? Graph.matchStrokeCosmos : Graph.matchStrokePlain;
@@ -568,6 +851,7 @@ export struct KnowledgeGraphPage {
         if (label.length > Graph.labelMaxChars) {
           label = label.substring(0, Graph.labelMaxChars) + '…';
         }
+        ctx.globalAlpha = alpha * labelAlpha;
         ctx.font = '500 '
           + (this.cosmos ? Graph.labelFontCosmos : Graph.labelFontPlain).toString() + 'px sans-serif';
         ctx.textAlign = 'center';
@@ -578,10 +862,28 @@ export struct KnowledgeGraphPage {
         ctx.strokeText(label, p.x, ly);
         ctx.fillStyle = this.cosmos ? Graph.labelInk : Graph.plainLabel;
         ctx.fillText(label, p.x, ly);
+        ctx.globalAlpha = alpha;
       }
     }
     ctx.globalAlpha = 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // 选中流线 / 当前笔记脉冲需要持续帧：可见即保活，空闲帧由 animTick 自停。
+    this.ensureTicker();
+  }
+
+  /** 二次贝塞尔曲线长度（8 段折线近似），供流动虚线按曲线长度排 dash。 */
+  private quadLengthOf(pa: GraphPoint, c: number[], pb: GraphPoint): number {
+    let len: number = 0;
+    const steps: number = 8;
+    let prev: number[] = KnowledgeGraphService.quadPointAt(pa.x, pa.y, c[0], c[1],
+      pb.x, pb.y, 0);
+    for (let s = 1; s <= steps; s++) {
+      const q: number[] = KnowledgeGraphService.quadPointAt(pa.x, pa.y, c[0], c[1],
+        pb.x, pb.y, s / steps);
+      len += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+      prev = q;
+    }
+    return len;
   }
 
   /* ---- 画布：缩略图 ---- */
@@ -661,6 +963,7 @@ export struct KnowledgeGraphPage {
     if (this.viewData === null || this.mmScale <= 0) {
       return;
     }
+    this.flyActive = false;
     const px: number = event.x * this.minimapCtx.width / Graph.minimapW;
     const py: number = event.y * this.minimapCtx.height / Graph.minimapH;
     const wx: number = (px - this.mmOffX) / this.mmScale;
@@ -738,6 +1041,7 @@ export struct KnowledgeGraphPage {
   }
 
   private beginTouch(t: TouchObject): void {
+    this.flyActive = false;
     this.gMode = 1;
     this.gStartX = t.windowX - this.stageGlobalX;
     this.gStartY = t.windowY - this.stageGlobalY;
@@ -752,6 +1056,7 @@ export struct KnowledgeGraphPage {
   }
 
   private beginPinch(t1: TouchObject, t2: TouchObject): void {
+    this.flyActive = false;
     this.gMode = 2;
     this.gDragPath = '';
     this.gStartZoom = this.zoom;
@@ -844,6 +1149,7 @@ export struct KnowledgeGraphPage {
         this.drawGraph();
       }
     } else if (event.action === MouseAction.Press) {
+      this.flyActive = false;
       this.mMode = 1;
       this.mStartX = event.x;
       this.mStartY = event.y;
@@ -903,7 +1209,7 @@ export struct KnowledgeGraphPage {
     this.stageGlobalX = gx;
     this.stageGlobalY = gy;
     if (this.fullData !== null && changed && w > 0 && h > 0) {
-      this.applyFilters();
+      this.applyFilters(!this.introPlayed);
     } else {
       this.drawGraph();
       this.drawMinimap();
@@ -1112,7 +1418,7 @@ export struct KnowledgeGraphPage {
       .onClick((): void => {
         if (this.depth !== value) {
           this.depth = value;
-          this.applyFilters();
+          this.applyFilters(true);
         }
       })
   }
@@ -1135,6 +1441,44 @@ export struct KnowledgeGraphPage {
     .backgroundColor(this.uiChipBg(on))
     .onClick((): void => { this.flipOption(key); })
     .accessibilityText(label + '，当前' + (on ? '开' : '关'))
+  }
+
+  /** 13.15 生长回放入口（显示选项面板内）：清空选中并按时间序逐篇重放入场。 */
+  @Builder
+  ReplayRow() {
+    Row() {
+      Text('生长回放')
+        .fontSize(FontSize.body2)
+        .fontColor(this.uiInk())
+        .layoutWeight(1)
+      Text('播放')
+        .fontSize(FontSize.caption)
+        .fontColor(this.uiAccent())
+    }
+    .width('100%')
+    .height(Graph.controlH)
+    .padding({ left: Space.s3, right: Space.s3 })
+    .borderRadius(Radius.chip)
+    .backgroundColor(this.uiChipBg(false))
+    .onClick((): void => { this.startReplay(); })
+    .accessibilityText('生长回放，按笔记时间逐篇重放图谱生长动画')
+  }
+
+  /** 13.15 回放角标：舞台顶部居中胶囊（「第 k / N 篇 · 标题」→「回放完成」）。 */
+  @Builder
+  ReplayCaption() {
+    if (this.replayCaptionVisible && this.replayCaption.length > 0) {
+      Text(this.replayCaption)
+        .fontSize(FontSize.body3)
+        .fontColor(this.uiInk())
+        .maxLines(1)
+        .padding({ left: Space.s3, right: Space.s3, top: Space.s1, bottom: Space.s1 })
+        .borderRadius(Radius.full)
+        .backgroundColor(this.uiFloat())
+        .border({ width: 1, color: this.uiLine() })
+        .position({ x: '50%', y: Space.s3 })
+        .markAnchor({ x: '50%', y: 0 })
+    }
   }
 
   @Builder
@@ -1176,6 +1520,7 @@ export struct KnowledgeGraphPage {
           this.OptionRow('孤立笔记', 'orphans', this.showOrphans)
           this.OptionRow('全部标题', 'labels', this.allLabels)
           this.OptionRow('星图外观', 'cosmos', this.cosmos)
+          this.ReplayRow()
         }
         .width('100%')
         .padding(Space.s3)
@@ -1512,6 +1857,7 @@ export struct KnowledgeGraphPage {
           .accessibilityText('知识图谱画布，' + this.viewNoteCount.toString()
             + ' 个节点，可拖动、双指缩放，双击节点打开笔记')
         this.StageMessage()
+        this.ReplayCaption()
         if (this.cosmos) {
           this.CosmosTopBar()
         }

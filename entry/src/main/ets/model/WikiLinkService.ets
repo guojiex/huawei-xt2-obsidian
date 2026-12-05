@@ -1,4 +1,5 @@
 import { FileTree } from './FileTree';
+import { VaultAccess, VaultFileStat } from './VaultAccess';
 import { VaultRegistry } from './VaultRegistry';
 import { WikiLinkParser, WikiLinkReference, WikiLinkResolution } from './WikiLinkParser';
 
@@ -35,6 +36,8 @@ export interface WikiLinkGraphEdge {
 export interface WikiLinkGraphSnapshot {
   files: string[];
   edges: WikiLinkGraphEdge[];
+  /** 13.15 生长回放排序依据：路径 → mtime 秒（创建时间无 API，按需求回退修改时间）。 */
+  mtimes: Map<string, number>;
   failed: boolean;
 }
 
@@ -92,9 +95,17 @@ export class WikiLinkService {
           edges.push({ source: source, target: target });
         }
       });
-      return { files: index.files.slice(), edges: edges, failed: false };
+      const access: VaultAccess = registry.accessFor(vaultId);
+      const mtimes: Map<string, number> = new Map<string, number>();
+      for (let i = 0; i < index.files.length; i++) {
+        const meta: VaultFileStat | null = access.stat(index.files[i]);
+        if (meta !== null && meta.mtimeSec > 0) {
+          mtimes.set(index.files[i], meta.mtimeSec);
+        }
+      }
+      return { files: index.files.slice(), edges: edges, mtimes: mtimes, failed: false };
     }).catch((_error: Error): WikiLinkGraphSnapshot => {
-      return { files: [], edges: [], failed: true };
+      return { files: [], edges: [], mtimes: new Map<string, number>(), failed: true };
     });
   }
 

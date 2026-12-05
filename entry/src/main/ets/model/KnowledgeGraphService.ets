@@ -36,6 +36,8 @@ export interface GraphEdge {
 export interface GraphData {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** 13.15 生长回放排序依据：笔记路径 → mtime 秒（创建时间取不到，按需求回退修改时间）。 */
+  mtimes: Map<string, number>;
 }
 
 export interface GraphPoint {
@@ -101,7 +103,7 @@ export class KnowledgeGraphService {
    * 快照 → 图数据：顶层文件夹排序定色序（[...new Set].sort() 同式），
    * 度数 = 端点计数。nodes 顺序沿用 files 顺序（ForEach 稳定键用 path）。
    */
-  static buildData(files: string[], edges: GraphEdge[]): GraphData {
+  static buildData(files: string[], edges: GraphEdge[], mtimes?: Map<string, number>): GraphData {
     const folders: string[] = [];
     const seenFolders: Set<string> = new Set<string>();
     for (let i: number = 0; i < files.length; i++) {
@@ -135,7 +137,8 @@ export class KnowledgeGraphService {
       };
       nodes.push(node);
     }
-    return { nodes: nodes, edges: edges };
+    return { nodes: nodes, edges: edges,
+      mtimes: mtimes ?? new Map<string, number>() };
   }
 
   /**
@@ -203,7 +206,7 @@ export class KnowledgeGraphService {
         edges.push(data.edges[i]);
       }
     }
-    return { nodes: nodes, edges: edges };
+    return { nodes: nodes, edges: edges, mtimes: data.mtimes };
   }
 
   /**
@@ -558,5 +561,140 @@ export class KnowledgeGraphService {
         target.y = live[i].y;
       }
     }
+  }
+
+  /* ---- 13.13 / 13.14 / 13.15 动效纯逻辑（缓动 / 编排延迟；状态机在页面层）---- */
+
+  /**
+   * CSS cubic-bezier(x1,y1,x2,y2) 定时函数求值（原型动画曲线 1:1）。
+   * Newton-Raphson 求控制参数 t 使 bezierX(t)=k，再取 bezierY(t)；失败回退二分。
+   */
+  static cubicBezierAt(x1: number, y1: number, x2: number, y2: number, k: number): number {
+    const x: number = k < 0 ? 0 : (k > 1 ? 1 : k);
+    if (x <= 0) {
+      return 0;
+    }
+    if (x >= 1) {
+      return 1;
+    }
+    const bezX = (t: number): number => 3 * (1 - t) * (1 - t) * t * x1
+      + 3 * (1 - t) * t * t * x2 + t * t * t;
+    const bezY = (t: number): number => 3 * (1 - t) * (1 - t) * t * y1
+      + 3 * (1 - t) * t * t * y2 + t * t * t;
+    const dBezX = (t: number): number => 3 * (1 - t) * (1 - t) * x1
+      + 6 * (1 - t) * t * (x2 - x1) + 3 * t * t * (1 - x2);
+    let t: number = x;
+    let hit: boolean = false;
+    for (let i = 0; i < 8; i++) {
+      const err: number = bezX(t) - x;
+      if (Math.abs(err) < 1e-6) {
+        hit = true;
+        break;
+      }
+      const d: number = dBezX(t);
+      if (Math.abs(d) < 1e-6) {
+        break;
+      }
+      t -= err / d;
+    }
+    if (!hit) {
+      let lo: number = 0;
+      let hi: number = 1;
+      t = x;
+      for (let i = 0; i < 24; i++) {
+        const mid: number = (lo + hi) / 2;
+        if (bezX(mid) < x) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+        t = (lo + hi) / 2;
+        if (hi - lo < 1e-6) {
+          break;
+        }
+      }
+    }
+    return bezY(t);
+  }
+
+  /** 13.13 入场弹入曲线：cubic-bezier(.2,1.5,.4,1)（中段过冲 > 1 再回落）。 */
+  static popEaseAt(k: number): number {
+    return KnowledgeGraphService.cubicBezierAt(0.2, 1.5, 0.4, 1, k);
+  }
+
+  /** CSS ease-out 曲线（cubic-bezier(0,0,.58,1)）：连线生长 / 脉冲环用。 */
+  static easeOutAt(k: number): number {
+    return KnowledgeGraphService.cubicBezierAt(0, 0, 0.58, 1, k);
+  }
+
+  /** 13.14 镜头飞行曲线：e = 1-(1-k)³（原型 graphFlyTo 1:1）。 */
+  static flyEaseAt(k: number): number {
+    const x: number = k < 0 ? 0 : (k > 1 ? 1 : k);
+    return 1 - (1 - x) * (1 - x) * (1 - x);
+  }
+
+  /** 二次贝塞尔取点（13.13 连线按分数生长绘制；与 edgeControlPoint 同一条曲线）。 */
+  static quadPointAt(ax: number, ay: number, cx: number, cy: number,
+    bx: number, by: number, k: number): number[] {
+    const x: number = k < 0 ? 0 : (k > 1 ? 1 : k);
+    const inv: number = 1 - x;
+    return [inv * inv * ax + 2 * inv * x * cx + x * x * bx,
+      inv * inv * ay + 2 * inv * x * cy + x * x * by];
+  }
+
+  /**
+   * 13.13 入场编排：节点按距舞台中心距离升序排名，延迟 = 名次 × 34ms
+   * （无坐标的节点排最后）；返回 路径 → 延迟毫秒。
+   */
+  static introDelaysOf(points: Map<string, GraphPoint>, nodes: GraphNode[],
+    stageW: number, stageH: number): Map<string, number> {
+    const cx: number = stageW / 2;
+    const cy: number = stageH / 2;
+    const ranked: GraphNode[] = nodes.slice();
+    const distOf = (node: GraphNode): number => {
+      const p: GraphPoint | undefined = points.get(node.path);
+      if (p === undefined) {
+        return Number.POSITIVE_INFINITY;
+      }
+      return Math.sqrt((p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy));
+    };
+    ranked.sort((left: GraphNode, right: GraphNode): number => {
+      const dl: number = distOf(left);
+      const dr: number = distOf(right);
+      if (dl !== dr) {
+        return dl - dr;
+      }
+      return left.path < right.path ? -1 : (left.path > right.path ? 1 : 0);
+    });
+    const delays: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < ranked.length; i++) {
+      delays.set(ranked[i].path, i * Graph.introStaggerMs);
+    }
+    return delays;
+  }
+
+  /**
+   * 13.15 生长回放编排：按笔记创建时间（回退 mtime，GraphData.mtimes）升序排名，
+   * 延迟 = 名次 × 170ms；无时间记录排最后（路径字典序保证确定性）。
+   */
+  static replayDelaysOf(nodes: GraphNode[], mtimes: Map<string, number>): Map<string, number> {
+    const timeOf = (node: GraphNode): number => {
+      const t: number | undefined = mtimes.get(node.path);
+      return t === undefined || !(t > 0) ? Number.POSITIVE_INFINITY : t;
+    };
+    const ranked: GraphNode[] = nodes.slice();
+    ranked.sort((left: GraphNode, right: GraphNode): number => {
+      const tl: number = timeOf(left);
+      const tr: number = timeOf(right);
+      if (tl !== tr) {
+        return tl - tr;
+      }
+      return left.path < right.path ? -1 : (left.path > right.path ? 1 : 0);
+    });
+    const delays: Map<string, number> = new Map<string, number>();
+    for (let i = 0; i < ranked.length; i++) {
+      delays.set(ranked[i].path, i * Graph.replayStaggerMs);
+    }
+    return delays;
   }
 }

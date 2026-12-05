@@ -115,6 +115,11 @@ const P_SCREEN_SAVER: string = 'M3 4h18v14H3zM9 21h6M12 18v3M12 7v6M9 10h6';
  */
 const P_CAMERA: string = 'M2 7h3l2-3h10l2 3h3v12H2zM12 9l3 3-3 3-3-3z';
 
+/**
+ * 播放三角（v2.13 生长回放）：实心三角指向右，Symbol 摘除即回落。
+ */
+const P_REPLAY: string = 'M8 5v14l11-7z';
+
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -211,6 +216,8 @@ function pathOf(name: string): string {
     return P_SCREEN_SAVER;
   } else if (name === 'camera') {
     return P_CAMERA;
+  } else if (name === 'replay') {
+    return P_REPLAY;
   }
   return '';
 }
@@ -296,7 +303,9 @@ const SYMBOLS: Record<string, Resource> = {
   'flame': $r('sys.symbol.flame'),
   'screenSaver': $r('sys.symbol.display'),
   // v2.14 14.6「拍照」：id 125832421 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
-  'camera': $r('sys.symbol.camera')
+  'camera': $r('sys.symbol.camera'),
+  // v2.13 13.15「生长回放」：id 125831825 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
+  'replay': $r('sys.symbol.play')
 };
 
 /** 名字是否已映射官方 Symbol（未映射走自绘兜底）。 */

@@ -524,4 +524,36 @@ export class Graph {
   static readonly doubleTapMs: number = 300;
   static readonly doubleTapDist: number = 24;
   static readonly tapSlop: number = 6;
+  /* ---- 13.13 入场 / 13.14 选中动效 / 13.15 生长回放（原型 graph-* keyframes 1:1）---- */
+  /** 入场：节点弹入 0.75s cubic-bezier(.2,1.5,.4,1)，距中心每名次错开 34ms。 */
+  static readonly introNodeDurMs: number = 750;
+  static readonly introStaggerMs: number = 34;
+  /** 入场：连线生长 0.9s ease-out，起始延迟 = max(两端节点延迟) + 120ms。 */
+  static readonly introEdgeDurMs: number = 900;
+  static readonly introEdgeExtraMs: number = 120;
+  /** 入场：标题淡入 0.5s，延迟 = 节点延迟 + 300ms。 */
+  static readonly introLabelDelayMs: number = 300;
+  static readonly introLabelDurMs: number = 500;
+  /** 选中：镜头飞行 0.56s（ease = 1-(1-k)³），目标缩放沿用 flyMin/flyMax（13.22）。 */
+  static readonly flyDurMs: number = 560;
+  /** 选中：热边流动虚线（dasharray = 路径长 × .03/.022，1.4s 线性循环位移 -.052）。 */
+  static readonly flowPeriodMs: number = 1400;
+  static readonly flowDashOn: number = 0.03;
+  static readonly flowDashOff: number = 0.022;
+  static readonly flowOffset: number = 0.052;
+  static readonly flowWidthPlain: number = 2;
+  static readonly flowWidthCosmos: number = 2.2;
+  /** 简洁外观热边颜色（原型 --blue = #007DFF；Canvas 不能引用 $r 资源）。 */
+  static readonly flowInkPlain: string = '#007DFF';
+  /** 当前笔记脉冲环（graph-pulse：scale .85→1.7、opacity .8→0、2.4s ease-out 循环）。 */
+  static readonly pulsePeriodMs: number = 2400;
+  static readonly pulseScaleFrom: number = 0.85;
+  static readonly pulseScaleTo: number = 1.7;
+  static readonly pulseAlphaFrom: number = 0.8;
+  /** 生长回放：每篇 170ms、边延迟加 60ms、完成角标 1800ms 后隐藏。 */
+  static readonly replayStaggerMs: number = 170;
+  static readonly replayEdgeExtraMs: number = 60;
+  static readonly replayEndHoldMs: number = 1800;
+  /** 帧驱动间隔（原型 requestAnimationFrame ~16ms 对齐）。 */
+  static readonly animFrameMs: number = 16;
 }

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 /**
  * v2.6 图标整包迁移 HarmonyOS Symbol —— 映射表锁定测试。
  *
- * 1. `Icons.ets` 的 `SYMBOLS` 记录必须与本表逐项一致（46 名 → 46 id）。
+ * 1. `Icons.ets` 的 `SYMBOLS` 记录必须与本表逐项一致（47 名 → 47 id）。
  *    id 逐一核自本机 SDK `sysResource.js` symbol 段（api_notes J-2，2026-11-22）；
  *    本文件锁定「已核实」的名单——新增 / 改动 id 必须先过名单核实再同步改这里。
  * 2. `pathOf` 自绘兜底必须覆盖同名集合（Symbol 摘除即可回落，不许出现两边都缺的名字）。
@@ -61,7 +61,8 @@ const EXPECTED = new Map(Object.entries({
   medal: 'sys.symbol.medal',
   flame: 'sys.symbol.flame',
   screenSaver: 'sys.symbol.display',
-  camera: 'sys.symbol.camera'
+  camera: 'sys.symbol.camera',
+  replay: 'sys.symbol.play'
 }));
 
 function parseSymbolsRecord(source) {
@@ -79,7 +80,7 @@ function parseSymbolsRecord(source) {
   return map;
 }
 
-test('2.6.1 SYMBOLS 映射表逐项与已核实名单一致（46 名 → 46 id）', () => {
+test('2.6.1 SYMBOLS 映射表逐项与已核实名单一致（47 名 → 47 id）', () => {
   const actual = parseSymbolsRecord(iconsSource);
   assert.equal(actual.size, EXPECTED.size,
     `SYMBOLS 条目数 ${actual.size} != 期望 ${EXPECTED.size}（新增/摘除须同步改本测试期望集）`);
