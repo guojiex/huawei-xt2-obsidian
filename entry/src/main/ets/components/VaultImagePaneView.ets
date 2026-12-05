@@ -117,6 +117,8 @@ export struct VaultImagePaneView {
       .width('100%')
       .padding({ left: Space.s3, right: Space.s2, top: Space.s2, bottom: Space.s2 })
 
+      // clip：scale 是绘制变换不参与布局，放大后的 Image 会越出本栏边界
+      // 盖到同层左栏文件列表上（W 组缩放结论 + 根 Stack 兄弟绘制顺序），必须裁剪。
       Stack() {
         if (this.pixelMap !== null) {
           Image(this.pixelMap)
@@ -167,6 +169,7 @@ export struct VaultImagePaneView {
       }
       .layoutWeight(1)
       .width('100%')
+      .clip(true)
     }
     .width('100%')
     .height('100%')
