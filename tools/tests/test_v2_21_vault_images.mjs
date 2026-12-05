@@ -90,7 +90,8 @@ test('v2.21: VaultSidebar 透传 onOpenImage', () => {
 
 test('v2.21: VaultImagePaneView 图片视图（读源 → 解码 → 等比缩放 → 释放）', () => {
   assert.match(paneView, /@Prop vaultId: string/, '@Prop vaultId')
-  assert.match(paneView, /@Prop relPath: string/, '@Prop relPath')
+  // v2.23 补 @Watch（换图重解码修复）：@Prop 叠 @Watch 后正则同步收紧。
+  assert.match(paneView, /@Prop @Watch\('onRelPathChange'\) relPath: string/, '@Prop relPath（v2.23 起带 @Watch 换图重载）')
   assert.match(paneView, /onClose: \(\) => void/, 'onClose 回调')
   assert.match(paneView, /readBytes\(/, '统一走 VaultAccess.readBytes（沙箱/外部不分叉）')
   assert.match(paneView, /createImageSource\(/, 'image.createImageSource 解码')

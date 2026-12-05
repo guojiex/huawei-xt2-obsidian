@@ -36,32 +36,53 @@ export class CoreVisionService {
   static async recognizeImageText(absolutePath: string): Promise<string> {
     return await CoreVisionService.OCR_QUEUE.run(async (): Promise<string> => {
       const source: image.ImageSource = image.createImageSource(absolutePath);
-      let pixelMap: image.PixelMap | null = null;
       try {
-        const info: image.ImageInfo = await source.getImageInfo();
-        if (!CoreVisionLogic.isOcrEligible(info.size.width, info.size.height)) {
-          throw new Error('图片尺寸不适合文字识别');
-        }
-        const decodingOptions: image.DecodingOptions = {
-          desiredPixelFormat: image.PixelMapFormat.RGBA_8888
-        };
-        pixelMap = await source.createPixelMap(decodingOptions);
-        await textRecognition.init();
-        let result: textRecognition.TextRecognitionResult;
-        try {
-          const visionInfo: textRecognition.VisionInfo = { pixelMap: pixelMap };
-          result = await textRecognition.recognizeText(visionInfo);
-        } finally {
-          await textRecognition.release();
-        }
-        return CoreVisionLogic.assembleOcrText(CoreVisionService.toOcrBlockInputs(result.blocks));
+        return await CoreVisionService.recognizeTextFromSource(source);
       } finally {
-        if (pixelMap !== null) {
-          await pixelMap.release();
-        }
         await source.release();
       }
     });
+  }
+
+  /**
+   * OCR 字节入口（v2.23 23.1）：readBytes 字节 → 识别文本。
+   * 外部授权库无绝对路径，统一 VaultAccess.readBytes 后走本入口（硬约束 14，不按 rootKind 分叉）。
+   * 与路径版共用 OCR_QUEUE（Kit 不支持同进程并发同一特性，AQ4）。失败抛 Error。
+   */
+  static async recognizeImageTextFromBytes(buffer: ArrayBuffer): Promise<string> {
+    return await CoreVisionService.OCR_QUEUE.run(async (): Promise<string> => {
+      const source: image.ImageSource = image.createImageSource(buffer);
+      try {
+        return await CoreVisionService.recognizeTextFromSource(source);
+      } finally {
+        await source.release();
+      }
+    });
+  }
+
+  /** OCR 共用管线：尺寸门槛 → RGBA 解码 → init/recognize/release → 文本拼装。失败抛 Error。 */
+  private static async recognizeTextFromSource(source: image.ImageSource): Promise<string> {
+    const info: image.ImageInfo = await source.getImageInfo();
+    if (!CoreVisionLogic.isOcrEligible(info.size.width, info.size.height)) {
+      throw new Error('图片尺寸不适合文字识别');
+    }
+    const decodingOptions: image.DecodingOptions = {
+      desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+    };
+    const pixelMap: image.PixelMap = await source.createPixelMap(decodingOptions);
+    try {
+      await textRecognition.init();
+      let result: textRecognition.TextRecognitionResult;
+      try {
+        const visionInfo: textRecognition.VisionInfo = { pixelMap: pixelMap };
+        result = await textRecognition.recognizeText(visionInfo);
+      } finally {
+        await textRecognition.release();
+      }
+      return CoreVisionLogic.assembleOcrText(CoreVisionService.toOcrBlockInputs(result.blocks));
+    } finally {
+      await pixelMap.release();
+    }
   }
 
   /** 图像超分（15.3）：返回增强结果预览（data URI + 内存句柄），原文件不动。失败抛 Error。 */
