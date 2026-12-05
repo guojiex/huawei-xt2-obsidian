@@ -59,11 +59,11 @@
     { "name": "graph_space_1", "value": "#22305C" },
     { "name": "graph_space_2", "value": "#0F1633" },
     { "name": "graph_space_3", "value": "#070A18" },
-    { "name": "graph_star", "value": "#FFFFFFA6" },
+    { "name": "graph_star", "value": "#A6FFFFFF" },
     { "name": "graph_ink", "value": "#E8EEFB" },
     { "name": "graph_muted", "value": "#9AA7C2" },
-    { "name": "graph_line", "value": "#FFFFFF1F" },
+    { "name": "graph_line", "value": "#1FFFFFFF" },
     { "name": "graph_blue", "value": "#8FC4FF" },
-    { "name": "graph_float", "value": "#0B1230B8" }
+    { "name": "graph_float", "value": "#B80B1230" }
   ]
 }

@@ -53,7 +53,8 @@ export struct KnowledgeGraphPage {
   @State private depth: number = 2;
   @State private showOrphans: boolean = false;
   @State private allLabels: boolean = false;
-  @State private cosmos: boolean = true;
+  /** v2.13 验收反馈（2026-12-05）：默认外观跟随系统主题——深色→星图，浅色→简洁；「星图」开关仍可手动切换。 */
+  @State private cosmos: boolean = AppStorage.get<string>('appTheme') === 'dark';
   @State private hiddenFolders: string[] = [];
   @State private searchQuery: string = '';
   @State private selectedPath: string = '';

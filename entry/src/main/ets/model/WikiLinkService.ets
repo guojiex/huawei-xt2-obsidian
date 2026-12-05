@@ -109,6 +109,24 @@ export class WikiLinkService {
     });
   }
 
+  /** 知识图谱入口显隐（v2.13 验收反馈）：库内是否存在至少一条双链；复用索引，索引失败不藏入口。 */
+  static hasLinks(registry: VaultRegistry, vaultId: string): Promise<boolean> {
+    if (WikiLinkService.activeVaultId !== vaultId) {
+      WikiLinkService.activate(vaultId);
+    }
+    return WikiLinkService.ensureIndex(registry, vaultId).then((index: WikiLinkIndex): boolean => {
+      let has: boolean = false;
+      index.outgoing.forEach((targets: string[]): void => {
+        if (targets.length > 0) {
+          has = true;
+        }
+      });
+      return has;
+    }).catch((_error: Error): boolean => {
+      return true;
+    });
+  }
+
   /** Update the active graph after an existing note has been saved. */
   static noteSaved(vaultId: string, path: string, content: string): void {
     if (WikiLinkService.activeVaultId !== vaultId) {

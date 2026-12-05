@@ -393,6 +393,9 @@ struct Index {
   /** v2.13 13.10：知识图谱入口传入的中心笔记（'' = 全库视角，无中心）。 */
   @State graphEntryCenterPath: string = '';
   @State graphReturnView: string = 'note';
+  /** v2.13 验收反馈：当前库存在至少一条双链才显示图谱入口（默认 true，空闲确认无链才隐藏）。 */
+  @State vaultHasWikiLinks: boolean = true;
+  private wikiLinkPresenceTimer: number = -1;
   @State settingsReturnView: string = 'note';
   @State settingsCategory: string = 'general';
   @State settingsDetail: boolean = false;
@@ -825,6 +828,8 @@ struct Index {
     }
     // v1.58 §5：统计缓存的首次扫描排到空闲时机，不进入启动页首帧关键路径。
     this.scheduleIdleStatsRefresh();
+    // v2.13 验收反馈：冷启动同样空闲确认库内有无双链（图谱入口显隐）。
+    this.scheduleWikiLinkPresenceRefresh();
   }
 
   aboutToDisappear(): void {
@@ -2984,6 +2989,25 @@ struct Index {
   }
 
   /**
+   * v2.13 验收反馈：空闲复查当前库是否存在双链（复用双链索引，分块构建不卡 UI），
+   * 决定「知识图谱」两处菜单入口的显隐；索引构建失败不隐藏入口（图谱页自带失败态）。
+   */
+  private scheduleWikiLinkPresenceRefresh(): void {
+    if (this.wikiLinkPresenceTimer >= 0) {
+      clearTimeout(this.wikiLinkPresenceTimer);
+    }
+    this.wikiLinkPresenceTimer = setTimeout((): void => {
+      this.wikiLinkPresenceTimer = -1;
+      const vaultId: string = this.currentVaultId;
+      WikiLinkService.hasLinks(VaultRegistry.get(), vaultId).then((has: boolean): void => {
+        if (this.currentVaultId === vaultId) {
+          this.vaultHasWikiLinks = has;
+        }
+      });
+    }, 0);
+  }
+
+  /**
    * v2.13 13.10：图谱数据回调——双链索引导出快照，再经纯逻辑层构图。
    * WikiLinkGraphEdge 与 GraphEdge 是两个名字的接口（arkts-no-structural-typing，
    * api_notes T9），逐条拷贝成 GraphEdge 后交给 buildData；失败给 null 走页面空态。
@@ -3434,6 +3458,8 @@ struct Index {
       void this.loadAgentKitSlot();
     }
     this.scheduleIdleStatsRefresh();
+    // v2.13 验收反馈：备份恢复后同样确认双链存在性（图谱入口显隐）。
+    this.scheduleWikiLinkPresenceRefresh();
     promptAction.showToast({
       message: '应用备份已恢复。外部目录请重新检查授权，Git 库请重新填写令牌。'
     });
@@ -6978,6 +7004,8 @@ struct Index {
       this.flushWorkspaceSessionSave(true);
       // 统计按当前库显示，切库后空闲重算（旧库的过期结果按 vaultId 丢弃）。
       this.scheduleIdleStatsRefresh();
+      // v2.13 验收反馈：切库后重查双链存在性（新库可能一条链接都没有）。
+      this.scheduleWikiLinkPresenceRefresh();
     } catch (error) {
       const registry: VaultRegistry = VaultRegistry.get();
       let registryCurrentId: string = registry.currentId();
@@ -9240,7 +9268,11 @@ struct Index {
     .borderRadius(Radius.icon)
     .focusable(true)
     .id('workspace-more-button')
-    .onClick(() => { this.moreMenuOpen = !this.moreMenuOpen; })
+    .onClick(() => {
+      // v2.13 验收反馈：开菜单时顺带复查双链存在性（索引已建时只是遍历一次 Map）。
+      this.scheduleWikiLinkPresenceRefresh();
+      this.moreMenuOpen = !this.moreMenuOpen;
+    })
     .accessibilityText('更多菜单')
     .accessibilityTextHint(this.moreMenuOpen ? '收起菜单' : '展开菜单')
     .onAppear((): void => {
@@ -9321,10 +9353,13 @@ struct Index {
           this.toggleBacklinks(this.activeNotePane());
         })
       // v2.13 13.10：以当前笔记为中心打开知识图谱（本篇视角 + 预选中）。
-      this.MobileMoreMenuItem('graphFromNote', 'link', '在图谱中查看',
-        this.activeFilePath().length > 0, (): void => {
-          void this.openKnowledgeGraph(this.activeFilePath());
-        })
+      // 验收反馈：库内一条双链都没有时隐藏入口（图谱只剩孤立点，无信息量）。
+      if (this.vaultHasWikiLinks) {
+        this.MobileMoreMenuItem('graphFromNote', 'link', '在图谱中查看',
+          this.activeFilePath().length > 0, (): void => {
+            void this.openKnowledgeGraph(this.activeFilePath());
+          })
+      }
       if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.activeFilePath().length > 0) {
         this.MobileMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {
@@ -9389,10 +9424,12 @@ struct Index {
       if (this.statsEnabled) {
         this.MobileMoreStatsItem()
       }
-      // v2.13 13.10：知识图谱入口（全库视角，无中心）。
-      this.MobileMoreMenuItem('graph', 'link', '知识图谱', true, (): void => {
-        void this.openKnowledgeGraph('');
-      })
+      // v2.13 13.10：知识图谱入口（全库视角，无中心）；空双链库不显示（验收反馈）。
+      if (this.vaultHasWikiLinks) {
+        this.MobileMoreMenuItem('graph', 'link', '知识图谱', true, (): void => {
+          void this.openKnowledgeGraph('');
+        })
+      }
       // v1.65 65.1：屏保 / 台历常驻入口；设置与关于仍保持组末位。
       this.MobileMoreMenuItem('screenSaver', 'screenSaver', '屏保 / 台历', true, (): void => {
         this.openScreenSaver();

@@ -350,3 +350,29 @@ test('源级：图谱红线 —— 服务层与页面零 hilog / 零埋点（硬
   assert.ok(!pageSource.includes('hilog'), '图谱页面不得写日志');
   assert.ok(!pageSource.includes('hiAppEvent'), '图谱页面不得埋点');
 });
+
+/* ------------------- 源级断言：验收反馈修复（2026-12-05 第二轮） ------------------- */
+
+test('源级：graph_* 8 位色值必须是 ARGB 字节序（黄色按钮事故防回归）', () => {
+  const colorJson = readSourceFile(
+    new URL('../../entry/src/main/resources/base/element/color.json', import.meta.url));
+  // ArkUI 资源色是 #AARRGGBB；误用 Web 的 #RRGGBBAA 会把 graph_line 解析成不透明亮黄 #FFFF1F。
+  assert.ok(colorJson.includes('"value": "#A6FFFFFF"'), 'graph_star 应为白 65%（ARGB 序）');
+  assert.ok(colorJson.includes('"value": "#1FFFFFFF"'), 'graph_line 应为白 12%（ARGB 序）');
+  assert.ok(colorJson.includes('"value": "#B80B1230"'), 'graph_float 应为深空蓝 72%（ARGB 序）');
+  assert.ok(!colorJson.includes('#FFFFFF1F') && !colorJson.includes('#0B1230B8'),
+    '不得残留 Web 字节序的 graph_* 色值');
+});
+
+test('源级：图谱默认外观跟随系统主题（浅色→简洁，深色→星图）', () => {
+  assert.ok(pageSource.includes("AppStorage.get<string>('appTheme') === 'dark'"),
+    'cosmos 默认值应读 AppStorage appTheme（EntryAbility 发布的 light/dark）');
+});
+
+test('源级：空双链库隐藏图谱入口（hasLinks + 两处入口闸门）', () => {
+  assert.ok(wikiSource.includes('static hasLinks'), 'WikiLinkService.hasLinks 缺失');
+  assert.ok(indexSource.includes('private scheduleWikiLinkPresenceRefresh'),
+    '空闲复查双链存在性的调度方法缺失');
+  assert.ok((indexSource.match(/if \(this\.vaultHasWikiLinks\) \{/g) || []).length >= 2,
+    '「在图谱中查看」与「知识图谱」两处菜单入口必须由 vaultHasWikiLinks 闸门');
+});
