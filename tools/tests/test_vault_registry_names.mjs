@@ -64,7 +64,9 @@ function createRegistry(vaultIds = [], existingPaths = [], ioOverrides = {}, ext
     gitImportMarkerDir: (id) => `/sandbox/vaults/.git-imports/${id}`,
     // v1.5 15.6：删库要顺带清掉 App 私有数据（回收站 / 草稿），两者都在沙箱里按 vaultKey 分目录。
     trashDir: (key) => `/sandbox/trash/${key}`,
-    draftsVaultDir: (key) => `/sandbox/drafts/${key}`
+    draftsVaultDir: (key) => `/sandbox/drafts/${key}`,
+    // v2.17：版本历史快照同属 App 私有数据，删库随回收站 / 草稿一并清理。
+    historyVaultDir: (key) => `/sandbox/note-history/${key}`
   };
   registry.ensureVaultsRoot = () => {};
   // v1.5：真机构造才会走到类字段初始化，这里用原型手工搭的对象得自己补上缓存 Map。

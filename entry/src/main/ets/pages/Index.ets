@@ -36,6 +36,7 @@ import { MarkdownImageParts, MarkdownInlineParser } from '../model/MarkdownInlin
 import { ChapterEntry, VaultSidebar } from '../components/VaultSidebar';
 import { VaultManagerShareSummary, VaultManagerView } from '../components/VaultManagerView';
 import {
+  countNonWhitespace,
   currentWeekFlagsOf,
   emptyStatsModel,
   VaultStatsModel,
@@ -59,6 +60,8 @@ import {
   RenamePathDialog,
   TrashPreviewDialog
 } from '../components/NoteDialogs';
+import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
+import { NoteHistoryEntry, NoteHistoryService } from '../model/NoteHistoryService';
 import { QuickSwitcher } from '../components/QuickSwitcher';
 import { TrashService, UndoSnap, TrashItem, PurgeAllOutcome } from '../model/TrashService';
 import { RecentOpenStore } from '../model/RecentOpenStore';
@@ -743,6 +746,14 @@ struct Index {
   private purgeAllTrashCtl: CustomDialogController | null = null;
   /** 回收站条目只读预览 controller（74.2） */
   private trashPreviewCtl: CustomDialogController | null = null;
+  /** 版本历史弹窗 controller（v2.17 17.3）：打开时锁定库与路径，随激活栏。 */
+  private noteHistoryCtl: CustomDialogController | null = null;
+  private noteHistoryVaultId: string = '';
+  private noteHistoryRelPath: string = '';
+  /** 「与当前一致」比对基线（弹窗 reload 时刷新；session 基线优先，读盘兜底）。 */
+  private noteHistoryCompareBase: string = '';
+  /** 快照正文缓存（避免「与当前一致」逐行渲染反复读同一文件）。 */
+  private noteHistorySnapshotCache: Map<string, string> = new Map();
   /** 重命名 / 移动对话框 controller（1.6 左滑操作条） */
   private renamePathCtl: CustomDialogController | null = null;
   private movePathCtl: CustomDialogController | null = null;
@@ -5936,6 +5947,13 @@ struct Index {
       }
       await NoteService.saveNote(VaultRegistry.get(), vaultId, path, text, expectedText);
       await this.clearEditorDraftAfterSave(vaultId, path, text);
+      // v2.17 17.3：保存成功后自动留档历史快照（fire-and-forget，不阻断保存链）。
+      // auto 节流（同笔记 10 分钟）在服务层按持久化 index 判定，这里无需再拦。
+      void NoteHistoryService.saveSnapshot(VaultRegistry.get(), vaultId, path, text, 'auto')
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, '自动历史留档失败 code=%{public}d message=%{public}s',
+            error.code, error.message);
+        });
       if ((sourceIsRight ? this.rightSession : this.leftSession) !== session) {
         WorkspaceEditGuard.clear('left', vaultId, path);
         return true;
@@ -7410,6 +7428,11 @@ struct Index {
         this.rightFilePath = '';
       }
       await NoteService.deletePath(VaultRegistry.get(), this.currentVaultId, relPath);
+      // v2.17：目录整棵删除不进回收站 → 该子树的历史快照一并清除（失败只记日志）。
+      void NoteHistoryService.discardPath(VaultRegistry.get(), this.currentVaultId, relPath, true)
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, '目录历史清理失败 code=%{public}d', error.code);
+        });
       // 删除已成功——先如实刷新树；「清空视图」的 web 桥异常不再误报「删除失败」（v1.85 缺陷2）。
       this.revealPath = '';
       this.refreshFileTree();
@@ -7739,6 +7762,169 @@ struct Index {
     this.trashPreviewCtl.open();
   }
 
+  // ===== v2.17 版本历史（17.3 接线）：弹窗数据源 / 恢复 / 手动留档 / 删除 =====
+
+  /**
+   * 打开版本历史弹窗（v2.17 17.3）：入口在「⋯」菜单，目标 = 指定栏当前笔记。
+   * 打开时锁定库与路径（弹窗存活期间切换笔记不影响已打开的列表）。
+   */
+  private openNoteHistoryDialog(pane: string): void {
+    const vaultId: string = this.currentVaultId;
+    const relPath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return;
+    }
+    this.noteHistoryVaultId = vaultId;
+    this.noteHistoryRelPath = relPath;
+    this.noteHistoryCtl = new CustomDialogController({
+      builder: NoteHistoryDialog({
+        noteName: noteDisplayNameOfPath(relPath),
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        loadEntries: (): NoteHistoryEntry[] => this.reloadNoteHistoryEntries(),
+        readSnapshot: (entry: NoteHistoryEntry): string => this.readNoteHistorySnapshot(entry),
+        entryMatchesCurrent: (entry: NoteHistoryEntry): boolean => this.noteHistoryMatchesCurrent(entry),
+        onRestore: (entry: NoteHistoryEntry): Promise<boolean> => this.restoreNoteHistoryEntry(entry),
+        onDeleteSnapshot: (entry: NoteHistoryEntry): Promise<boolean> => this.deleteNoteHistoryEntry(entry),
+        onSaveCurrent: (): Promise<boolean> => this.saveCurrentNoteHistory(),
+        notifyFailure: (message: string): void => {
+          promptAction.showToast({ message: message });
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
+    });
+    this.noteHistoryCtl.open();
+  }
+
+  /** 弹窗列表数据源：刷新「与当前一致」比对基线后读历史列表（倒序）。 */
+  private reloadNoteHistoryEntries(): NoteHistoryEntry[] {
+    if (this.noteHistoryVaultId.length === 0 || this.noteHistoryRelPath.length === 0) {
+      return [];
+    }
+    this.noteHistoryCompareBase = this.noteHistoryCurrentContent();
+    this.noteHistorySnapshotCache = new Map();
+    return NoteHistoryService.list(VaultRegistry.get(), this.noteHistoryVaultId, this.noteHistoryRelPath);
+  }
+
+  /** 「与当前一致」基线：优先最近保存会话基线（编辑器在途内容已含），读盘兜底。 */
+  private noteHistoryCurrentContent(): string {
+    const session: EditorNoteSession | null = this.noteHistoryRelPath === this.rightFilePath
+      ? this.rightSession : this.leftSession;
+    if (session !== null && session.isFor(this.noteHistoryVaultId, this.noteHistoryRelPath)) {
+      return session.baseline;
+    }
+    return NoteService.readNote(VaultRegistry.get(), this.noteHistoryVaultId, this.noteHistoryRelPath);
+  }
+
+  /** 行内「与当前一致」判定：字数粗筛 + 快照正文细比（缓存，避免逐行渲染反复读文件）。 */
+  private noteHistoryMatchesCurrent(entry: NoteHistoryEntry): boolean {
+    if (this.noteHistoryCompareBase.length === 0) {
+      return false;
+    }
+    if (entry.wordCount !== countNonWhitespace(this.noteHistoryCompareBase)) {
+      return false;
+    }
+    const cached: string | undefined = this.noteHistorySnapshotCache.get(entry.id);
+    if (cached !== undefined) {
+      return cached === this.noteHistoryCompareBase;
+    }
+    let text: string = '';
+    try {
+      text = NoteHistoryService.readSnapshot(VaultRegistry.get(), this.noteHistoryVaultId,
+        this.noteHistoryRelPath, entry.id);
+    } catch (error) {
+      return false;
+    }
+    this.noteHistorySnapshotCache.set(entry.id, text);
+    return text === this.noteHistoryCompareBase;
+  }
+
+  private readNoteHistorySnapshot(entry: NoteHistoryEntry): string {
+    return NoteHistoryService.readSnapshot(VaultRegistry.get(), this.noteHistoryVaultId,
+      this.noteHistoryRelPath, entry.id);
+  }
+
+  /**
+   * 恢复所选版本（v2.17 §17.3 需求链）：先把在途编辑落盘 → 恢复前自动留档当前内容
+   * （pre_restore，不节流）→ AtomicFile 写目标版本 → 刷新打开该笔记的栏 → toast。
+   * 写入走 NoteService.saveNote（统一库访问层 + 原子写，硬约束 14 / 15）。
+   */
+  private async restoreNoteHistoryEntry(entry: NoteHistoryEntry): Promise<boolean> {
+    const vaultId: string = this.noteHistoryVaultId;
+    const relPath: string = this.noteHistoryRelPath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return false;
+    }
+    let target: string = '';
+    try {
+      target = NoteHistoryService.readSnapshot(VaultRegistry.get(), vaultId, relPath, entry.id);
+    } catch (error) {
+      return false;
+    }
+    try {
+      if (!await this.flushWorkspaceSaves()) {
+        return false;
+      }
+      const currentText: string = NoteService.readNote(VaultRegistry.get(), vaultId, relPath);
+      if (currentText === target) {
+        promptAction.showToast({ message: '所选版本与当前内容一致' });
+        return true;
+      }
+      if (currentText.length > 0) {
+        await NoteHistoryService.saveSnapshot(VaultRegistry.get(), vaultId, relPath,
+          currentText, 'pre_restore');
+      }
+      await NoteService.saveNote(VaultRegistry.get(), vaultId, relPath, target, null);
+      if (relPath === this.currentFilePath) {
+        await this.readAndPush(relPath);
+      } else if (relPath === this.rightFilePath) {
+        await this.readRightAndPush(relPath);
+      }
+      promptAction.showToast({ message: '已恢复到所选版本，原内容已自动留档' });
+      return true;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, '恢复历史版本失败 code=%{public}d message=%{public}s',
+        err.code, err.message);
+      return false;
+    }
+  }
+
+  /** 「保存当前版本」（manual 来源，不节流）：先落盘在途编辑再留档。 */
+  private async saveCurrentNoteHistory(): Promise<boolean> {
+    const vaultId: string = this.noteHistoryVaultId;
+    const relPath: string = this.noteHistoryRelPath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return false;
+    }
+    try {
+      if (!await this.flushWorkspaceSaves()) {
+        return false;
+      }
+      const text: string = NoteService.readNote(VaultRegistry.get(), vaultId, relPath);
+      await NoteHistoryService.saveSnapshot(VaultRegistry.get(), vaultId, relPath, text, 'manual');
+      promptAction.showToast({ message: '已保存当前版本' });
+      return true;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, '手动历史留档失败 code=%{public}d message=%{public}s',
+        err.code, err.message);
+      return false;
+    }
+  }
+
+  private async deleteNoteHistoryEntry(entry: NoteHistoryEntry): Promise<boolean> {
+    try {
+      return await NoteHistoryService.deleteSnapshot(VaultRegistry.get(), this.noteHistoryVaultId,
+        this.noteHistoryRelPath, entry.id);
+    } catch (error) {
+      return false;
+    }
+  }
+
   /** 回收站视图「永久删除」（47.3）：确认弹窗即唯一保护，确认后真删，不进撤销。 */
   private openPurgeTrashDialog(relPath: string): void {    const display: string = noteDisplayNameOfPath(relPath);
     const slash: number = relPath.lastIndexOf('/');
@@ -7773,6 +7959,11 @@ struct Index {
       // 补齐 v1.55 55.3 登记的收藏空操作遗留）。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).removePaths(this.currentVaultId, [relPath]);
+      // v2.17：永久删除 → 历史一并清除（回收站移动/恢复不动历史，路径未变）。
+      void NoteHistoryService.discardPath(VaultRegistry.get(), this.currentVaultId, relPath, false)
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, '永久删除后历史清理失败 code=%{public}d', error.code);
+        });
       promptAction.showToast({ message: '已永久删除：' + display });
     } catch (error) {
       const err = error as BusinessError;
@@ -7836,6 +8027,14 @@ struct Index {
     if (outcome.succeeded.length > 0) {
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).removePaths(this.currentVaultId, outcome.succeeded);
+      // v2.17：清空成功的条目历史一并清除（失败条目仍在回收站，历史保留待恢复）。
+      for (let i: number = 0; i < outcome.succeeded.length; i++) {
+        void NoteHistoryService.discardPath(VaultRegistry.get(), this.currentVaultId,
+          outcome.succeeded[i], false)
+          .catch((error: BusinessError): void => {
+            hilog.warn(DOMAIN, TAG, '清空回收站后历史清理失败 code=%{public}d', error.code);
+          });
+      }
     }
     if (outcome.failed.length === 0) {
       promptAction.showToast({ message: '已清空回收站：永久删除 ' + outcome.succeeded.length + ' 篇笔记' });
@@ -7867,6 +8066,12 @@ struct Index {
       // 97.3（54.3 口径）：改名后收藏关系跟随新路径（与 Pin 陈旧条目口径 50.4 有意不同）。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      // v2.17：历史快照跟随新路径（同收藏 retarget 口径；目标已有历史由服务层合并）。
+      void NoteHistoryService.retarget(VaultRegistry.get(), this.currentVaultId,
+        relPath, mutation.path, isDir)
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, '改名后历史跟随失败 code=%{public}d', error.code);
+        });
       this.retargetCurrent(relPath, mutation.path, isDir);
       this.retargetRight(relPath, mutation.path, isDir);
       this.refreshFileTree();
@@ -7905,6 +8110,12 @@ struct Index {
       // 97.3（54.3 口径）：移动后收藏关系跟随新路径。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      // v2.17：历史快照跟随新路径（同收藏 retarget 口径；目标已有历史由服务层合并）。
+      void NoteHistoryService.retarget(VaultRegistry.get(), this.currentVaultId,
+        relPath, mutation.path, isDir)
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, '移动后历史跟随失败 code=%{public}d', error.code);
+        });
       this.retargetCurrent(relPath, mutation.path, isDir);
       this.retargetRight(relPath, mutation.path, isDir);
       this.revealPath = mutation.path;
@@ -9360,6 +9571,11 @@ struct Index {
             void this.openKnowledgeGraph(this.activeFilePath());
           })
       }
+      // v2.17 17.3：版本历史入口（「⋯」菜单，跟随激活栏，桌面 / 移动共用本菜单）。
+      this.MobileMoreMenuItem('noteHistory', 'archive', '版本历史',
+        this.activeFilePath().length > 0, (): void => {
+          this.openNoteHistoryDialog(this.activeNotePane());
+        })
       if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.activeFilePath().length > 0) {
         this.MobileMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {

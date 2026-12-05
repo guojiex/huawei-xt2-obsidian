@@ -1773,7 +1773,20 @@ SwipeEdgeEffect { None, Spring, FolderLockMode }
 - ⚠️ 待验：模拟器 / XT2 真机点外链应弹「选择打开方式」或拉起默认浏览器，而非在笔记页内加载网页；`entity.system.browsable`
   在无默认浏览器时的表现待实测。
 
+### L-24 ✅ ArkUI `ClickEvent` **没有 `stopPropagation()`**——点击命中即消费，不做 DOM 式冒泡（本机 API 26 SDK 声明 + arkts_check 实证，2026-12-05）
+
+- 背景：v2.17 `NoteHistoryDialog` 行尾恢复按钮原想调 `ClickEvent.stopPropagation()` 防「点按钮同时触发行点击」，
+  `arkts_check` 直接报方法不存在。
+- 本机 SDK 复核（API 26 `component/common.d.ts`）：`ClickEvent extends BaseEvent`，自有成员仅
+  `globalDisplayX / globalDisplayY / displayX / displayY / windowX / windowY / screenX / screenY / x / y / hand /
+  preventDefault`（继承 `BaseEvent` 的 `target / timestamp / source`）——**无 `stopPropagation`**。
+  `stopPropagation: () => void` 存在于 `HoverEvent` 与 `KeyEvent`，别与点击事件混淆。
+- 结论：ArkUI 的 `onClick` 不是 DOM 冒泡模型——命中子组件即消费，子组件点击不会触发父组件 `onClick`，
+  无需也无从 `stopPropagation`；确需「子点击让父也响应」用命中透传 `.hitTestBehavior(HitTestMode.None)`
+  （见 L-2）或 `onTouch` 自行分发。
+
 ---
+
 
 ## 落地决策表
 

@@ -15,6 +15,7 @@ export class VaultPathResolver {
    */
   private static readonly TRASH_SEG: string = 'trash';
   private static readonly DRAFTS_SEG: string = 'drafts';
+  private static readonly HISTORY_SEG: string = 'note-history';
   private static readonly SHARE_SEG: string = 'share';
   private static readonly ZIP_IMPORT_SEG: string = 'zip-import';
   private static readonly APP_BACKUP_EXPORT_SEG: string = 'app-backup-export';
@@ -105,8 +106,44 @@ export class VaultPathResolver {
 
   /** 草稿的根则由 `draftsRoot()` 给出（同样在 filesDir 下，属于 App 私有数据）。 */
   draftsVaultDir(vaultKey: string): string {
-    return this.draftsRoot() + '/' + this.requireSafeSegment(vaultKey);
+    return this.joinChecked(this.draftsRoot(), this.requireSafeSegment(vaultKey));
   }
+
+  /**
+   * v2.17 版本历史根：filesDir/note-history（App 私有，同 trash / drafts 先例，
+   * 不进库目录 —— 不污染 Git 同步 / 导出 / 外部授权）。
+   */
+  historyRoot(): string {
+    return this.context.filesDir + '/' + VaultPathResolver.HISTORY_SEG;
+  }
+
+  /** 单库历史根：按 vaultKey 分段（库改名 id 变、key 不变，历史仍可定位）。 */
+  historyVaultDir(vaultKey: string): string {
+    return this.historyRoot() + '/' + this.requireSafeSegment(vaultKey);
+  }
+
+  /**
+   * 单篇笔记的历史目录：note-history/<vaultKey>/<relPath>.h/。
+   * relPath 恒以 .md / .markdown 结尾，加 .h 后缀与任何笔记路径互不碰撞（单射）；
+   * 目录内由调用方放 index.json 与快照文件。
+   */
+  historyNoteDir(vaultKey: string, relPath: string): string {
+    if (relPath.length === 0) {
+      throw new Error('VaultPathResolver: 笔记历史路径不能为空');
+    }
+    return this.joinChecked(this.historyVaultDir(vaultKey), relPath) + '.h';
+  }
+
+  /** 历史目录内快照文件路径；snapshotName 由 NoteHistoryService 唯一生成并逐段校验。 */
+  resolveHistorySnapshot(vaultKey: string, relPath: string, snapshotName: string): string {
+    return this.historyNoteDir(vaultKey, relPath) + '/' + this.requireSafeSegment(snapshotName);
+  }
+
+  /** 目录级历史镜像根（改名 / 移动目录、永久删除目录子树时整棵搬 / 清）。 */
+  historySubtreeDir(vaultKey: string, dirRelPath: string): string {
+    return this.joinChecked(this.historyVaultDir(vaultKey), dirRelPath);
+  }
+
 
   /** 同 draftsVaultDir：草稿也在库外，按 vaultKey 分段，改名后仍能找回未恢复的草稿。 */
   draftDirectory(vaultKey: string, relativeDirectory: string): string {

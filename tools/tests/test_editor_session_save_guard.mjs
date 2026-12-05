@@ -85,6 +85,8 @@ function createHarness(options = {}) {
       async clearIfMatches(...args) { calls.push(['draft-clear', ...args.slice(1)]); }
     },
     VaultRegistry: { get: () => ({}) },
+    // v2.17：保存成功后自动留档历史快照 —— 静默 mock，不进 calls / writes 断言。
+    NoteHistoryService: { async saveSnapshot() { return true; } },
     WorkspaceEditGuard: { clear() {} },
     shouldShowSaveFeedback: () => false,
     promptAction: { showToast() {} },

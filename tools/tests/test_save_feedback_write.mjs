@@ -60,6 +60,8 @@ function createHarness(options = {}) {
     DOMAIN: 0,
     TAG: 'test',
     VaultRegistry: { get: () => ({}) },
+    // v2.17：保存成功后自动留档历史快照 —— 静默 mock，不进 calls 断言。
+    NoteHistoryService: { async saveSnapshot() { return true; } },
     NoteService: {
       async saveNote(registry, vaultId, path, content, expectedContent) {
         calls.push('write');

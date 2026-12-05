@@ -739,7 +739,8 @@ export class VaultRegistry implements SearchVaultRegistry {
   private removePrivateData(target: VaultEntry): void {
     const dirs: string[] = [
       this.resolver.trashDir(target.vaultKey),
-      this.resolver.draftsVaultDir(target.vaultKey)
+      this.resolver.draftsVaultDir(target.vaultKey),
+      this.resolver.historyVaultDir(target.vaultKey)
     ];
     for (let i = 0; i < dirs.length; i++) {
       try {
@@ -822,6 +823,26 @@ export class VaultRegistry implements SearchVaultRegistry {
 
   absoluteDraftIn(vaultId: string, relativePath: string): string {
     return this.resolver.resolveDraft(this.vaultKeyOf(vaultId), relativePath);
+  }
+
+  /** v2.17：单篇笔记的历史目录（App 私有；转发唯一解析器）。 */
+  historyNoteDirOf(vaultId: string, relativePath: string): string {
+    return this.resolver.historyNoteDir(this.vaultKeyOf(vaultId), relativePath);
+  }
+
+  /** v2.17：历史目录内快照文件路径（转发唯一解析器）。 */
+  resolveHistorySnapshotIn(vaultId: string, relativePath: string, snapshotName: string): string {
+    return this.resolver.resolveHistorySnapshot(this.vaultKeyOf(vaultId), relativePath, snapshotName);
+  }
+
+  /** v2.17：单库历史根（按 vaultKey 分段；孤儿清理 / 删库私有数据清理用）。 */
+  historyVaultDirOf(vaultId: string): string {
+    return this.resolver.historyVaultDir(this.vaultKeyOf(vaultId));
+  }
+
+  /** v2.17：目录级历史镜像根（目录改名 / 移动 / 永久删除时整棵搬 / 清）。 */
+  historySubtreeDirOf(vaultId: string, dirRelPath: string): string {
+    return this.resolver.historySubtreeDir(this.vaultKeyOf(vaultId), dirRelPath);
   }
 
   /**

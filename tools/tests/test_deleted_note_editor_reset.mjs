@@ -28,6 +28,8 @@ function createHarness(options = {}) {
   const context = vm.createContext({
     module: { exports: {} },
     VaultRegistry: { get: () => ({}) },
+    // v2.17：doDeletePath 成功后联动清理目录历史快照 —— 静默 mock，不进 calls 断言。
+    NoteHistoryService: { async discardPath() {} },
     NoteService: {
       async deletePath(_registry, vaultId, path) {
         calls.push(`delete:${vaultId}:${path}`);
