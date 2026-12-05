@@ -177,6 +177,33 @@ export class NoteImageService {
   }
 
   /**
+   * v2.23 23.4：无笔记上下文保存增强图 —— 原图同目录、`原名_增强` 唯一命名
+   * （重名追加 -2/-3 序号）、writeNewBinary 写入校验、失败清理半成品；原文件不动。
+   * 返回新图库内相对路径（调用方落文搜图索引 + toast）。
+   */
+  static async saveEnhancedImageNextToOriginal(registry: VaultRegistry, vaultId: string,
+    imageRelPath: string, bytes: Uint8Array, extension: string): Promise<string> {
+    if (imageRelPath.length === 0 || bytes.length === 0) {
+      throw new Error('图片数据为空，未保存');
+    }
+    const dir: string = NoteImageService.parentDirectory(imageRelPath);
+    const prefix: string = dir.length > 0 ? dir + '/' : '';
+    const fileName: string = imageRelPath.substring(prefix.length);
+    const dot: number = fileName.lastIndexOf('.');
+    const stem: string = dot > 0 ? fileName.substring(0, dot) : fileName;
+    const access: VaultAccess = registry.accessFor(vaultId);
+    let candidate: string = stem + '_增强.' + extension;
+    let sequence: number = 2;
+    while (NoteImageService.pathExists(registry, vaultId, prefix + candidate)) {
+      candidate = stem + '_增强-' + sequence.toString() + '.' + extension;
+      sequence++;
+    }
+    const assetPath: string = prefix + candidate;
+    await access.writeNewBinary(assetPath, new InMemoryImageBinarySource(bytes));
+    return assetPath;
+  }
+
+  /**
    * v2.14 14.2/14.6：内存图片字节按 v1.3 附件管线语义落库（粘贴图片 / 拍照 / 超分共用）——
    * 同目录 `attachments/`、`image-<毫秒时间戳>-<进程内序号>` 唯一命名（有源文件名时沿用
    * 「生成名 + 原名」规则，displayName 空串退化为纯生成名）、writeNewBinary 写入校验。

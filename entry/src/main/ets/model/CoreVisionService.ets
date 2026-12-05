@@ -85,55 +85,81 @@ export class CoreVisionService {
     }
   }
 
-  /** 图像超分（15.3）：返回增强结果预览（data URI + 内存句柄），原文件不动。失败抛 Error。 */
+  /** 图像超分（15.3）：沙箱绝对路径 → 增强结果预览（data URI + 内存句柄），原文件不动。失败抛 Error。 */
   static async enhanceImage(absolutePath: string, preferPng: boolean): Promise<SuperResPreview> {
     return await CoreVisionService.SR_QUEUE.run(async (): Promise<SuperResPreview> => {
       const source: image.ImageSource = image.createImageSource(absolutePath);
-      let inputPixelMap: image.PixelMap | null = null;
-      let enhanced: image.PixelMap | null = null;
       try {
-        const info: image.ImageInfo = await source.getImageInfo();
-        if (!CoreVisionLogic.isSuperResEligible(info.size.width, info.size.height)) {
-          throw new Error('图片尺寸超出增强范围');
-        }
-        const decodingOptions: image.DecodingOptions = {
-          desiredPixelFormat: image.PixelMapFormat.RGBA_8888
-        };
-        inputPixelMap = await source.createPixelMap(decodingOptions);
-        const analyzer: imageSuperResolution.ImageSRAnalyzer =
-          await imageSuperResolution.ImageSRAnalyzer.create();
-        let response: imageSuperResolution.ISPResponse;
-        try {
-          const inputData: visionBase.InputData = { pixelMap: inputPixelMap };
-          const request: visionBase.Request = { inputData: inputData };
-          response = await analyzer.process(request);
-        } finally {
-          await analyzer.destroy();
-        }
-        enhanced = response.pixelMap;
-        const enhancedInfo: image.ImageInfo = await enhanced.getImageInfo();
-        const dataUri: string = await CoreVisionService.encodePixelMapToDataUri(enhanced, preferPng);
-        const pixelMapId: number = CoreVisionService.nextPixelMapId;
-        CoreVisionService.nextPixelMapId++;
-        CoreVisionService.pendingPixelMaps.set(pixelMapId, enhanced);
-        const preview: SuperResPreview = {
-          dataUri: dataUri,
-          pixelMapId: pixelMapId,
-          width: enhancedInfo.size.width,
-          height: enhancedInfo.size.height
-        };
-        enhanced = null;
-        return preview;
+        return await CoreVisionService.enhanceFromSource(source, preferPng);
       } finally {
-        if (enhanced !== null) {
-          await enhanced.release();
-        }
-        if (inputPixelMap !== null) {
-          await inputPixelMap.release();
-        }
         await source.release();
       }
     });
+  }
+
+  /**
+   * 图像超分字节入口（v2.23 23.4）：readBytes 字节 → 增强结果预览，原文件不动。
+   * 外部授权库无绝对路径，统一 VaultAccess.readBytes 后走本入口（硬约束 14，不按 rootKind 分叉）。
+   * 与路径版共用 SR_QUEUE（Kit 不支持同进程并发同一特性，AQ4）。失败抛 Error。
+   */
+  static async enhanceImageFromBytes(buffer: ArrayBuffer,
+    preferPng: boolean): Promise<SuperResPreview> {
+    return await CoreVisionService.SR_QUEUE.run(async (): Promise<SuperResPreview> => {
+      const source: image.ImageSource = image.createImageSource(buffer);
+      try {
+        return await CoreVisionService.enhanceFromSource(source, preferPng);
+      } finally {
+        await source.release();
+      }
+    });
+  }
+
+  /** 超分共用管线：尺寸门槛 → RGBA 解码 → create/process/destroy → data URI + 内存句柄登记。 */
+  private static async enhanceFromSource(source: image.ImageSource,
+    preferPng: boolean): Promise<SuperResPreview> {
+    let inputPixelMap: image.PixelMap | null = null;
+    let enhanced: image.PixelMap | null = null;
+    try {
+      const info: image.ImageInfo = await source.getImageInfo();
+      if (!CoreVisionLogic.isSuperResEligible(info.size.width, info.size.height)) {
+        throw new Error('图片尺寸超出增强范围');
+      }
+      const decodingOptions: image.DecodingOptions = {
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+      };
+      inputPixelMap = await source.createPixelMap(decodingOptions);
+      const analyzer: imageSuperResolution.ImageSRAnalyzer =
+        await imageSuperResolution.ImageSRAnalyzer.create();
+      let response: imageSuperResolution.ISPResponse;
+      try {
+        const inputData: visionBase.InputData = { pixelMap: inputPixelMap };
+        const request: visionBase.Request = { inputData: inputData };
+        response = await analyzer.process(request);
+      } finally {
+        await analyzer.destroy();
+      }
+      enhanced = response.pixelMap;
+      const enhancedInfo: image.ImageInfo = await enhanced.getImageInfo();
+      const dataUri: string = await CoreVisionService.encodePixelMapToDataUri(enhanced, preferPng);
+      const pixelMapId: number = CoreVisionService.nextPixelMapId;
+      CoreVisionService.nextPixelMapId++;
+      CoreVisionService.pendingPixelMaps.set(pixelMapId, enhanced);
+      const preview: SuperResPreview = {
+        dataUri: dataUri,
+        pixelMapId: pixelMapId,
+        width: enhancedInfo.size.width,
+        height: enhancedInfo.size.height
+      };
+      enhanced = null;
+      return preview;
+    } finally {
+      if (enhanced !== null) {
+        await enhanced.release();
+      }
+      if (inputPixelMap !== null) {
+        await inputPixelMap.release();
+      }
+    }
   }
 
   /** 取走增强结果用于保存（保存失败必须归还，见 discardEnhancedPixelMap）。 */

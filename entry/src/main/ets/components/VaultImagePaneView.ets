@@ -10,17 +10,24 @@
  *   image.createImageSource(ArrayBuffer)（SDK 重载已核实）→ createPixelMap；
  *   失败给可重试提示，不留半开视图。
  * - 手势：双指捏合缩放（1x–5x）+ 双击 1x / 2.5x 切换（api_notes W 组结论沿用）。
- * - v2.23「提取文字」：顶栏 OCR 入口 → CoreVisionService.recognizeImageTextFromBytes
- *   （readBytes 字节，外部库无绝对路径同路）→ 底部结果面板就地展示 + 复制；
- *   无笔记上下文，「插入笔记 / 增强清晰度」等笔记耦合动作不进本视图（需求 §4）。
- * - 隐私红线：文件名 / 路径 / 识别文本不进日志（硬约束 16），失败只记阶段。
+ * - v2.23 图片工具箱（2026-12-05 重设计）：图片区上方工具行「提取文字 / 增强清晰度」，
+ *   结果按原型 .image-tool-panel 卡片语言（bg_secondary 盒 + line 描边 + Radius.control）
+ *   呈现在视图底部；主操作 brand/on_brand 胶囊按钮（.utility-actions/.primary 映射）。
+ *   - 提取文字（23.1-23.3）：readBytes → recognizeImageTextFromBytes → 卡片展示 + 复制。
+ *   - 增强清晰度（23.4）：readBytes → enhanceImageFromBytes → 预览（data URI）→
+ *     确认另存原图同目录（saveEnhancedImageNextToOriginal，原名_增强 唯一命名），
+ *     原文件不动、不更新引用（无笔记上下文）；取消 / 关闭即释放增强 PixelMap。
+ *   - 无笔记上下文，「插入笔记」等笔记耦合动作不进本视图（需求 §4）。
+ * - 隐私红线：文件名 / 路径 / 识别文本 / 增强结果不进日志（硬约束 16），失败只记阶段。
  */
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { VaultRegistry } from '../model/VaultRegistry';
-import { CoreVisionService } from '../model/CoreVisionService';
+import { CoreVisionService, SuperResPreview } from '../model/CoreVisionService';
+import { NoteImageService } from '../model/NoteImageService';
+import { VisionIndexSync } from '../model/VisionIndexSync';
 import { Icon } from '../common/Icons';
 import { Space, Radius, FontSize, Size } from '../common/Tokens';
 
@@ -45,24 +52,36 @@ export struct VaultImagePaneView {
   @State private zoom: number = 1;
   /** 捏合会话起点缩放（onActionStart 记录，onActionUpdate 相对它乘 event.scale）。 */
   @State private zoomBase: number = 1;
-  /** v2.23 23.2：OCR 识别中（顶栏加载态 + 防重入守卫）。 */
+  /** v2.23 23.2：OCR 识别中（工具按钮加载态 + 防重入守卫）。 */
   @State private ocrRunning: boolean = false;
   /** v2.23 23.2：识别结果（空串 + 面板开 = 「未识别到文字」占位）。 */
   @State private ocrText: string = '';
   /** v2.23 23.2：结果面板开合（换图 / 重试即关）。 */
   @State private ocrPanelOpen: boolean = false;
+  /** v2.23 23.4：超分增强中（工具按钮加载态 + 防重入守卫）。 */
+  @State private srRunning: boolean = false;
+  /** v2.23 23.4：增强结果预览（data URI + 内存句柄）；换图 / 取消 / 保存即清。 */
+  @State private srPreview: SuperResPreview | null = null;
+  /** v2.23 23.4：增强预览面板开合。 */
+  @State private srPanelOpen: boolean = false;
+  /** v2.23 23.4：增强图落库中（保存按钮防重入 + 文案切换）。 */
+  @State private srSaving: boolean = false;
+  /** 视图已卸载：异步续体据此丢弃结果（防换图 / 卸载后污染状态、泄漏句柄）。 */
+  private disposed: boolean = false;
 
   aboutToAppear(): void {
     this.decodeImage();
   }
 
-  /** @Watch 回调：relPath 变化（换图）即整程重解码并清识别结果。 */
+  /** @Watch 回调：relPath 变化（换图）即整程重解码并清工具结果。 */
   onRelPathChange(): void {
     this.decodeImage();
   }
 
   aboutToDisappear(): void {
-    // PixelMap 是 native 资源，视图卸载即释放（Image 已随组件树销毁，无引用）。
+    this.disposed = true;
+    // 增强结果句柄先归还（防泄漏），再释放解码 PixelMap（native 资源，Image 已随组件树销毁）。
+    this.cancelSuperRes();
     if (this.pixelMap !== null) {
       const pm: image.PixelMap = this.pixelMap;
       this.pixelMap = null;
@@ -76,15 +95,23 @@ export struct VaultImagePaneView {
     return idx >= 0 ? this.relPath.substring(idx + 1) : this.relPath;
   }
 
+  /** 当前图片扩展名（小写、不含点；无扩展名返回空串）→ 超分保存格式选择。 */
+  private currentExtension(): string {
+    const name: string = this.fileName();
+    const dot: number = name.lastIndexOf('.');
+    return dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+  }
+
   /** 读字节 → 解码 PixelMap。读文件抛异常（缺文件 / 授权失效）与解码失败同走失败态。 */
   private decodeImage(): void {
     this.pixelMap = null;
     this.failed = false;
     this.zoom = 1;
-    // v2.23：换图 / 重试即清识别结果（结果只属于当前这张图）。
+    // v2.23：换图 / 重试即清工具结果（结果只属于当前这张图；增强句柄同步归还）。
     this.ocrRunning = false;
     this.ocrText = '';
     this.ocrPanelOpen = false;
+    this.cancelSuperRes();
     if (this.vaultId.length === 0 || this.relPath.length === 0) {
       this.failed = true;
       return;
@@ -113,26 +140,35 @@ export struct VaultImagePaneView {
   }
 
   /**
-   * v2.23 23.1/23.2：顶栏「提取文字」—— readBytes 字节 → 字节入口 OCR → 结果面板。
-   * 失败 toast 通用文案（细节不跨隐私红线，硬约束 16），原图零变化。
+   * v2.23 23.1/23.2：工具行「提取文字」—— readBytes 字节 → 字节入口 OCR → 结果卡片。
+   * 换图 / 卸载后续体丢弃结果（requestRelPath 守卫）；失败 toast 通用文案
+   * （细节不跨隐私红线，硬约束 16），原图零变化。
    */
   private async runOcr(): Promise<void> {
     if (this.ocrRunning || this.pixelMap === null) {
       return;
     }
+    const requestRelPath: string = this.relPath;
     this.ocrRunning = true;
+    // 工具面板互斥：打开 OCR 即收起增强面板（增强预览保留在内存，可随时重开）。
+    this.srPanelOpen = false;
     try {
       const access = VaultRegistry.get().accessFor(this.vaultId);
       const bytes: Uint8Array = access.readBytes(this.relPath);
       const buffer: ArrayBuffer =
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       const text: string = await CoreVisionService.recognizeImageTextFromBytes(buffer);
+      if (this.disposed || this.relPath !== requestRelPath) {
+        return;
+      }
       this.ocrText = text;
       this.ocrPanelOpen = true;
     } catch (error) {
       const err = error as BusinessError;
       hilog.error(VIEW_DOMAIN, VIEW_TAG, '图片文字识别失败：%{public}d', err.code);
-      promptAction.showToast({ message: '识别失败，请重试' });
+      if (!this.disposed && this.relPath === requestRelPath) {
+        promptAction.showToast({ message: '识别失败，请重试' });
+      }
     } finally {
       this.ocrRunning = false;
     }
@@ -152,9 +188,108 @@ export struct VaultImagePaneView {
     }
   }
 
+  /**
+   * v2.23 23.4：工具行「增强清晰度」—— readBytes 字节 → 字节入口超分 → 预览卡片。
+   * 已有增强结果时只重开面板（不重算）；换图 / 卸载后续体归还句柄防泄漏。
+   */
+  private async runSuperRes(): Promise<void> {
+    if (this.srRunning || this.srSaving || this.pixelMap === null) {
+      return;
+    }
+    if (this.srPreview !== null) {
+      this.ocrPanelOpen = false;
+      this.srPanelOpen = true;
+      return;
+    }
+    const requestRelPath: string = this.relPath;
+    this.srRunning = true;
+    // 工具面板互斥：增强期间收起 OCR 面板。
+    this.ocrPanelOpen = false;
+    try {
+      const access = VaultRegistry.get().accessFor(this.vaultId);
+      const bytes: Uint8Array = access.readBytes(this.relPath);
+      const buffer: ArrayBuffer =
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const preferPng: boolean = this.currentExtension() === 'png';
+      const preview: SuperResPreview =
+        await CoreVisionService.enhanceImageFromBytes(buffer, preferPng);
+      if (this.disposed || this.relPath !== requestRelPath) {
+        void CoreVisionService.discardEnhancedPixelMap(preview.pixelMapId);
+        return;
+      }
+      this.srPreview = preview;
+      this.srPanelOpen = true;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(VIEW_DOMAIN, VIEW_TAG, '图片增强失败：%{public}d', err.code);
+      if (!this.disposed && this.relPath === requestRelPath) {
+        promptAction.showToast({ message: '增强失败，请重试' });
+      }
+    } finally {
+      this.srRunning = false;
+    }
+  }
+
+  /** v2.23 23.4：取消增强（面板关闭 / 换图 / 卸载共用）—— 归还并释放增强句柄。 */
+  private cancelSuperRes(): void {
+    const preview: SuperResPreview | null = this.srPreview;
+    this.srPreview = null;
+    this.srPanelOpen = false;
+    if (preview !== null) {
+      void CoreVisionService.discardEnhancedPixelMap(preview.pixelMapId);
+    }
+  }
+
+  /**
+   * v2.23 23.4：确认保存 —— takeEnhancedBytes（句柄即取即释放）→ 原图同目录
+   * 原名_增强 唯一命名另存 → 文搜图索引 → toast。原文件不动、不更新引用（无笔记上下文）。
+   * 保存失败时句柄已消耗，面板关闭让用户重新增强（原图始终零变化）。
+   */
+  private async confirmSuperRes(): Promise<void> {
+    const preview: SuperResPreview | null = this.srPreview;
+    if (preview === null || this.srSaving) {
+      return;
+    }
+    const requestRelPath: string = this.relPath;
+    this.srSaving = true;
+    try {
+      const preferPng: boolean = this.currentExtension() === 'png';
+      const extension: string = preferPng ? 'png' : 'jpg';
+      const bytes: Uint8Array =
+        await CoreVisionService.takeEnhancedBytes(preview.pixelMapId, preferPng);
+      if (bytes.length === 0) {
+        this.srPreview = null;
+        this.srPanelOpen = false;
+        if (!this.disposed) {
+          promptAction.showToast({ message: '增强结果已失效，请重新增强' });
+        }
+        return;
+      }
+      const registry: VaultRegistry = VaultRegistry.get();
+      const assetPath: string = await NoteImageService.saveEnhancedImageNextToOriginal(
+        registry, this.vaultId, requestRelPath, bytes, extension);
+      this.srPreview = null;
+      this.srPanelOpen = false;
+      VisionIndexSync.indexImageSilently(registry, this.vaultId, assetPath);
+      if (!this.disposed) {
+        promptAction.showToast({ message: '已保存增强图' });
+      }
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(VIEW_DOMAIN, VIEW_TAG, '增强图保存失败：%{public}d', err.code);
+      this.srPreview = null;
+      this.srPanelOpen = false;
+      if (!this.disposed) {
+        promptAction.showToast({ message: '保存增强图失败，请重新增强后再试' });
+      }
+    } finally {
+      this.srSaving = false;
+    }
+  }
+
   build() {
     Column() {
-      // 顶部信息栏：文件名 + 提取文字 + 关闭（21.2：读屏可用——纯图标按钮自带名称）。
+      // 顶部信息栏：文件名 + 关闭（21.2：读屏可用——纯图标按钮自带名称）。
       Row({ space: Space.s2 }) {
         Icon('image', Space.s5, $r('app.color.text_secondary'))
         Text(this.fileName())
@@ -163,27 +298,6 @@ export struct VaultImagePaneView {
           .layoutWeight(1)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        // v2.23 23.2：提取文字入口（识别中加载态 + 防重入）。
-        Row() {
-          if (this.ocrRunning) {
-            LoadingProgress()
-              .width(Space.s4)
-              .height(Space.s4)
-              .color($r('app.color.brand'))
-          } else {
-            Text('提取文字')
-              .fontSize(FontSize.body2)
-              .fontColor($r('app.color.brand'))
-          }
-        }
-        .height(Size.touch)
-        .padding({ left: Space.s3, right: Space.s3 })
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .borderRadius(Radius.control)
-        .enabled(this.pixelMap !== null && !this.ocrRunning)
-        .onClick((): void => { void this.runOcr(); })
-        .accessibilityText(this.ocrRunning ? '正在识别文字' : '提取文字')
         Row() {
           Icon('close', Space.s5, $r('app.color.text_secondary'))
         }
@@ -197,6 +311,56 @@ export struct VaultImagePaneView {
       }
       .width('100%')
       .padding({ left: Space.s3, right: Space.s2, top: Space.s2, bottom: Space.s2 })
+
+      // v2.23 工具行（原型 .image-viewer-tools）：解码成功才出现；胶囊按钮、
+      // 运行态 LoadingProgress、面板开时高亮品牌色。
+      if (this.pixelMap !== null) {
+        Row({ space: Space.s2 }) {
+          Row({ space: Space.s1 }) {
+            if (this.ocrRunning) {
+              LoadingProgress()
+                .width(Space.s4)
+                .height(Space.s4)
+                .color($r('app.color.brand'))
+            }
+            Text('提取文字')
+              .fontSize(FontSize.body2)
+              .fontColor(this.ocrPanelOpen ? $r('app.color.brand') : $r('app.color.text_primary'))
+          }
+          .height(Size.touch)
+          .padding({ left: Space.s4, right: Space.s4 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .borderRadius(Radius.full)
+          .backgroundColor($r('app.color.bg_secondary'))
+          .enabled(!this.ocrRunning)
+          .onClick((): void => { void this.runOcr(); })
+          .accessibilityText(this.ocrRunning ? '正在识别文字' : '提取文字')
+
+          Row({ space: Space.s1 }) {
+            if (this.srRunning) {
+              LoadingProgress()
+                .width(Space.s4)
+                .height(Space.s4)
+                .color($r('app.color.brand'))
+            }
+            Text('增强清晰度')
+              .fontSize(FontSize.body2)
+              .fontColor(this.srPanelOpen ? $r('app.color.brand') : $r('app.color.text_primary'))
+          }
+          .height(Size.touch)
+          .padding({ left: Space.s4, right: Space.s4 })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .borderRadius(Radius.full)
+          .backgroundColor($r('app.color.bg_secondary'))
+          .enabled(!this.srRunning && !this.srSaving)
+          .onClick((): void => { void this.runSuperRes(); })
+          .accessibilityText(this.srRunning ? '正在增强图片' : '增强清晰度')
+        }
+        .width('100%')
+        .padding({ left: Space.s3, right: Space.s3, top: Space.s2 })
+      }
 
       // clip：scale 是绘制变换不参与布局，放大后的 Image 会越出本栏边界
       // 盖到同层左栏文件列表上（W 组缩放结论 + 根 Stack 兄弟绘制顺序），必须裁剪。
@@ -252,57 +416,132 @@ export struct VaultImagePaneView {
       .width('100%')
       .clip(true)
 
-      // v2.23 23.2：识别结果面板（视图底部，不遮顶栏；换图 / 重试即关）。
+      // v2.23 23.2：识别结果卡片（原型 .image-tool-panel：bg_secondary 盒 + line 描边
+      // + Radius.control；主操作 brand/on_brand 胶囊）。换图 / 重试即关。
       if (this.ocrPanelOpen) {
-        Column({ space: Space.s3 }) {
-          Row({ space: Space.s2 }) {
-            Text('识别结果')
-              .fontSize(FontSize.body2)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-              .layoutWeight(1)
-            Row() {
-              Icon('close', Space.s5, $r('app.color.text_secondary'))
-            }
-            .width(Size.touch)
-            .height(Size.touch)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .borderRadius(Radius.icon)
-            .onClick((): void => { this.ocrPanelOpen = false; })
-            .accessibilityText('关闭识别结果')
-          }
-          .width('100%')
-          Scroll() {
-            Column() {
-              if (this.ocrText.length > 0) {
-                Text(this.ocrText)
-                  .fontSize(FontSize.body2)
-                  .fontColor($r('app.color.text_primary'))
-              } else {
-                Text('未识别到文字')
-                  .fontSize(FontSize.body2)
-                  .fontColor($r('app.color.text_tertiary'))
+        Column() {
+          Column({ space: Space.s3 }) {
+            Row({ space: Space.s2 }) {
+              Text('识别结果')
+                .fontSize(FontSize.body2)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+                .layoutWeight(1)
+              Row() {
+                Icon('close', Space.s5, $r('app.color.text_secondary'))
               }
+              .width(Size.touch)
+              .height(Size.touch)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(Radius.icon)
+              .onClick((): void => { this.ocrPanelOpen = false; })
+              .accessibilityText('关闭识别结果')
             }
             .width('100%')
-            .alignItems(HorizontalAlign.Start)
+            Scroll() {
+              Column() {
+                if (this.ocrText.length > 0) {
+                  Text(this.ocrText)
+                    .fontSize(FontSize.body2)
+                    .fontColor($r('app.color.text_primary'))
+                } else {
+                  Text('未识别到文字')
+                    .fontSize(FontSize.body2)
+                    .fontColor($r('app.color.text_tertiary'))
+                }
+              }
+              .width('100%')
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: '30%' })
+            .edgeEffect(EdgeEffect.Spring)
+            .scrollBar(BarState.Auto)
+            Button('复制文字')
+              .width('100%')
+              .height(Size.touch)
+              .fontSize(FontSize.body2)
+              .backgroundColor($r('app.color.brand'))
+              .fontColor($r('app.color.on_brand'))
+              .borderRadius(Radius.full)
+              .enabled(this.ocrText.length > 0)
+              .onClick((): void => { void this.copyOcrText(); })
           }
           .width('100%')
-          .constraintSize({ maxHeight: '30%' })
-          .edgeEffect(EdgeEffect.Spring)
-          .scrollBar(BarState.Auto)
-          Button('复制')
-            .width('100%')
-            .height(Size.touch)
-            .fontSize(FontSize.body2)
-            .enabled(this.ocrText.length > 0)
-            .onClick((): void => { void this.copyOcrText(); })
+          .padding(Space.s3)
+          .borderRadius(Radius.control)
+          .backgroundColor($r('app.color.bg_secondary'))
+          .border({ width: 1, color: $r('app.color.line') })
         }
         .width('100%')
-        .padding({ left: Space.s4, right: Space.s4, top: Space.s3, bottom: Space.s3 })
-        .backgroundColor($r('app.color.bg_card'))
-        .border({ width: { top: 0.5 }, color: $r('app.color.line') })
+        .padding({ left: Space.s3, right: Space.s3, bottom: Space.s3 })
+      }
+
+      // v2.23 23.4：增强预览卡片（同一 .image-tool-panel 设计语言）。
+      if (this.srPanelOpen) {
+        Column() {
+          Column({ space: Space.s3 }) {
+            Row({ space: Space.s2 }) {
+              Text('增强预览')
+                .fontSize(FontSize.body2)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary'))
+                .layoutWeight(1)
+              Row() {
+                Icon('close', Space.s5, $r('app.color.text_secondary'))
+              }
+              .width(Size.touch)
+              .height(Size.touch)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(Radius.icon)
+              .onClick((): void => { this.cancelSuperRes(); })
+              .accessibilityText('取消增强')
+            }
+            .width('100%')
+            if (this.srPreview !== null) {
+              Image(this.srPreview.dataUri)
+                .width('100%')
+                .objectFit(ImageFit.Contain)
+                .constraintSize({ maxHeight: '32%' })
+                .borderRadius(Radius.control)
+                .clip(true)
+                .draggable(false)
+            }
+            Text('保存后在原图同目录生成新图片，原图保留不变。')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.text_tertiary'))
+            Row({ space: Space.s2 }) {
+              Button('取消')
+                .layoutWeight(1)
+                .height(Size.touch)
+                .fontSize(FontSize.body2)
+                .backgroundColor($r('app.color.bg_card'))
+                .fontColor($r('app.color.text_primary'))
+                .borderRadius(Radius.full)
+                .enabled(!this.srSaving)
+                .onClick((): void => { this.cancelSuperRes(); })
+              Button(this.srSaving ? '保存中…' : '保存增强版')
+                .layoutWeight(1)
+                .height(Size.touch)
+                .fontSize(FontSize.body2)
+                .backgroundColor($r('app.color.brand'))
+                .fontColor($r('app.color.on_brand'))
+                .borderRadius(Radius.full)
+                .enabled(!this.srSaving)
+                .onClick((): void => { void this.confirmSuperRes(); })
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding(Space.s3)
+          .borderRadius(Radius.control)
+          .backgroundColor($r('app.color.bg_secondary'))
+          .border({ width: 1, color: $r('app.color.line') })
+        }
+        .width('100%')
+        .padding({ left: Space.s3, right: Space.s3, bottom: Space.s3 })
       }
     }
     .width('100%')
