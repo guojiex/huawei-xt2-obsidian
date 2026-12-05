@@ -653,26 +653,82 @@ export struct SettingsView {
     .border(showDivider ? { width: { bottom: 1 }, color: $r('app.color.line') } : { width: 0 })
   }
 
-  /** v1.65 65.5：轮换档位分段按钮；档位与标签真源在 ScreenSaver token，单屏四档均可点。 */
+  /**
+   * v2 .hs-row（值行）：56 行框 + padding 8/16，标题 body1、值 body2 右对齐。
+   * 区别于 .hs-facts 的 InfoRow（12px 行距）：这是与卡片同规格的独立行。
+   */
   @Builder
-  ScreenSaverIntervalRow() {
-    Row({ space: Space.s1 }) {
-      ForEach(ScreenSaver.intervalOptions, (ms: number, index: number) => {
-        Text(ScreenSaver.intervalShortLabels[index])
-          .fontSize(FontSize.body2)
-          .fontColor(this.screenSaverIntervalMs === ms
-            ? $r('app.color.bg_card') : $r('app.color.text_primary'))
-          .textAlign(TextAlign.Center)
-          .layoutWeight(1)
-          .constraintSize({ minHeight: Size.touch })
-          .borderRadius(Radius.full)
-          .backgroundColor(this.screenSaverIntervalMs === ms
-            ? $r('app.color.brand') : $r('app.color.bg_secondary'))
-          .accessibilityText(ScreenSaver.intervalLabels[index])
-          .onClick((): void => { this.onScreenSaverIntervalChange(ms); })
-      }, (ms: number): string => 'screensaver-interval-' + ms)
+  SettingValueRow(label: string, value: string) {
+    Row({ space: Space.s3 }) {
+      Text(label)
+        .fontSize(FontSize.body1)
+        .fontColor($r('app.color.text_primary'))
+      Text(value)
+        .fontSize(FontSize.body2)
+        .fontColor($r('app.color.text_secondary'))
+        .layoutWeight(1)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .textAlign(TextAlign.End)
     }
     .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ minHeight: Size.hsRowMinH })
+    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+  }
+
+  /**
+   * v1.65 65.5（2026-12-05 重设计）：轮换档位改为「行 + 右侧下拉」，
+   * 与原型 v2「显示主题」同款 .hs-select；档位与标签真源在 ScreenSaver token。
+   */
+  @Builder
+  ScreenSaverIntervalRow() {
+    Row({ space: Space.s3 }) {
+      Column({ space: Space.s1 }) {
+        Text('名言轮换间隔')
+          .fontSize(FontSize.body1)
+          .fontColor($r('app.color.text_primary'))
+        Text('从右上角「…」进入屏保 / 台历；点击页面任意处返回笔记。')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Select(this.screenSaverIntervalOptions())
+        .selected(this.screenSaverIntervalIndex())
+        .value(this.screenSaverIntervalLabel())
+        .fontColor($r('app.color.text_secondary'))
+        .font({ size: FontSize.body2 })
+        .backgroundColor(Color.Transparent)
+        .onSelect((index: number, _text: string): void => {
+          if (index >= 0 && index < ScreenSaver.intervalOptions.length) {
+            this.onScreenSaverIntervalChange(ScreenSaver.intervalOptions[index]);
+          }
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    // v2 .hs-row：min-height 56 + padding s2 s4，行内容距卡片缘 16
+    .constraintSize({ minHeight: Size.hsRowMinH })
+    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+  }
+
+  /** 下拉选项 = ScreenSaver.intervalLabels（「不轮换」比旧分段按钮的「不换」语境更完整）。 */
+  private screenSaverIntervalOptions(): SelectOption[] {
+    const options: SelectOption[] = [];
+    for (let i = 0; i < ScreenSaver.intervalLabels.length; i++) {
+      options.push({ value: ScreenSaver.intervalLabels[i] });
+    }
+    return options;
+  }
+
+  private screenSaverIntervalIndex(): number {
+    const index = ScreenSaver.intervalOptions.indexOf(this.screenSaverIntervalMs);
+    return index >= 0 ? index : 0;
+  }
+
+  private screenSaverIntervalLabel(): string {
+    return ScreenSaver.intervalLabels[this.screenSaverIntervalIndex()];
   }
 
   build() {
@@ -842,8 +898,9 @@ export struct SettingsView {
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
-        // v2 .settings-content.hs h3：margin s1 0 s4
-        .margin({ top: Space.s1, bottom: Space.s4 })
+        // v2 h3 margin s1 0 s4 + 首组标题 top s5：CSS 竖向 margin 折叠取 max(16,20)=20，
+        // ArkUI 不折叠，这里去掉 bottom、用标题的 s5 顶距还原 20px
+        .margin({ top: Space.s1 })
         .focusable(true)
         // v1.32 32.8：程序化聚焦的非交互元素仅键盘遍历时显示品牌蓝焦点环（原型 [tabindex="-1"]:focus-visible）
         .focusBox({
@@ -854,17 +911,17 @@ export struct SettingsView {
         .onAppear((): void => { this.focusCategoryHeading('general'); })
       this.GroupTitle('外观')
       Column() {
-        this.InfoRow('显示主题', this.appTheme === 'dark' ? '深色（跟随系统）' : '浅色（跟随系统）', false)
+        // v2 外观行是 .hs-row（56 行框），不是 .hs-facts（12px 行距）
+        this.SettingValueRow('显示主题', this.appTheme === 'dark' ? '深色（跟随系统）' : '浅色（跟随系统）')
       }
       .width('100%')
       // v2 .hs-group：卡片 padding 0，行内自带 padding s2 s4（行内容距卡片缘 16）
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
       this.GroupTitle('小艺入口')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column({ space: Space.s1 }) {
             Text('显示主页面小艺入口')
               .fontSize(FontSize.body1)
@@ -887,35 +944,14 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
       this.GroupTitle('屏保 / 台历')
       Column() {
-        Row() {
-          Column({ space: Space.s1 }) {
-            Text('名言轮换间隔')
-              .fontSize(FontSize.body1)
-              .fontColor($r('app.color.text_primary'))
-            Text('从右上角「…」进入屏保 / 台历；点击页面任意处返回笔记。')
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.text_secondary'))
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-        }
-        .width('100%')
-        .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-        // 分段按钮与行内容同缩进（原型滞后组，规格随原生 v1.65 定稿）
-        Row() {
-          this.ScreenSaverIntervalRow()
-        }
-        .width('100%')
-        .padding({ left: Space.s4, right: Space.s4, bottom: Space.s2 })
+        this.ScreenSaverIntervalRow()
       }
       .width('100%')
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
       // 编辑模式标题保留键盘焦点进入（v0.7 7.x 的焦点恢复），样式与其余分组标题一致
       Text('编辑模式')
         .fontSize(FontSize.caption)
@@ -929,22 +965,21 @@ export struct SettingsView {
       Column() {
         this.ExperienceModeRow('simple', '简单模式', '在排版正文中直接输入和设置基础格式。')
         this.ExperienceModeRow('professional', '专业模式', '使用 Markdown 源码、预览和双栏布局。')
-        // v2 .hs-note：caption、margin s2 s4 0（组内左右 16 缩进）
-        Text('切换时保留当前笔记的修改，也可以从右上角「…」菜单切换。')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .padding({ left: Space.s4, right: Space.s4 })
-          .margin({ top: Space.s2 })
       }
       .width('100%')
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
+      // v2 .hs-note：caption、卡片外 margin s2 s4 0（组内左右 16 缩进）
+      Text('切换时保留当前笔记的修改，也可以从右上角「…」菜单切换。')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({ left: Space.s4, right: Space.s4 })
+        .margin({ top: Space.s2 })
       this.GroupTitle('编辑器')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column({ space: Space.s1 }) {
             Text('显示行号')
               .fontSize(FontSize.body1)
@@ -968,10 +1003,9 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
       this.GroupTitle('写作统计')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column({ space: Space.s1 }) {
             Text('启用写作统计')
               .fontSize(FontSize.body1)
@@ -994,16 +1028,10 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
       this.GroupTitle('阅读与编辑布局')
       Column() {
-        this.InfoRow('当前栏宽', this.paneWidthSummary, false)
-        Text('拖动导航和正文分隔条调整栏宽；编辑与预览比例会自动保存。')
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .padding({ left: Space.s4, right: Space.s4 })
-          .margin({ bottom: Space.s3 })
+        // v2 阅读与编辑布局首行是 .hs-row（56 行框），不是 .hs-facts
+        this.SettingValueRow('当前栏宽', this.paneWidthSummary)
         Text('恢复等分栏宽')
           .fontSize(FontSize.body1)
           .fontColor($r('app.color.brand'))
@@ -1017,10 +1045,16 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
-      .margin({ bottom: Space.s4 })
+      // v2 .hs-note：caption、卡片外 margin s2 s4 0
+      Text('拖动导航和正文分隔条调整栏宽；编辑与预览比例会自动保存。')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({ left: Space.s4, right: Space.s4 })
+        .margin({ top: Space.s2 })
       this.GroupTitle('高级')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column({ space: Space.s1 }) {
             Text('诊断信息')
               .fontSize(FontSize.body1)
@@ -1471,8 +1505,8 @@ export struct SettingsView {
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
-        // v2 .settings-content.hs h3：margin s1 0 s4
-        .margin({ top: Space.s1, bottom: Space.s4 })
+        // v2 h3 margin s1 0 s4 + 首组标题 top s5：CSS margin 折叠取 max(16,20)=20，ArkUI 不折叠
+        .margin({ top: Space.s1 })
         .focusable(true)
         // v1.32 32.8：程序化聚焦的非交互元素仅键盘遍历时显示品牌蓝焦点环（原型 [tabindex="-1"]:focus-visible）
         .focusBox({
@@ -1483,7 +1517,7 @@ export struct SettingsView {
         .onAppear((): void => { this.focusCategoryHeading('data'); })
       this.GroupTitle('应用备份')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column() {
             Text('导出应用备份')
               .fontSize(FontSize.body1)
@@ -1506,7 +1540,7 @@ export struct SettingsView {
         .accessibilityText('导出应用备份，包含所有沙箱库和应用偏好')
         .onClick((): void => { this.openApplicationBackup('export', 'settings-app-backup-row'); })
         Divider().color($r('app.color.line'))
-        Row() {
+        Row({ space: Space.s3 }) {
           Column() {
             Text('从备份恢复')
               .fontSize(FontSize.body1)
@@ -1541,7 +1575,7 @@ export struct SettingsView {
         .margin({ top: Space.s2 })
       this.GroupTitle('单个知识库')
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Column() {
             Text('导出当前知识库（ZIP）')
               .fontSize(FontSize.body1)
@@ -1729,7 +1763,7 @@ export struct SettingsView {
       .padding({ top: Space.s4, bottom: Space.s6 })
       // v2 关于卡：三行结构（邮箱 / 隐私政策 / 开源许可），行内自带 16 缩进，卡片 padding 0
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Text('反馈邮箱')
             .fontSize(FontSize.body1)
             .fontColor($r('app.color.text_primary'))
@@ -1755,9 +1789,9 @@ export struct SettingsView {
           .height('100%')
         }
         .width('100%')
-        // v2 .hs-row（a.hs-row.hs-button）：行框 56，行内 Row 撑满整行
+        // v2 .hs-row（a.hs-row.hs-button）：行框 56，行内 Row 撑满整行；左右 s4 缩进由按钮行自带（不能清零，否则文字贴卡片边框）
         .height(Size.hsRowMinH)
-        .padding({ left: 0, right: 0 })
+        .padding({ left: Space.s4, right: Space.s4 })
         .backgroundColor(Color.Transparent)
         .accessibilityText('查看隐私政策')
         .onClick((): void => { this.onOpenPrivacyPolicy(); })
@@ -1794,7 +1828,7 @@ export struct SettingsView {
         // v1.17：检查更新组（原型 .update-check-group，32.11 s4 下间距规则）；
         // 仅用户主动点击触发（D-2），结果文案不显示市场版本号（V3），系统弹框接管更新引导（V4）。
         Column() {
-          Row() {
+          Row({ space: Space.s3 }) {
             Column() {
               Text('检查更新')
                 .fontSize(FontSize.body1)
@@ -1857,7 +1891,7 @@ export struct SettingsView {
           .alignItems(HorizontalAlign.Start)
           .padding({ left: Space.s4, right: Space.s4 })
         }
-        Row() {
+        Row({ space: Space.s3 }) {
           Text('查看完整版本记录')
             .fontSize(FontSize.body1)
             .fontColor($r('app.color.text_primary'))
@@ -1962,7 +1996,7 @@ export struct SettingsView {
       .backgroundColor($r('app.color.bg_card'))
       // v2 预览卡：预览行 + 反馈邮箱行，卡片 padding 0，行内自带 16 缩进
       Column() {
-        Row() {
+        Row({ space: Space.s3 }) {
           Text('预览反馈内容')
             .fontSize(FontSize.body1)
             .fontColor($r('app.color.text_primary'))
@@ -1984,7 +2018,7 @@ export struct SettingsView {
             .margin({ bottom: Space.s2 })
         }
         Divider().color($r('app.color.line'))
-        Row() {
+        Row({ space: Space.s3 }) {
           Text('反馈邮箱')
             .fontSize(FontSize.body1)
             .fontColor($r('app.color.text_primary'))

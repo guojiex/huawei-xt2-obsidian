@@ -391,10 +391,10 @@ export class Startup {
 export class ScreenSaver {
   /** 默认轮换间隔：30 秒（用户反馈 1 分钟太慢，见 v1.65 修订）。 */
   static readonly defaultIntervalMs: number = 30000;
-  /** 可选档位（ms），0 = 不轮换；扩档只改这里与下方两个标签数组。 */
+  /** 可选档位（ms），0 = 不轮换；扩档只改这里与下方标签数组。 */
   static readonly intervalOptions: number[] = [0, 15000, 30000, 60000, 180000, 300000];
+  /** 下拉选项文案（2026-12-05 起档位控件为行 + 右侧下拉，不再需要分段按钮的短标签）。 */
   static readonly intervalLabels: string[] = ['不轮换', '15 秒', '30 秒', '1 分钟', '3 分钟', '5 分钟'];
-  static readonly intervalShortLabels: string[] = ['不换', '15 秒', '30 秒', '1 分钟', '3 分钟', '5 分钟'];
   /** 换句淡出 / 淡入时长，复用启动页退出档 240ms。 */
   static readonly rotateFadeDur: number = Startup.exitDur;
   /** 台历感：中文数字日期放大到 --large。 */

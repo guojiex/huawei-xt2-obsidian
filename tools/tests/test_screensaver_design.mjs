@@ -118,10 +118,14 @@ test('65.5 quote interval is a persisted app-level preference with a token sourc
   assert.match(settings, /onScreenSaverIntervalChange: \(ms: number\) => void/);
   assert.match(settings, /this\.GroupTitle\('屏保 \/ 台历'\)/);
   assert.match(settings, /ScreenSaverIntervalRow\(\)/);
-  assert.match(settings, /ForEach\(ScreenSaver\.intervalOptions/);
-  assert.match(settings, /this\.onScreenSaverIntervalChange\(ms\);/);
-  assert.match(settings, /ScreenSaver\.intervalShortLabels\[index\]/);
-  assert.match(settings, /ScreenSaver\.intervalLabels\[index\]/);
+  // 2026-12-05 重设计：轮换档位从分段按钮改为「行 + 右侧下拉」（原型 v2 .hs-select 同款）
+  assert.match(settings, /Select\(this\.screenSaverIntervalOptions\(\)\)/);
+  assert.match(settings, /\.selected\(this\.screenSaverIntervalIndex\(\)\)/);
+  assert.match(settings, /\.value\(this\.screenSaverIntervalLabel\(\)\)/);
+  assert.match(settings, /this\.onScreenSaverIntervalChange\(ScreenSaver\.intervalOptions\[index\]\);/);
+  assert.match(settings, /options\.push\(\{ value: ScreenSaver\.intervalLabels\[i\] \}\);/);
+  assert.doesNotMatch(settings, /ForEach\(ScreenSaver\.intervalOptions/);
+  assert.doesNotMatch(settings, /intervalShortLabels/);
 });
 
 test('65.6 red lines: no new permission, no tracking/network, no prototype change', () => {

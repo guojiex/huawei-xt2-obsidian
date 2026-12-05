@@ -141,6 +141,7 @@ test('SettingsView displays the summary supplied by Index', () => {
   const settingsSource = fs.readFileSync(
     new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url), 'utf8');
   assert.match(settingsSource, /@Prop paneWidthSummary: string = '—';/);
-  assert.match(settingsSource, /this\.InfoRow\('当前栏宽', this\.paneWidthSummary, false\)/);
+  // 2026-12-05：首行改为 .hs-row 规格的 SettingValueRow（56 行框），不再走 .hs-facts 的 InfoRow
+  assert.match(settingsSource, /this\.SettingValueRow\('当前栏宽', this\.paneWidthSummary\)/);
   assert.match(indexSource, /paneWidthSummary: this\.settingsPaneWidthSummary\(\)/);
 });
