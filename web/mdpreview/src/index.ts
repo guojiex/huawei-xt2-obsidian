@@ -1226,8 +1226,9 @@ function editableLineElementFor(start: HTMLElement | null, block: HTMLElement): 
  * （真机等同把 "- abc" 直接毁成 ""）。修复：同种 toggle-off 不再交给 execCommand，
  * 手工把光标所在项拆成普通段落（复选框不带走、后续项拆进新表），走删标记特征已
  * 验证过的 [UL?, P, UL?] 序列化路径；含嵌套列表的项与嵌套列表内的项仍走 execCommand。
+ * 返回拆出的段落，供调用方在 block.focus() 之后把光标放回去（2026-12-05 续）。
  */
-function unwrapListItemAsParagraph(list: HTMLElement, item: HTMLElement): void {
+function unwrapListItemAsParagraph(list: HTMLElement, item: HTMLElement): HTMLElement {
   const movable: Node[] = []
   for (let index = 0; index < item.childNodes.length; index++) {
     const child = item.childNodes[index]
@@ -1250,7 +1251,7 @@ function unwrapListItemAsParagraph(list: HTMLElement, item: HTMLElement): void {
   }
   item.remove()
   const parent = list.parentElement
-  if (!parent) return
+  if (!parent) return paragraph
   if (list.children.length === 0) list.replaceWith(paragraph)
   else list.after(paragraph)
   if (follow.children.length > 0) paragraph.after(follow)
@@ -1263,6 +1264,44 @@ function unwrapListItemAsParagraph(list: HTMLElement, item: HTMLElement): void {
     selection.removeAllRanges()
     selection.addRange(range)
   }
+  return paragraph
+}
+
+/**
+ * 2026-12-05 真机反馈：简单模式格式栏 ☰/1./☐ 连续按第 2、3 次失灵 —— 无序列表第 3 次
+ * 按下不重新生成圆点、任务按钮第 2 次不打勾、第 3 次不取消勾选。根因：applyFormat 末尾的
+ * block.focus() 把光标归零到块容器级，selectionchange 随即将这个坏选区存进
+ * savedEditableSelection；下一次按键恢复后 start 落在块上，既找不到 <li> 也找不到行元素，
+ * 误入 execCommand('insertUnorderedList') 兜底把 UL 拆成裸文本（task 场景还会把块序列化
+ * 成 ""，等同数据丢失隐患）。修复：列表/任务类操作记录目标元素，在 block.focus() 之后把
+ * 光标放回其中 —— 优先原样恢复操作前的用户选区（其节点只是被搬进新容器、仍然可用），
+ * 否则落到元素内首个非空文本节点；坏选区从此不再进入 savedEditableSelection，连续
+ * toggle 链路恢复。
+ */
+function placeCaretInElement(element: HTMLElement): void {
+  const selection = window.getSelection()
+  if (!selection || !element.isConnected) return
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let first: Node | null = walker.nextNode()
+  while (first && (first.textContent ?? '').length === 0) first = walker.nextNode()
+  const range = document.createRange()
+  if (first) range.setStart(first, 0)
+  else range.setStart(element, 0)
+  range.collapse(true)
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+
+function restoreCaretAfterFormat(caretItem: HTMLElement | null, previousRange: Range | null): void {
+  if (!caretItem || !caretItem.isConnected) return
+  const selection = window.getSelection()
+  if (!selection) return
+  if (previousRange && caretItem.contains(previousRange.startContainer)) {
+    selection.removeAllRanges()
+    selection.addRange(previousRange)
+    return
+  }
+  placeCaretInElement(caretItem)
 }
 
 /** 异种列表互转（UL↔OL）：整表换标签，嵌套表保持原标签 */
@@ -3138,11 +3177,14 @@ const api: MdPreviewApi = {
     if (!allowed.includes(kind)) return
     const selection = window.getSelection()
     if (!selection) return
-    if (savedEditableSelection) {
+    // 2026-12-05：savedEditableSelection 可能已脱离文档（块重渲染等），恢复前校验，
+    // 与 editHistory / restoreSelectionUI 的调用点保持一致，坏选区直接用当前活选区。
+    if (savedEditableSelection && contentElement.contains(savedEditableSelection.commonAncestorContainer)) {
       selection.removeAllRanges()
       selection.addRange(savedEditableSelection)
     }
     const range = selection.rangeCount > 0 ? selection.getRangeAt(0) : null
+    const preWrapRange = range ? range.cloneRange() : null
     const start = range?.startContainer instanceof HTMLElement ? range.startContainer : range?.startContainer.parentElement
     const block = sourceBlockForNode(start ?? null)
     const tableCell = start?.closest('[data-simple-table-cell="true"]') as HTMLElement | null
@@ -3168,6 +3210,7 @@ const api: MdPreviewApi = {
     const commands: Record<string, string> = {
       paragraph: 'P', h1: 'H1', h2: 'H2', h3: 'H3', h4: 'H4', h5: 'H5', h6: 'H6', quote: 'BLOCKQUOTE'
     }
+    let caretItem: HTMLElement | null = null
     if (kind === 'task') {
       let item = start?.closest('li') as HTMLElement | null
       if (!item) {
@@ -3180,6 +3223,7 @@ const api: MdPreviewApi = {
         }
       }
       if (item) {
+        caretItem = item
         let checkbox = item.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null
         if (!checkbox) {
           checkbox = document.createElement('input')
@@ -3197,15 +3241,18 @@ const api: MdPreviewApi = {
     else if (kind === 'italic') document.execCommand('italic')
     else if (kind === 'list' || kind === 'ordered') {
       if (listWrapTarget) {
-        wrapElementAsListItem(listWrapTarget, kind === 'ordered')
+        caretItem = wrapElementAsListItem(listWrapTarget, kind === 'ordered')
       } else {
         const item = start?.closest('li') as HTMLElement | null
         const list = item?.parentElement
         if (selection.isCollapsed && item && list instanceof HTMLElement &&
           (list.tagName === 'UL' || list.tagName === 'OL') && block.firstElementChild === list &&
           item.querySelector(':scope > ul, :scope > ol') === null) {
-          if ((list.tagName === 'UL') === (kind === 'list')) unwrapListItemAsParagraph(list, item)
-          else retagListElement(list, kind === 'ordered')
+          if ((list.tagName === 'UL') === (kind === 'list')) caretItem = unwrapListItemAsParagraph(list, item)
+          else {
+            retagListElement(list, kind === 'ordered')
+            caretItem = item
+          }
         } else {
           document.execCommand(kind === 'ordered' ? 'insertOrderedList' : 'insertUnorderedList')
         }
@@ -3215,6 +3262,9 @@ const api: MdPreviewApi = {
     const updatedTarget = editableElementFor(block)
     replaceSourceBlock(block)
     if (updatedTarget) block.focus()
+    // block.focus() 会把光标归零到块容器级并被 selectionchange 存成坏选区，
+    // 必须在其之后把光标放回列表/任务操作的目标元素内（见 restoreCaretAfterFormat 注释）。
+    restoreCaretAfterFormat(caretItem, preWrapRange)
   },
 
   editHistory(action: 'undo' | 'redo'): void {

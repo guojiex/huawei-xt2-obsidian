@@ -15,8 +15,8 @@ const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8')
 test('同种列表上的 toggle-off 手工拆项成段落，不再交给 execCommand', () => {
   assert.match(
     source,
-    /function unwrapListItemAsParagraph\(list: HTMLElement, item: HTMLElement\): void/,
-    '必须提供手工拆项的实现'
+    /function unwrapListItemAsParagraph\(list: HTMLElement, item: HTMLElement\): HTMLElement/,
+    '必须提供手工拆项的实现，并返回拆出的段落供调用方恢复光标（2026-12-05 续）'
   )
   const unwrapStart = source.indexOf('function unwrapListItemAsParagraph')
   const unwrapEnd = source.indexOf('/** 异种列表互转', unwrapStart)
@@ -61,12 +61,12 @@ test('list/ordered 分支：拆项/换标签按列表种类分流，边缘保留
   )
   assert.match(
     branch,
-    /if \(\(list\.tagName === 'UL'\) === \(kind === 'list'\)\) unwrapListItemAsParagraph\(list, item\)/,
-    '同种（UL+☰ / OL+1.）走手工拆项 toggle-off'
+    /if \(\(list\.tagName === 'UL'\) === \(kind === 'list'\)\) caretItem = unwrapListItemAsParagraph\(list, item\)/,
+    '同种（UL+☰ / OL+1.）走手工拆项 toggle-off，拆出的段落记为光标目标'
   )
   assert.match(
     branch,
-    /else retagListElement\(list, kind === 'ordered'\)/,
+    /retagListElement\(list, kind === 'ordered'\)/,
     '异种（UL↔OL）整表换标签'
   )
   assert.match(
