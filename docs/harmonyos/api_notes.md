@@ -3329,6 +3329,18 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 
 - 与硬约束 12（Web 组件 7680px 物理像素）是**两个不同对象**，不混用；图谱画布尺寸跟随窗口、首期大概率碰不到该上限，但结论未坐实前不写进「已定」。
 
+### AP5 ✅ 滚轮 / 触控板走组件通用 `.onAxisEvent`（2026-12-05 v2.13 13.7 落码，本机 API 26 SDK 声明核对）
+
+- ~~「ArkUI Canvas 无滚轮事件」~~（v2.13 原生首版验收记录曾据此把 13.7 滚轮缩放延后；2026-12-05 推翻）：滚轮**不是 Canvas 专属能力，而是所有组件的通用事件** `onAxisEvent(callback: Callback<AxisEvent>)`，`@since 17`、stagemodelonly（`component/common.d.ts:18727`）。
+- `AxisEvent`（`extends BaseEvent`，`@since 17`，`component/common.d.ts:9722`）关键字段，本机 SDK 逐条核对：
+  - `x` / `y`：**组件坐标系**光标位置（vp，`@since 17`）——光标锚点缩放的锚就用它；另有 `displayX/Y`（应用屏幕坐标系，17）、`windowX/Y`（窗口坐标系，17）、`globalDisplayX/Y`（全局坐标系，20）。
+  - `scrollStep?: number`：**仅鼠标滚轮事件携带**（注释原文 "Only the mouse wheel is supported. The value ranges from 0 to 65535."，`@since 17`）；文档未写方向 / 符号语义（见下 ⚠️）。
+  - `getVerticalAxisValue()` / `getHorizontalAxisValue()`：轴位移（vp，有符号，`@since 17`）——滚轮方向与触控板双指平移都读它。
+  - `getPinchAxisScaleValue()`：触控板双指捏合比例（当前距离 / 初始距离，默认 0，`@since 21`）；v2.13 未接入（13.7 需求外，画布双指捏合仍走既有 onTouch）。`hasAxis(AxisType)` `@since 22`。
+  - `action: AxisAction`：枚举 `NONE=0 / BEGIN=1 / UPDATE=2 / END=3 / CANCEL=4`（`component/enums.d.ts`；注意**单 L，成员名是 `CANCEL` 不是 `CANCELED`**）。
+- ⚠️ **滚轮方向语义未实测**：`scrollStep` 声明值域 0–65535（无符号位语义），方向未记载。13.7 按「方向 = `getVerticalAxisValue()` 符号（向下滚 = 正 = 缩小），`scrollStep` 只当档数（钳 `wheelStepMax=3`）」落码；API26 模拟器 / XT2 验收时核对方向，若反了只翻符号。触控板双指平移按轴值同号平移（horiz → panX、vert → panY）。
+- 落码位置：`KnowledgeGraphPage.onStageAxis`（滚轮 `zoomAt(event.x, event.y, …)` 光标锚点缩放 + 触控板平移；`AxisAction.CANCEL` 忽略；缩放按钮改经 `zoomAt` 画布中心锚点委托），验收记录见 [v2.13 §6.2](../../releases/v2.13/需求文档.md)。
+
 ### 方向收口（原生实现前）
 
 - 首选 **Canvas + 力导向**（与 repo 现有 Canvas 用法一致，成本最低）。

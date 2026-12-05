@@ -10,12 +10,15 @@
  * 外观（13.19）：默认星图（深空 + 星点 + 暗角），可切简洁外观（浅底点阵）。
  *
  * 已知有意偏离（验收记录 §6.2 详述）：选中不重布局（世界坐标在筛选时固定，
- * 拖拽经 relax 局部松弛）、无滚轮缩放（ArkUI Canvas 无滚轮事件）。
+ * 拖拽经 relax 局部松弛）。
  *
  * 动效（13.13 / 13.14 / 13.15，2026-12-05 补齐）：16ms 帧驱动 —— 入场（节点弹入 +
  * 连线生长 + 标题淡入）、选中（流动虚线热边 + 0.56s 镜头飞行 + 当前笔记脉冲环）、
  * 生长回放（创建时间回退 mtime 排序 + 顶部角标）。reduceMotion 时入场直接呈现终态、
  * 镜头即时定位（系统「减少动态效果」读取口未核实，见 api_notes U1，默认 false）。
+ * 滚轮 / 触控板（13.7，2026-12-05 补齐）：.onAxisEvent 通用事件（API 17+，旧
+ * 「Canvas 无滚轮事件」结论已由 SDK 核实推翻）—— 滚轮按光标锚点缩放（步长钳 3 档，
+ * 方向取轴值符号），触控板双指平移；方向语义待真机核对（api_notes AP 组延伸）。
  *
  * 红线（硬约束 16）：图谱不埋点、不写日志、不上报。
  */
@@ -504,19 +507,55 @@ export struct KnowledgeGraphPage {
     this.ensureTicker();
   }
 
+  /** 光标锚点缩放：缩放前后 (x,y) 指向同一世界坐标（13.7 滚轮 / 缩放按钮共用）。 */
+  private zoomAt(x: number, y: number, factor: number): void {
+    const target: number = Math.min(Graph.zoomMax, Math.max(Graph.zoomMin, this.zoom * factor));
+    const wx: number = (x - this.panX) / this.zoom;
+    const wy: number = (y - this.panY) / this.zoom;
+    this.zoom = target;
+    this.panX = x - wx * target;
+    this.panY = y - wy * target;
+    this.drawGraph();
+    this.drawMinimap();
+  }
+
   private zoomStep(factor: number): void {
     if (this.stageW <= 0) {
       return;
     }
     this.flyActive = false;
-    const target: number = Math.min(Graph.zoomMax, Math.max(Graph.zoomMin, this.zoom * factor));
-    const cx: number = this.stageW / 2;
-    const cy: number = this.stageH / 2;
-    const wx: number = (cx - this.panX) / this.zoom;
-    const wy: number = (cy - this.panY) / this.zoom;
-    this.zoom = target;
-    this.panX = cx - wx * target;
-    this.panY = cy - wy * target;
+    this.zoomAt(this.stageW / 2, this.stageH / 2, factor);
+  }
+
+  /**
+   * 13.7 滚轮 / 触控板：scrollStep ≠ 0 = 鼠标滚轮 → 光标锚点缩放
+   * （档数钳 wheelStepMax，方向取轴值符号，向下滚 = 缩小）；
+   * 否则按轴值平移（触控板双指）。方向语义未做真机实测，验收时核对。
+   */
+  private onStageAxis(event: AxisEvent): void {
+    if (this.stageW <= 0 || this.stageH <= 0) {
+      return;
+    }
+    if (event.action === AxisAction.CANCEL) {
+      return;
+    }
+    const step: number = event.scrollStep ?? 0;
+    const vert: number = event.getVerticalAxisValue();
+    const horiz: number = event.getHorizontalAxisValue();
+    if (step !== 0) {
+      this.flyActive = false;
+      const magnitude: number = Math.min(Math.abs(step), Graph.wheelStepMax);
+      const downward: boolean = vert !== 0 ? vert > 0 : step > 0;
+      this.zoomAt(event.x, event.y,
+        Math.pow(downward ? Graph.zoomStepOut : Graph.zoomStepIn, magnitude));
+      return;
+    }
+    if (vert === 0 && horiz === 0) {
+      return;
+    }
+    this.flyActive = false;
+    this.panX += horiz;
+    this.panY += vert;
     this.drawGraph();
     this.drawMinimap();
   }
@@ -1854,6 +1893,7 @@ export struct KnowledgeGraphPage {
           .onTouch((event: TouchEvent): void => { this.onStageTouch(event); })
           .onMouse((event: MouseEvent): void => { this.onStageMouse(event); })
           .onHover((isHover: boolean): void => { this.onStageHover(isHover); })
+          .onAxisEvent((event: AxisEvent): void => { this.onStageAxis(event); })
           .accessibilityText('知识图谱画布，' + this.viewNoteCount.toString()
             + ' 个节点，可拖动、双指缩放，双击节点打开笔记')
         this.StageMessage()

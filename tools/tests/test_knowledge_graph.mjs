@@ -552,3 +552,25 @@ test('源级：Index 把 snapshot.mtimes 传给 buildData（mtime 回退链路�
   assert.ok(/graphSnapshot[\s\S]*?mtimeSec/.test(wikiSource),
     'graphSnapshot 未用 stat().mtimeSec 填 mtimes');
 });
+
+/* ------------------- 源级断言：滚轮 / 触控板（13.7） ------------------- */
+
+test('源级：13.7 滚轮缩放 —— onAxisEvent 通用事件接线（旧「Canvas 无滚轮」结论已推翻）', () => {
+  assert.ok(pageSource.includes('.onAxisEvent((event: AxisEvent): void => { this.onStageAxis(event); })'),
+    '画布未接 onAxisEvent');
+  assert.ok(pageSource.includes('private onStageAxis('), 'onStageAxis 处理器缺失');
+  assert.ok(pageSource.includes('private zoomAt('), '光标锚点缩放 zoomAt 缺失');
+  assert.ok(pageSource.includes('event.scrollStep'), '滚轮步长未读');
+  assert.ok(pageSource.includes('AxisAction.CANCEL'), '未忽略 CANCEL 轴事件');
+  assert.ok(pageSource.includes('Graph.wheelStepMax'), '步长钳制常量未引用');
+  assert.ok(pageSource.includes('getHorizontalAxisValue'), '触控板横轴位移未读');
+  assert.ok(pageSource.includes('getVerticalAxisValue'), '触控板纵轴位移未读');
+  // 滚轮走光标锚点：zoomAt 必须以事件坐标（非画布中心）为锚。
+  assert.ok(/private onStageAxis[\s\S]*?this\.zoomAt\(event\.x, event\.y,/.test(pageSource),
+    '滚轮缩放未用事件坐标做锚点');
+  // 按钮缩放复用 zoomAt（画布中心锚点）。
+  assert.ok(/private zoomStep[\s\S]*?this\.zoomAt\(this\.stageW \/ 2, this\.stageH \/ 2,/.test(pageSource),
+    '缩放按钮应经 zoomAt 委托（中心锚点）');
+  assert.ok(!pageSource.includes('无滚轮缩放'), '页头不得残留「无滚轮缩放」旧偏离结论');
+  assert.equal(Graph.wheelStepMax, 3);
+});

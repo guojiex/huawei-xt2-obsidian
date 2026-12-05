@@ -558,4 +558,6 @@ export class Graph {
   static readonly replayEndHoldMs: number = 1800;
   /** 帧驱动间隔（原型 requestAnimationFrame ~16ms 对齐）。 */
   static readonly animFrameMs: number = 16;
+  /** 13.7 滚轮缩放：单次事件档数上限（防高分辨率滚轮一次跳太多档）。 */
+  static readonly wheelStepMax: number = 3;
 }
