@@ -34,14 +34,15 @@ test('native about hero padding matches .hs-hero (32.11)', () => {
 
 test('native about card gaps stay uniform across the tab (32.11)', () => {
   // 卡片之间统一 s4 底距（信息卡片 margin-bottom s4；更新日志卡片为末卡不再加距）
-  const infoCard = about.indexOf('Span(\'反馈邮箱 \')');
+  const infoCard = about.indexOf("Text('反馈邮箱')");
   assert.ok(infoCard > 0, 'about info card found');
   const infoBlock = about.slice(infoCard, about.indexOf("this.GroupTitle('更新日志')"));
   assert.match(infoBlock, /\.margin\(\{ bottom: Space\.s4 \}\)/);
-  // 分组标题与 .hs-group-title 一致：上 s5 下 s2、caption、500、muted
+  // 分组标题与 .hs-group-title 一致：上 s5 下 s2 左右 s4、caption、500、muted
   assert.match(prototype,
     /\.hs-group-title\{margin:var\(--s5\) var\(--s4\) var\(--s2\);font-size:var\(--caption\);font-weight:500;color:var\(--muted\)/);
-  assert.match(settings, /\.margin\(\{ top: Space\.s5, bottom: Space\.s2 \}\)/);
+  assert.match(settings,
+    /\.margin\(\{ top: Space\.s5, bottom: Space\.s2, left: Space\.s4, right: Space\.s4 \}\)/);
   assert.match(about, /this\.GroupTitle\('更新日志'\)/);
   // v1.17 已落地（2026-11-06）：检查更新卡片进入关于页，应用 32.11 的 s4 间距规则 ——
   // 检查更新卡在信息卡与更新日志之间，与信息卡同用 margin-bottom s4（原型 .update-check-group）

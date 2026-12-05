@@ -43,8 +43,9 @@ test('about tab filters recent changelog by installed version with empty fallbac
   // 空态占位文案与原型 .release-empty 一致（--small:14px ↔ body2、--muted ↔ text_tertiary）
   assert.match(settings, /Text\('当前版本的更新说明将在发布后显示。'\)/);
   assert.match(settings, /ChangelogList\(\{ entries: this\.releasedRecentEntries\(\) \}\)/);
-  // 完整版本记录入口保持
-  assert.match(settings, /Text\('查看完整版本记录 ›'\)/);
+  // 完整版本记录入口保持（2026-12-05 对齐设计稿：行式入口，标题 + 右侧 chevron，不再用「›」字符）
+  assert.match(settings, /Text\('查看完整版本记录'\)[\s\S]*?Icon\('chevronRight', 16, \$r\('app\.color\.text_tertiary'\)\)/);
+  assert.match(settings, /\.id\('settings-changelog-row'\)/);
   assert.match(prototype, /\.release-empty\{margin:0;padding:var\(--s4\);color:var\(--muted\);font-size:var\(--small\)\}/);
 });
 

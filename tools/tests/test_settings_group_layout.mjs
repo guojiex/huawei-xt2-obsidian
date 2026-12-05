@@ -76,7 +76,7 @@ test('about tab centres the hero like .hs-hero and keeps policy and changelog en
   assert.match(source, /accessibilityText\('查看隐私政策'\)/);
   // v1.32 32.9：更新日志按已安装版本过滤后渲染（releasedEntries），不再直接用 RECENT_CHANGELOG
   assert.match(source, /ChangelogList\(\{ entries: this\.releasedRecentEntries\(\) \}\)/);
-  assert.match(source, /Span\(FEEDBACK_EMAIL\)/);
+  assert.match(source, /Text\(FEEDBACK_EMAIL\)/);
 });
 
 test('feedback tab drops the duplicated heading and keeps the mail entry', () => {

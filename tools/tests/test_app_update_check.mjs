@@ -105,12 +105,15 @@ test('17.8 token 引用与系统弹框边界（V4，硬约束 17）', () => {
   const cardStart = about.indexOf('v1.17：检查更新组');
   const card = about.slice(cardStart, about.indexOf("this.GroupTitle('更新日志')"));
   assert.ok(cardStart > 0, 'update-check card present in AboutTab');
-  // 颜色 / 圆角 / 间距 / 字号只引用 token（硬约束 17）
+  // 颜色 / 圆角 / 间距 / 字号只引用 token（硬约束 17）；
+  // 2026-12-05 对齐设计稿：卡片 padding 归零、行内自带 Space.s4 缩进，卡片内不再出现 Space.s5
   for (const token of [/\$r\('app\.color\.text_primary'\)/, /\$r\('app\.color\.text_tertiary'\)/,
     /\$r\('app\.color\.brand'\)/, /\$r\('app\.color\.bg_navigation'\)/,
-    /Space\.s4/, /Space\.s5/, /Radius\.card/, /FontSize\.caption/, /FontSize\.body1/, /FontSize\.body2/]) {
+    /Space\.s4/, /Radius\.card/, /FontSize\.caption/, /FontSize\.body1/, /FontSize\.body2/]) {
     assert.match(card, token);
   }
+  // 卡片不带整体 padding（原型 .hs-group 卡内缩进在行上）
+  assert.doesNotMatch(card, /\.padding\(Space\.s5\)/);
   // 不自定义 / 不临摹系统升级弹框（V4）：界面只保留 handoff 说明行
   assert.doesNotMatch(card, /CustomDialog/);
 });

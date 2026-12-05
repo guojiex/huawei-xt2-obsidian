@@ -176,6 +176,11 @@ export class Size {
    */
   static readonly hsRowMinH: number = Space.s12 + Space.s2;
   /**
+   * 关于页 hero 图标边长（v2 .hs-hero .about-icon）：原型 width: calc(var(--s16) + var(--s2)) = 72
+   * （HTML width=64 属性被 CSS 覆盖），圆角 --r（Radius.menu）。
+   */
+  static readonly aboutHeroIcon: number = Space.s16 + Space.s2;
+  /**
    * 左滑三档（1.6）：操作条完全滑出后**再滑这么多**进入删除区（原型 DEL_EXTRA = 36）。
    * 配合 ListItem.swipeAction 的 actionAreaDistance；越过即触发 onAction（文件 → 移入回收站）。
    */

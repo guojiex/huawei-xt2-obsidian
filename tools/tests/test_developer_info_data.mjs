@@ -25,7 +25,8 @@ test('native about card shows the generated feedback email without a developer n
   assert.equal(generatedString(nativeConfig, 'DEVELOPER_NAME'), config.developerName);
   assert.equal(generatedString(nativeConfig, 'FEEDBACK_EMAIL'), config.feedbackEmail);
   assert.match(nativeSettings, /import \{ FEEDBACK_EMAIL \} from '\.\.\/model\/AppConfig';/);
-  assert.match(nativeSettings, /Span\('反馈邮箱 '\)[\s\S]*Span\(FEEDBACK_EMAIL\)/);
+  // 2026-12-05 对齐设计稿：反馈邮箱改行式结构（标题 + 右侧值），不再是 Span 拼接
+  assert.match(nativeSettings, /Text\('反馈邮箱'\)[\s\S]*?Text\(FEEDBACK_EMAIL\)/);
   assert.doesNotMatch(nativeSettings, /DEVELOPER_NAME|应用由\s*开发/);
 });
 
