@@ -2896,7 +2896,11 @@ struct Index {
     this.scheduleWorkspaceSessionSave();
   }
 
-  /** v2.9：链接跳转前压入来源笔记；连续相同 (pane, path) 去重，超上限丢最旧。 */
+  /**
+   * v2.9：笔记历史入栈（2026-12-06 行为修订：从「仅双链跳转」扩到**所有**笔记打开）。
+   * 由 loadFile / loadRightFile 在打开成功路径统一压入被替换的旧笔记（pushNav=false
+   * 的弹栈回跳不压，防往返乒乓）；连续相同 (pane, path) 去重，超上限丢最旧。
+   */
   private pushNoteNav(pane: string, path: string): void {
     if (path.length === 0) {
       return;
@@ -2912,7 +2916,10 @@ struct Index {
     }
   }
 
-  /** v2.9：系统返回消费链末端回上一笔记；目标已删除 / 改名则跳过继续弹，栈空返 false。 */
+  /**
+   * v2.9：系统返回消费链末端回上一笔记；目标已删除 / 改名则跳过继续弹，栈空返 false。
+   * 弹栈回跳以 pushNav=false 加载，不再把「被离开的笔记」压回栈（否则往返乒乓弹不完）。
+   */
   private goBackNoteNav(): boolean {
     while (this.noteNavStack.length > 0) {
       const entry: NoteNavEntry | undefined = this.noteNavStack.pop();
@@ -2923,9 +2930,9 @@ struct Index {
         continue;
       }
       if (entry.pane === 'right') {
-        void this.loadRightFile(entry.path);
+        void this.loadRightFile(entry.path, false);
       } else {
-        void this.loadFile(entry.path);
+        void this.loadFile(entry.path, false);
       }
       return true;
     }
@@ -5466,7 +5473,11 @@ struct Index {
     return true;
   }
 
-  private async loadRightFile(relPath: string): Promise<void> {
+  /**
+   * 右栏打开笔记。pushNav（默认 true）时打开成功把被替换的旧右栏笔记压入返回历史
+   * （v2.9，2026-12-06 扩到所有打开路径）；goBackNoteNav 弹栈回跳传 false 防乒乓。
+   */
+  private async loadRightFile(relPath: string, pushNav: boolean = true): Promise<void> {
     // v2.21 21.2：右栏打开笔记（含点当前右栏同一篇，越过下方同路径早退）即关图片视图。
     this.rightImageRelPath = '';
     const previousPath: string = this.rightFilePath;
@@ -5499,6 +5510,9 @@ struct Index {
       }
       if (!this.isCurrentRightOpenTarget(relPath, vaultId, requestId)) {
         return;
+      }
+      if (pushNav && previousPath.length > 0 && previousPath !== relPath) {
+        this.pushNoteNav('right', previousPath);
       }
       this.recordPaneOpened(vaultId, relPath, 'right');
     } finally {
@@ -5778,7 +5792,11 @@ struct Index {
    *  2. UI（侧栏选中态 / 底部状态栏 / 编辑区标题）都被一次异步 IO 拖住才更新。
    * 改成先切指针后 flush，UI 立刻跟上；flush 用捕获的 prev 写旧内容，**不会串到新路径**。
    */
-  private async loadFile(relPath: string): Promise<void> {
+  /**
+   * 左栏打开笔记。pushNav（默认 true）时打开成功把被替换的旧左栏笔记压入返回历史
+   * （v2.9，2026-12-06 扩到所有打开路径）；goBackNoteNav 弹栈回跳传 false 防乒乓。
+   */
+  private async loadFile(relPath: string, pushNav: boolean = true): Promise<void> {
     // v2.21 21.2：左栏打开任意笔记即关图片视图（需求文档 §3 21.2 生命周期）。
     this.leftImageRelPath = '';
     this.workspaceOpenRequests++;
@@ -5843,6 +5861,9 @@ struct Index {
       }
       if (!this.isCurrentLeftOpenTarget(relPath, vaultId, requestId)) {
         return;
+      }
+      if (pushNav && prev.length > 0 && prev !== relPath) {
+        this.pushNoteNav('left', prev);
       }
       this.recordPaneOpened(vaultId, relPath, 'left');
     } finally {
@@ -6088,7 +6109,7 @@ struct Index {
     const resolution: WikiLinkResolution = WikiLinkParser.resolve(target, sourcePath,
       WikiLinkService.files(registry, vaultId));
     if (resolution.status === 'resolved') {
-      this.pushNoteNav(pane, sourcePath);
+      // v2.9 返回历史：入栈已收敛到 loadFile / loadRightFile 成功路径（2026-12-06）。
       if (pane === 'right') {
         void this.loadRightFile(resolution.path);
       } else {
@@ -6123,7 +6144,6 @@ struct Index {
     const latest: WikiLinkResolution = WikiLinkParser.resolve(target, sourcePath,
       WikiLinkService.files(registry, vaultId));
     if (latest.status === 'resolved') {
-      this.pushNoteNav(pane, sourcePath);
       if (pane === 'right') {
         void this.loadRightFile(latest.path);
       } else {
@@ -6148,7 +6168,6 @@ struct Index {
         this.setDrawerOpen(false);
         this.smMode = 'edit';
       }
-      this.pushNoteNav(pane, sourcePath);
       if (pane === 'right') {
         await this.loadRightFile(createdPath);
       } else {
@@ -6289,7 +6308,6 @@ struct Index {
     const resolution: WikiLinkResolution = WikiLinkParser.resolveMarkdownLink(href, sourcePath,
       WikiLinkService.files(registry, vaultId));
     if (resolution.status === 'resolved') {
-      this.pushNoteNav(pane, sourcePath);
       if (pane === 'right') {
         void this.loadRightFile(resolution.path);
       } else {

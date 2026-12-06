@@ -28,7 +28,7 @@ const NOTE_NAV_LIMIT = Number(limitMatch[1]);
 
 const code = transformSync(`
 class NoteNavHarness {
-  ${method('  private pushNoteNav(pane: string, path: string): void {', '\n  /** v2.9：系统返回消费链末端回上一笔记')}
+  ${method('  private pushNoteNav(pane: string, path: string): void {', '\n  /**\n   * v2.9：系统返回消费链末端回上一笔记')}
   ${method('  private goBackNoteNav(): boolean {', '\n  private async openVaultManager(')}
   ${method('  onBackPress(): boolean {', '\n  /** 页面隐藏（应用退到后台）')}
 
@@ -175,14 +175,39 @@ test('onBackPress keeps existing consumers ahead of the note nav history', () =>
   assert.equal(secondaryFirst.noteNavStack.length, 1, 'history survives leaving a secondary view');
 });
 
-test('wiki link and vault link jump sites record history before loading', () => {
+test('history push is centralized in loadFile / loadRightFile success paths (all opens, 2026-12-06)', () => {
+  const loadFileBody = method('  private async loadFile(relPath: string, pushNav: boolean = true): Promise<void> {',
+    '\n  /**\n   * 立刻把编辑器当前内容落盘');
+  assert.match(loadFileBody, /if \(pushNav && prev\.length > 0 && prev !== relPath\) \{\s*this\.pushNoteNav\('left', prev\);\s*\}/,
+    'loadFile pushes the replaced left note when pushNav and the previous note differs');
+  assert.ok(loadFileBody.indexOf("this.pushNoteNav('left', prev)") >
+    loadFileBody.lastIndexOf('isCurrentLeftOpenTarget(relPath, vaultId, requestId)'),
+    'push happens only after the final open guard (i.e. on success, not on rollback paths)');
+  assert.ok(loadFileBody.indexOf("this.pushNoteNav('left', prev)") <
+    loadFileBody.indexOf("this.recordPaneOpened(vaultId, relPath, 'left')"),
+    'push happens before recording the pane open');
+
+  const loadRightBody = method('  private async loadRightFile(relPath: string, pushNav: boolean = true): Promise<void> {',
+    '\n  private async flushRightSave(');
+  assert.match(loadRightBody, /if \(pushNav && previousPath\.length > 0 && previousPath !== relPath\) \{\s*this\.pushNoteNav\('right', previousPath\);\s*\}/,
+    'loadRightFile pushes the replaced right note when pushNav and the previous note differs');
+  assert.ok(loadRightBody.indexOf("this.pushNoteNav('right', previousPath)") >
+    loadRightBody.lastIndexOf('isCurrentRightOpenTarget(relPath, vaultId, requestId)'),
+    'push happens only after the final open guard');
+
+  // 弹栈回跳以 pushNav=false 加载，不把「被离开的笔记」压回栈（防往返乒乓）。
+  assert.match(source, /void this\.loadRightFile\(entry\.path, false\);/);
+  assert.match(source, /void this\.loadFile\(entry\.path, false\);/);
+});
+
+test('wiki link and vault link jump sites rely on the centralized push (no scattered pushes)', () => {
   const wikiBody = method('  private async handleWikiLinkClick(target: string, pane: string = \'left\'): Promise<void> {',
     '\n  /** 预览里点击库内普通 Markdown 链接');
-  assert.equal((wikiBody.match(/this\.pushNoteNav\(pane, sourcePath\);/g) || []).length, 3,
-    'resolved / create / re-resolved jump sites each record the source note');
+  assert.equal((wikiBody.match(/this\.pushNoteNav\(/g) || []).length, 0,
+    'jump sites no longer push separately; loadFile / loadRightFile record history');
   const vaultBody = method('  private handleVaultLinkClick(href: string, pane: string = \'left\'): void {',
     '\n  /** 编辑器有改动：防抖 500ms');
-  assert.equal((vaultBody.match(/this\.pushNoteNav\(pane, sourcePath\);/g) || []).length, 1);
+  assert.equal((vaultBody.match(/this\.pushNoteNav\(/g) || []).length, 0);
 });
 
 test('switching vaults clears the note nav history', () => {

@@ -109,13 +109,14 @@ test('v2.21: Index 接线（按活动栏分流 + 打开笔记/切库清图片态
     /private openVaultImage\(relPath: string\): void \{[\s\S]{0,220}this\.rightImageRelPath = relPath;[\s\S]{0,80}this\.leftImageRelPath = relPath;/,
     'openVaultImage 按 activePane 分流')
   // loadFile / loadRightFile 入口清对应栏图片态（打开笔记即关图片视图）。
+  // 2026-12-06：签名加 pushNav 参数（v2.9 返回历史收敛到打开成功路径），正则同步放宽。
   assert.match(
     index,
-    /private async loadRightFile\(relPath: string\): Promise<void> \{\s*\n\s*\/\/ v2\.21[\s\S]{0,120}\n\s*this\.rightImageRelPath = '';/,
+    /private async loadRightFile\(relPath: string, pushNav: boolean = true\): Promise<void> \{\s*\n\s*\/\/ v2\.21[\s\S]{0,120}\n\s*this\.rightImageRelPath = '';/,
     'loadRightFile 入口清右栏图片态（含同路径早退前）')
   assert.match(
     index,
-    /private async loadFile\(relPath: string\): Promise<void> \{\s*\n\s*\/\/ v2\.21[\s\S]{0,120}\n\s*this\.leftImageRelPath = '';/,
+    /private async loadFile\(relPath: string, pushNav: boolean = true\): Promise<void> \{\s*\n\s*\/\/ v2\.21[\s\S]{0,120}\n\s*this\.leftImageRelPath = '';/,
     'loadFile 入口清左栏图片态')
   // closePaneNote：栏清空时清图片态。
   assert.match(

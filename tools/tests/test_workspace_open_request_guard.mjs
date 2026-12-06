@@ -25,6 +25,7 @@ const methods = [
   extract('  private async loadFile(', '\n  /**\n   * 立刻把编辑器当前内容落盘')
 ];
 const code = transformSync(`class IndexHarness {
+  pushNoteNav() {}
   ${methods.join('\n\n  ')}
 }; module.exports = IndexHarness;`, { loader: 'ts', format: 'cjs' }).code;
 

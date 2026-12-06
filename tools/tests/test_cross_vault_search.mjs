@@ -286,8 +286,8 @@ test('v1.35 35.5 recent-open recording keys on the vault id captured when the no
   // loadFile / loadRightFile 打开瞬间取 currentVaultId，recordPaneOpened 用它记录；
   // selectQuickSwitchFile 切库成功后才调用 onSelectFile，因此最近打开天然记入目标库。
   for (const [loader, recorder] of [
-    ['  private async loadRightFile(relPath: string): Promise<void> {', 'right'],
-    ['  private async loadFile(relPath: string): Promise<void> {', 'left']
+    ['  private async loadRightFile(relPath: string, pushNav: boolean = true): Promise<void> {', 'right'],
+    ['  private async loadFile(relPath: string, pushNav: boolean = true): Promise<void> {', 'left']
   ]) {
     const start = indexSource.indexOf(loader);
     assert.ok(start >= 0, `missing Index loader ${loader}`);
