@@ -131,6 +131,8 @@ test('menu actions still trigger the original operations', () => {
   assert.match(index, /this\.shareFlowApi\?\.openShareNoteDialog\(\);/);
   assert.match(index, /this\.toggleBacklinks\(this\.activeNotePane\(\)\);/);
   assert.match(index, /this\.toggleActivePane\(\);/);
-  assert.match(index, /void this\.openGitSyncPage\(\);/);
+  // native libgit2 接入（e6e6cf0a）后方法改名 openGitSyncPage → openGitSyncDialog；
+  // test_git_sync_badge.mjs:24 同口径，本断言跟随更新。
+  assert.match(index, /void this\.openGitSyncDialog\(\);/);
   assert.match(index, /this\.openSettings\('note', 'general'\);/);
 });
