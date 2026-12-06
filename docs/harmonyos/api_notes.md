@@ -2005,17 +2005,19 @@ SDK 声明起始 API20，注释明确仅元服务可用，不能据此为当前�
 
 > **2026-11-18 更正**：~~API 24 可以用官方 Picker 选目录~~——「可以」只对 **SDK 声明层**成立。官方《选择用户文件》明文（本机文档库核实）：**Phone 设备自 API 26.0.0 起才支持 `selectMode = FOLDER`**（此前仅 2in1）。API 24/25 Phone 上 `canIUse` 预期 false（❓ 无该档位真机，待实测），v1.5 走既有 -2「此设备不支持系统目录选择」降级；XT2（系统 API 26）不受影响。详见 [T11 2026-11-18 补记](#t11--folder-模式选择路径交互细节未记载形态不可控以真机为准2026-11-17-官方答复--xt2-实测--本机-sdk-复核) 与 [答复归档](qa/2026-11-18_模拟器FOLDER模式能力缺失_API24.md)。
 
-### T2 ⚠️ 持久授权依赖 `FILE_ACCESS_PERSIST`；2026-10-31 用户拍板申请，调试期 ACL profile 已就位
+### T2 ⚠️→✅ 持久授权依赖 `FILE_ACCESS_PERSIST`；2026-10-31 用户拍板申请；**2026-12-06 确认已随上架版本过审，后续版本沿用、无发布前待办**
+
+> **2026-12-06 上架事实确认（最新结论，以此为准）**：含 `FILE_ACCESS_PERSIST` 声明的 1.9.0（versionCode 1000006）、1.12.0（1000009）等版本均已通过 AppGallery Connect 审核并成功上架——受限权限若未获批，包根本无法过审，由此反证该权限的 AGC 授权**早已完成**。1.16.0（1000013）及以后版本直接沿用既有授权，**无需重新申请、无需在发布清单中再列此项**。下方 2026-10-31 记录的「发布前必须走 AGC 三步」是当时尚未上架时的官方流程指引，作为首次申请的流程资料保留；其命令式待办语气（本节 2014 / 2018 / 2036 行）已被本确认取代。XT2（API26）实测 `SYSTEM_GRANT`/`NORMAL`，`module.json5` 声明即授予、无运行时弹窗、不依赖含 ACL 的 profile（见下方实测 ②）。
 `@ohos.fileshare.d.ts` 的 `persistPermission` / `activatePermission` / `deactivatePermission` / `revokePermission` 自 API11，`checkPersistentPermission` 自 API17，全部 ≤ API 24；`OperationMode` 仅 `READ_MODE`(0b1) 与 `WRITE_MODE`(0b10) 可用（`CREATE_MODE` / `DELETE_MODE` 自 API20，超出范围）。五个接口**全部**要求权限 `ohos.permission.FILE_ACCESS_PERSIST`。持久授权存在系统数据库里，**应用或设备重启后必须调 `activatePermission()` 激活**。
 
 **权限等级口径（两个来源，取严者执行）**：
 - 官方 Restricted Permissions 文档把该权限列在受限清单内，条目 NOTE 原文：「In API version 12, the permission level of this permission is changed to normal. If the application is only for local debugging: For versions before API version 12, you still need to use this permission by following the restricted permission application method. **For API version 12 and later only, you can directly declare the permission.** If the application needs to be released to an application market: You still need to use this permission by following the restricted permission application method.」
 - 官方论坛答疑（华为侧回复开发者同名提问）：该权限属「特殊情况」，等级虽降为 normal，**文档仍特殊说明须按受限权限申请方式**——即 AGC 申请权限 → 申请 profile 时勾选 → `module.json5` 声明，三步齐全才生效。
-- 结论：**发布上架必须走受限权限申请（AGC 审核）**；本地调试按 NOTE 可直接声明，但为对齐发布要求，本机同样使用含 ACL 的 profile。
+- 结论（2026-10-31 当时）：~~发布上架必须走受限权限申请（AGC 审核）~~ **【2026-12-06 更新：该申请已随 1.9.0/1.12.0 上架完成，后续版本沿用，见本节顶部确认块】**；本地调试按 NOTE 可直接声明，实测 ② 后确认本机无需含 ACL 的 profile。
 
 **本机证据（2026-10-31）**：用户提供的调试 profile `测试profileDebug.p7b`（存于 `.local/profile-file-access-persist.p7b`，gitignore）解析结果——`type: debug`、`bundle-name: com.jxg.huaweiobsidian`（与本工程一致）、`apl: normal`、`acls.allowed-acls: ["ohos.permission.FILE_ACCESS_PERSIST"]`、`permissions: {}`、`validity` 覆盖至 2027-10-31。调试期 ACL 通道成立。
 
-**连带变更**：`module.json5` 首次出现 `INTERNET` 之外的权限（`ohos.permission.FILE_ACCESS_PERSIST`），仓库手册硬约束 13 已按「已拍板的例外」补记。**发布前仍需完成 AGC 受限权限申请**，否则上架版本拿不到该权限。
+**连带变更**：`module.json5` 首次出现 `INTERNET` 之外的权限（`ohos.permission.FILE_ACCESS_PERSIST`），仓库手册硬约束 13 已按「已拍板的例外」补记。~~发布前仍需完成 AGC 受限权限申请，否则上架版本拿不到该权限~~ **【2026-12-06 更新：AGC 授权已随 1.9.0/1.12.0 上架获批，后续版本沿用，无待办】**。
 
 **设备实测 ①（2026-10-31，API26 x86_64 模拟器 + 上述 ACL profile 签名包）**：
 - `atm dump -d -p ohos.permission.FILE_ACCESS_PERSIST` → `grantMode: SYSTEM_GRANT`、`availableLevel: NORMAL`、`availableType: NORMAL`、`provisionEnable: true`、`distributedSceneEnable: false`。**即：声明即授予，运行时不需要 `requestPermissionsFromUser` 弹窗**。
@@ -2033,7 +2035,7 @@ atm dump -t -b com.jxg.huaweiobsidian
 
 **结论（以本条为准）**：在 API ≥ 12 的设备上（本 XT2 实测为 API 26），**profile 不需要包含 `FILE_ACCESS_PERSIST` 的 ACL，只需要在 `module.json5` 声明即被授予**。`provisionEnable: true` 不等于「profile 必须带权限」——实测 ① 把这个字段解释错了。`Strictly speaking`：我们在 XT2 真机上的这个文件权限已被授予。
 
-这条更正同时意味着：**v1.5 的开发 / 真机调试不需要专门去申请含 ACL 的 debug profile**（那个 profile 反而因为证书不同源导致装不上，见 AGENTS.md 硬约束 19 附带的坑）。发布上架仍按上面的 AGC 三步走。
+这条更正同时意味着：**v1.5 的开发 / 真机调试不需要专门去申请含 ACL 的 debug profile**（那个 profile 反而因为证书不同源导致装不上，见 AGENTS.md 硬约束 19 附带的坑）。~~发布上架仍按上面的 AGC 三步走~~ **【2026-12-06 更新：AGC 审核已通过（1.9.0/1.12.0 上架为证），后续版本无需重走，见本节顶部确认块】**。
 
 **残留风险**：以上均为 **API 26 设备**（模拟器 + XT2 真机）证据。目标设备兼容级别为 API 24，官方 NOTE 明确「API version 12 及以后可直接声明」，24 > 12 故预期一致；但手上没有真正只到 API 24 的设备，**不外推**，v1.5 §6.1 仍保留「待验证（需 XT2/API24）」的字样直到其完成判定跑通。
 
