@@ -174,6 +174,52 @@ function isSupportedLinkToken(token) {
   return true
 }
 
+const WIKI_LINK_OPEN_PATTERN = /^<a class="wiki-link" href="#wikilink:[^"]*">$/
+const WIKI_LINK_CLOSE_HTML = '</a>'
+const WIKI_LINK_STATE_OPEN_HTML = '<small class="wiki-link-state">'
+const WIKI_LINK_STATE_CLOSE_HTML = '</small>'
+
+/**
+ * v2.25：识别 WikiLinkParser 渲染的双链锚点 token 序列（v1.20 双链面板入口）。
+ * marked 把 `<a class="wiki-link" href="#wikilink:…">别名</a>` lex 成
+ * html(开标签) + text/escape(别名) + html(</a>)，missing / ambiguous 再追加
+ * html(<small class="wiki-link-state">) + text(状态文案) + html(</small>)。
+ * 返回从 startIndex 起消费的 token 数；任一处形态不匹配返回 0，调用方按普通
+ * html token 处理（即整段判不安全，维持现状，不暴露部分行内项）。
+ */
+function matchWikiLinkTokenSequence(children, startIndex) {
+  const open = children[startIndex]
+  if (!open || open.type !== 'html' || !WIKI_LINK_OPEN_PATTERN.test(open.raw)) return 0
+
+  let cursor = startIndex + 1
+  // 锚点内部允许且仅允许 text / escape（别名经 escapeHtml，实体落在 text/escape）。
+  let innerCount = 0
+  while (cursor < children.length &&
+    (children[cursor].type === 'text' || children[cursor].type === 'escape')) {
+    cursor++
+    innerCount++
+  }
+  if (innerCount === 0) return 0
+  const close = children[cursor]
+  if (!close || close.type !== 'html' || close.raw !== WIKI_LINK_CLOSE_HTML) return 0
+  cursor++
+
+  // 可选状态后缀：结构固定为 small 开标签 + 单个 text + small 闭标签，文案不做白名单
+  // （missing「（未创建）」与 ambiguous「（目标不唯一…）」同结构，均为可面板编辑的有效双链）。
+  if (cursor < children.length && children[cursor].type === 'html' &&
+    children[cursor].raw === WIKI_LINK_STATE_OPEN_HTML) {
+    const stateText = children[cursor + 1]
+    const stateClose = children[cursor + 2]
+    if (!stateText || stateText.type !== 'text' ||
+      !stateClose || stateClose.type !== 'html' ||
+      stateClose.raw !== WIKI_LINK_STATE_CLOSE_HTML) {
+      return 0
+    }
+    cursor += 3
+  }
+  return cursor - startIndex
+}
+
 function collectInlineTokenRanges(tokens, parentRaw) {
   const items = []
   let safe = true
@@ -203,14 +249,34 @@ function collectInlineTokenRanges(tokens, parentRaw) {
 
   const collect = (children, raw, offset) => {
     let cursor = 0
-    for (const child of children) {
+    for (let index = 0; index < children.length; index++) {
+      const child = children[index]
       const childRaw = child.raw || ''
       const relativeStart = raw.indexOf(childRaw, cursor)
       if (relativeStart < 0) {
         safe = false
         return
       }
+      // 双链锚点序列必须从当前位置严格相邻开始，否则是拼接 / 形态不符，交回普通判定。
+      if (relativeStart === cursor) {
+        const consumed = matchWikiLinkTokenSequence(children, index)
+        if (consumed > 0) {
+          let sequenceRaw = ''
+          for (let step = index; step < index + consumed; step++) sequenceRaw += children[step].raw || ''
+          if (raw.startsWith(sequenceRaw, cursor)) {
+            items.push({
+              type: INLINE_ITEM_TYPES.link,
+              displayStart: offset + cursor,
+              displayEnd: offset + cursor + sequenceRaw.length
+            })
+            cursor += sequenceRaw.length
+            index += consumed - 1
+            continue
+          }
+        }
+      }
       visit(child, offset + relativeStart)
+      if (!safe) return
       cursor = relativeStart + childRaw.length
     }
   }

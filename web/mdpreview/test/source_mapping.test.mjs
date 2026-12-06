@@ -303,6 +303,136 @@ test('列表行内项跨 CRLF 与 BOM 仍精确映射', () => {
     ['[a](https://a.test)', '`code`'])
 })
 
+// v2.25 夹具：把含双链锚点的 display 串连同 sourceEdits 交给渲染器，模拟
+// WikiLinkParser.renderForPreviewWithSourceMap 的产物（display 锚点 ↔ 源码 [[…]]）。
+function renderWikiDisplay(display, original) {
+  const start = display.indexOf('<a class="wiki-link"')
+  const anchorEnd = display.indexOf('</a>') + '</a>'.length
+  const stateEnd = display.indexOf('</small>')
+  const displayEnd = stateEnd > anchorEnd ? stateEnd + '</small>'.length : anchorEnd
+  const source = display.slice(0, start) + original + display.slice(displayEnd)
+  const result = renderMarkdownWithSourceBlocks(display, 0, 0, [{
+    displayStart: start, displayEnd, sourceStart: start, sourceEnd: start + original.length
+  }])
+  return { source, result }
+}
+
+test('v2.25 双链锚点（含状态后缀）识别为单个 link 行内项并精确映回 [[目标|别名]]', () => {
+  const display = '本地 PDF：<a class="wiki-link" href="#wikilink:YWJj">Photon</a>' +
+    '<small class="wiki-link-state">（未创建）</small>'
+  const original = '[[60_Sources/papers/paper.pdf|Photon]]'
+  const { source, result } = renderWikiDisplay(display, original)
+  const paragraph = result.blocks[0]
+
+  assert.equal(paragraph.type, 'paragraph')
+  assert.equal(paragraph.inlineSafe, true)
+  assert.equal(paragraph.inlineItems.length, 1)
+  assert.equal(paragraph.inlineItems[0].type, 'link')
+  assert.equal(source.slice(paragraph.inlineItems[0].from, paragraph.inlineItems[0].to), original)
+})
+
+test('v2.25 resolved 双链（无状态后缀）同样识别，displayEnd 落在 </a> 终点', () => {
+  const display = '前文 <a class="wiki-link" href="#wikilink:YQ">别名</a> 后文'
+  const original = '[[Target|别名]]'
+  const { source, result } = renderWikiDisplay(display, original)
+  const item = result.blocks[0].inlineItems[0]
+
+  assert.equal(result.blocks[0].inlineSafe, true)
+  assert.equal(result.blocks[0].inlineItems.length, 1)
+  assert.equal(source.slice(item.from, item.to), original)
+})
+
+test('v2.25 ambiguous 双链（状态后缀文案不同、结构相同）仍可打开面板', () => {
+  const display = '<a class="wiki-link" href="#wikilink:YQ">A</a>' +
+    '<small class="wiki-link-state">（目标不唯一，请补全扩展名）</small>'
+  const original = '[[T|A]]'
+  const { source, result } = renderWikiDisplay(display, original)
+  const item = result.blocks[0].inlineItems[0]
+
+  assert.equal(result.blocks[0].inlineSafe, true)
+  assert.equal(source.slice(item.from, item.to), original)
+})
+
+test('v2.25 别名含 HTML 实体（text token）不破坏序列识别', () => {
+  const display = '别名含实体 <a class="wiki-link" href="#wikilink:YQ">a &amp; b</a> 结束'
+  const original = '[[T|a & b]]'
+  const { source, result } = renderWikiDisplay(display, original)
+  const item = result.blocks[0].inlineItems[0]
+
+  assert.equal(result.blocks[0].inlineSafe, true)
+  assert.equal(source.slice(item.from, item.to), original)
+})
+
+test('v2.25 同段混 ==高亮== 时整段只读，不暴露部分行内项', () => {
+  const display = '混 <a class="wiki-link" href="#wikilink:YQ">A</a> 与 ==高亮=='
+  const { result } = renderWikiDisplay(display, '[[T|A]]')
+  const paragraph = result.blocks[0]
+
+  assert.equal(paragraph.inlineSafe, false)
+  assert.deepEqual(paragraph.inlineItems, [])
+})
+
+test('v2.25 裸 [[Target]] 未预处理路径维持既有不安全判定，不回退', () => {
+  const paragraph = renderMarkdownWithSourceBlocks('裸 [[Target]] 未处理').blocks[0]
+  assert.equal(paragraph.inlineSafe, false)
+  assert.deepEqual(paragraph.inlineItems, [])
+})
+
+test('v2.25 一段多个双链产出多个行内项且顺序与 DOM 一致', () => {
+  const display = '前缀 <a class="wiki-link" href="#wikilink:YQ">A</a> 中间 ' +
+    '<a class="wiki-link" href="#wikilink:Yg">B</a> 后缀'
+  const firstStart = display.indexOf('<a class="wiki-link"')
+  const firstDisplayEnd = display.indexOf('</a>') + '</a>'.length
+  const secondStart = display.indexOf('<a class="wiki-link"', firstDisplayEnd)
+  const secondDisplayEnd = display.indexOf('</a>', secondStart) + '</a>'.length
+  const source = display.slice(0, firstStart) + '[[T1|A]]' +
+    display.slice(firstDisplayEnd, secondStart) + '[[T2|B]]' + display.slice(secondDisplayEnd)
+  const result = renderMarkdownWithSourceBlocks(display, 0, 0, [
+    { displayStart: firstStart, displayEnd: firstDisplayEnd, sourceStart: firstStart,
+      sourceEnd: firstStart + '[[T1|A]]'.length },
+    { displayStart: secondStart, displayEnd: secondDisplayEnd,
+      sourceStart: source.indexOf('[[T2|B]]'), sourceEnd: source.indexOf('[[T2|B]]') + '[[T2|B]]'.length }
+  ])
+  const paragraph = result.blocks[0]
+
+  assert.equal(paragraph.inlineSafe, true)
+  assert.deepEqual(paragraph.inlineItems.map((item) => item.type), ['link', 'link'])
+  assert.deepEqual(paragraph.inlineItems.map((item) => source.slice(item.from, item.to)),
+    ['[[T1|A]]', '[[T2|B]]'])
+  // DOM 顺序：from 严格递增
+  assert.ok(paragraph.inlineItems[0].from < paragraph.inlineItems[1].from)
+})
+
+test('v2.25 列表项内双链经 collectListInlineItems 产出精确区间', () => {
+  const display = '- 列表 <a class="wiki-link" href="#wikilink:YQ">A</a>' +
+    '<small class="wiki-link-state">（未创建）</small>'
+  const original = '[[T|A]]'
+  const { source, result } = renderWikiDisplay(display, original)
+  const list = result.blocks[0]
+
+  assert.equal(list.type, 'list')
+  assert.equal(list.inlineSafe, true)
+  assert.equal(list.inlineItems.length, 1)
+  assert.equal(list.inlineItems[0].type, 'link')
+  assert.equal(source.slice(list.inlineItems[0].from, list.inlineItems[0].to), original)
+})
+
+test('v2.25 锚点内嵌套链接等非法 token 序列不识别，整段不安全', () => {
+  const cases = [
+    '<a class="wiki-link" href="#wikilink:YQ"><a href="https://x.test">nested</a></a>',
+    '<a class="wiki-link" href="#wikilink:YQ"><code>c</code></a>',
+    '<a class="wiki-link" href="#wikilink:YQ"></a>',
+    '<a class="wiki-link" href="#wikilink:YQ">A</a><small class="wiki-link-state"><code>x</code></small>',
+    '<a class="wiki-link" href="#wikilink:YQ">A</a><small class="wiki-link-state"></small>',
+    '<a class="other" href="#wikilink:YQ">类名不符</a>'
+  ]
+  for (const display of cases) {
+    const paragraph = renderMarkdownWithSourceBlocks(display).blocks[0]
+    assert.equal(paragraph.inlineSafe, false, display)
+    assert.deepEqual(paragraph.inlineItems, [], display)
+  }
+})
+
 test('含双链或高亮的列表保持整块只读，不暴露部分行内项', () => {
   const wiki = renderMarkdownWithSourceBlocks('- [[另一篇]] 与 [链接](https://a.test)\n').blocks[0]
   assert.equal(wiki.inlineSafe, false)
