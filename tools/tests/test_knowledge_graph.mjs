@@ -665,3 +665,23 @@ test('源级：v2.13 缺陷修复 —— 星图悬浮顶栏必须顶部通栏定
   assert.ok(/if \(!this\.cosmos\) \{\s*\n\s*this\.PlainTopBar\(\)/.test(buildBody), '简洁顶栏应在 Stack 外按 !cosmos 渲染');
   assert.ok(/Stack\(\) \{[\s\S]*?if \(this\.cosmos\) \{\s*\n\s*this\.CosmosTopBar\(\)/.test(buildBody), '星图顶栏应在 Stack 浮层内按 cosmos 渲染');
 });
+
+test('源级：覆盖页「打开笔记」接线审计 —— 每条打开路径都必须切回 topView=note（2026-12-06 同类缺陷普查）', () => {
+  // 背景：v2.13 首版 GraphPane.onOpenNote 只 onSelectFile 没切 topView，全屏图谱盖住笔记点了没反应。
+  // 普查后确认另一条覆盖页打开路径 AgentPane.onOpenNote 走 loadAgentNote，其内部必须切 topView='note'。
+  // 1) 图谱：onSelectFile 后紧跟 returnFromGraph（回到 graphReturnView，从笔记进即回 note）。
+  assert.ok(/onOpenNote: \(path: string\): void => \{[\s\S]*?this\.onSelectFile\(path, this\.activePane, true\);[\s\S]*?this\.returnFromGraph\(\);/.test(indexSource),
+    'GraphPane onOpenNote 必须 onSelectFile + returnFromGraph 成对');
+  // 2) Agent：openAgentNote → loadAgentNote，方法体内必须显式 topView = note（否则 Agent 全屏页不退出）。
+  assert.ok(/private async loadAgentNote\(path: string\): Promise<void> \{[\s\S]*?this\.topView = 'note';/.test(indexSource),
+    'loadAgentNote 必须在打开笔记时把 topView 切回 note');
+  // 3) 次级页返回分发 leaveSecondaryView 必须覆盖全部非 note 的 topView，无悬空视图。
+  for (const view of ['history', 'settings', 'vaults', 'stats', 'gitsync', 'graph']) {
+    assert.ok(indexSource.includes(`this.topView === '${view}'`), `leaveSecondaryView 缺少 ${view} 分支`);
+  }
+  // 4) Agent 引用树（referenceOnly）行点击走 onReferenceNote 而非 onSelectFile，故其 VaultSidebar 不传 onSelectFile 是设计内行为，不是漏接。
+  const treeSource = readSourceFile(
+    new URL('../../entry/src/main/ets/components/FileTreeView.ets', import.meta.url));
+  assert.ok(/else if \(this\.referenceOnly\) \{\s*\n\s*this\.onReferenceNote\(n\.relPath, this\.vaultId\);/.test(treeSource),
+    'referenceOnly 树行点击应走 onReferenceNote（与 onSelectFile 互斥）');
+});
