@@ -7,9 +7,10 @@ import { fileURLToPath } from 'node:url'
 // v2.23 栏内图片视图图片工具箱（2026-12-05 复拍板扩范围）：
 // 23.1 字节入口 OCR：CoreVisionService.recognizeImageTextFromBytes（readBytes 字节，
 //      外部授权库无绝对路径同路，硬约束 14），与路径版共用 OCR_QUEUE 与识别管线。
-// 23.2 工具行 + 工具卡片（原型 .image-viewer-tools / .image-tool-panel 设计语言重设计）：
-//      胶囊工具按钮（bg_secondary + Radius.full）、卡片（bg_secondary 盒 + line 描边 +
-//      Radius.control）、主操作 brand/on_brand 胶囊（.utility-actions/.primary 映射）。
+// 23.2 工具行 + 工具卡片（2026-12-05 重设计；2026-12-06 验收反馈轮工具行对齐格式工具栏）：
+//      工具行 = 格式栏停靠条同款（通栏 + 底细线 + bg_card 底 + Size.touch 图标位，
+//      character_viewfinder / wand_and_stars，id 按 J-2 核实）；卡片（bg_secondary 盒 +
+//      line 描边 + Radius.control）、主操作 brand/on_brand 胶囊（.utility-actions/.primary 映射）。
 // 23.3 复制进系统剪贴板（MIMETYPE_TEXT_PLAIN），成功 / 失败 toast。
 // 23.4 增强清晰度（无笔记上下文收窄：预览 + 原图同目录另存新文件）：
 //      enhanceImageFromBytes（共 SR_QUEUE）→ 预览 data URI → takeEnhancedBytes →
@@ -95,8 +96,8 @@ test('v2.23 23.4: NoteImageService 原图同目录另存（原名_增强 唯一�
 })
 
 test('v2.23 23.2: 工具行入口（防重入 + 失败通用文案 + 面板互斥）', () => {
-  assert.match(paneView, /Text\('提取文字'\)/, '工具行提取文字按钮')
-  assert.match(paneView, /Text\('增强清晰度'\)/, '工具行增强清晰度按钮')
+  assert.match(paneView, /Icon\('ocr', Space\.s5/, '工具行提取文字图标按钮（character_viewfinder）')
+  assert.match(paneView, /Icon\('enhance', Space\.s5/, '工具行增强清晰度图标按钮（wand_and_stars）')
   assert.match(paneView, /@State private ocrRunning: boolean = false;/, 'ocrRunning 状态')
   assert.match(paneView, /@State private srRunning: boolean = false;/, 'srRunning 状态')
   assert.match(
@@ -145,11 +146,12 @@ test('v2.23 23.2: 工具卡片设计语言（原型 .image-tool-panel 映射，�
   const cardCount = [...paneView.matchAll(/\.borderRadius\(Radius\.control\)\s*\n\s*\.backgroundColor\(\$r\('app\.color\.bg_secondary'\)\)/g)]
   assert.equal(cardCount.length, 2, 'OCR / 增强两张工具卡片同设计（bg_secondary + Radius.control）')
   assert.match(paneView, /\.border\(\{ width: 1, color: \$r\('app\.color\.line'\) \}\)/, '卡片 line 描边')
-  // 工具行按钮：胶囊 + bg_secondary。
+  // 工具行停靠条（2026-12-06 验收反馈轮对齐格式工具栏）：通栏 + 底细线 + touch 图标位。
   assert.match(
     paneView,
-    /\.borderRadius\(Radius\.full\)\s*\n\s*\.backgroundColor\(\$r\('app\.color\.bg_secondary'\)\)/,
-    '工具行胶囊按钮（Radius.full + bg_secondary）')
+    /\.height\(Size\.touch \+ Space\.s1 \* 2\)[\s\S]{0,400}\.border\(\{ width: \{ bottom: 1 \}, color: \$r\('app\.color\.line'\) \}\)/,
+    '工具行停靠条（touch + s1*2 高 + 底部细线，格式栏同款）')
+  assert.match(paneView, /\.borderRadius\(Radius\.icon\)/, '工具按钮 Radius.icon 图标位')
   // 主操作：brand 底 on_brand 字胶囊（原型 .primary 映射）；次按钮 bg_card 底。
   assert.match(
     paneView,
@@ -259,12 +261,15 @@ test('v2.23 §4: 无笔记上下文——笔记耦合动作不进本视图，v2.
   assert.match(index, /private async handleImageOcrRequest\(pane: string, requestId: number, relPath: string\)/, 'v2.15 OCR 请求处理保留')
 })
 
-test('v2.23: 原型同步（工具行 + 卡片化工具面板 + 增强预览演示）', () => {
-  assert.match(prototype, /\.pane-image-tools\{display:flex;gap:var\(--s2\);flex:none;padding:var\(--s2\) var\(--s3\) 0\}/, '工具行容器规则')
+test('v2.23: 原型同步（工具行停靠条 + 卡片化工具面板 + 增强预览演示）', () => {
   assert.match(
     prototype,
-    /\.pane-image-tools button\{min-height:var\(--touch\);padding:0 var\(--s4\);border-radius:999px;background:var\(--nav\)/,
-    '工具行胶囊按钮规则')
+    /\.pane-image-tools\{display:flex;align-items:center;gap:var\(--s1\);flex:none;min-height:var\(--touch\);padding:var\(--s1\) var\(--s3\) var\(--s1\) var\(--s5\);border-bottom:var\(--stroke\) solid var\(--line\);background:var\(--paper\)\}/,
+    '工具行停靠条规则（对齐格式栏，2026-12-06 验收反馈轮）')
+  assert.match(
+    prototype,
+    /\.pane-image-tools button\{display:grid;place-items:center;flex:none;width:var\(--touch\);min-height:var\(--touch\);padding:0;border-radius:var\(--pill\)/,
+    '工具行图标按钮规则（touch 图标位）')
   assert.match(
     prototype,
     /\.pane-image-ocr\{flex:none;margin:0 var\(--s3\) var\(--s3\);border:var\(--stroke\) solid var\(--line\);border-radius:var\(--small-r\);background:var\(--nav\);padding:var\(--s3\)/,

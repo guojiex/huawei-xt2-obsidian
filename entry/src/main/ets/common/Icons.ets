@@ -120,6 +120,19 @@ const P_CAMERA: string = 'M2 7h3l2-3h10l2 3h3v12H2zM12 9l3 3-3 3-3-3z';
  */
 const P_REPLAY: string = 'M8 5v14l11-7z';
 
+/**
+ * 文字识别（v2.23 图片工具箱）：取景框四角 + 两行文字，
+ * 兜底对应 sys.symbol.character_viewfinder（取景框 +「字」）。
+ */
+const P_OCR: string = 'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M9 11h6M9 15h4';
+
+/**
+ * 画质增强（v2.23 图片工具箱）：斜置魔法棒 + 两个十字星芒 + 菱形星，
+ * 兜底对应 sys.symbol.wand_and_stars（魔法棒 + 星）。
+ */
+const P_ENHANCE: string =
+  'M4 20L13 11M16.5 3.5v4M14.5 5.5h4M20 11.5v3M18.5 13h3M9 2l0.9 2.1L12 5l-2.1 0.9L9 8l-0.9-2.1L6 5l2.1-0.9Z';
+
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -218,6 +231,10 @@ function pathOf(name: string): string {
     return P_CAMERA;
   } else if (name === 'replay') {
     return P_REPLAY;
+  } else if (name === 'ocr') {
+    return P_OCR;
+  } else if (name === 'enhance') {
+    return P_ENHANCE;
   }
   return '';
 }
@@ -305,7 +322,13 @@ const SYMBOLS: Record<string, Resource> = {
   // v2.14 14.6「拍照」：id 125832421 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
   'camera': $r('sys.symbol.camera'),
   // v2.13 13.15「生长回放」：id 125831825 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
-  'replay': $r('sys.symbol.play')
+  'replay': $r('sys.symbol.play'),
+  // v2.23 图片工具箱（2026-12-06 验收反馈轮）：id 125831630 已核自本机 SDK sysResource.js
+  // symbol 段（J-2 流程）；取景框 +「字」= 提取文字（文字识别），形态待 XT2 目检。
+  'ocr': $r('sys.symbol.character_viewfinder'),
+  // v2.23 图片工具箱（2026-12-06 验收反馈轮）：id 125831700 已核自本机 SDK sysResource.js
+  // symbol 段（J-2 流程）；魔法棒 + 星 = 增强清晰度（AI 画质增强），形态待 XT2 目检。
+  'enhance': $r('sys.symbol.wand_and_stars')
 };
 
 /** 名字是否已映射官方 Symbol（未映射走自绘兜底）。 */

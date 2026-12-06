@@ -10,7 +10,9 @@
  *   image.createImageSource(ArrayBuffer)（SDK 重载已核实）→ createPixelMap；
  *   失败给可重试提示，不留半开视图。
  * - 手势：双指捏合缩放（1x–5x）+ 双击 1x / 2.5x 切换（api_notes W 组结论沿用）。
- * - v2.23 图片工具箱（2026-12-05 重设计）：图片区上方工具行「提取文字 / 增强清晰度」，
+ * - v2.23 图片工具箱（2026-12-05 重设计；2026-12-06 验收反馈轮工具行对齐格式工具栏）：
+ *   图片区上方工具行 = 格式栏停靠条同款（通栏 + 底部细线 + bg_card 底 +
+ *   Size.touch 图标位按钮，图标 character_viewfinder / wand_and_stars）；
  *   结果按原型 .image-tool-panel 卡片语言（bg_secondary 盒 + line 描边 + Radius.control）
  *   呈现在视图底部；主操作 brand/on_brand 胶囊按钮（.utility-actions/.primary 映射）。
  *   - 提取文字（23.1-23.3）：readBytes → recognizeImageTextFromBytes → 卡片展示 + 复制。
@@ -312,54 +314,59 @@ export struct VaultImagePaneView {
       .width('100%')
       .padding({ left: Space.s3, right: Space.s2, top: Space.s2, bottom: Space.s2 })
 
-      // v2.23 工具行（原型 .image-viewer-tools）：解码成功才出现；胶囊按钮、
-      // 运行态 LoadingProgress、面板开时高亮品牌色。
+      // v2.23 工具行（原型 .pane-image-tools；2026-12-06 验收反馈轮对齐格式工具栏）：
+      // 停靠条同款——通栏 + 底部细线 + bg_card 底；两枚 Size.touch 图标位按钮，
+      // 运行态 LoadingProgress、面板开时图标品牌色（L-7/Z2：字面量色走 if 分支）。
       if (this.pixelMap !== null) {
-        Row({ space: Space.s2 }) {
-          Row({ space: Space.s1 }) {
+        Row({ space: Space.s1 }) {
+          Row() {
             if (this.ocrRunning) {
               LoadingProgress()
                 .width(Space.s4)
                 .height(Space.s4)
                 .color($r('app.color.brand'))
+            } else if (this.ocrPanelOpen) {
+              Icon('ocr', Space.s5, $r('app.color.brand'))
+            } else {
+              Icon('ocr', Space.s5, $r('app.color.text_primary'))
             }
-            Text('提取文字')
-              .fontSize(FontSize.body2)
-              .fontColor(this.ocrPanelOpen ? $r('app.color.brand') : $r('app.color.text_primary'))
           }
+          .width(Size.touch)
           .height(Size.touch)
-          .padding({ left: Space.s4, right: Space.s4 })
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
-          .borderRadius(Radius.full)
-          .backgroundColor($r('app.color.bg_secondary'))
+          .borderRadius(Radius.icon)
           .enabled(!this.ocrRunning)
           .onClick((): void => { void this.runOcr(); })
           .accessibilityText(this.ocrRunning ? '正在识别文字' : '提取文字')
 
-          Row({ space: Space.s1 }) {
+          Row() {
             if (this.srRunning) {
               LoadingProgress()
                 .width(Space.s4)
                 .height(Space.s4)
                 .color($r('app.color.brand'))
+            } else if (this.srPanelOpen) {
+              Icon('enhance', Space.s5, $r('app.color.brand'))
+            } else {
+              Icon('enhance', Space.s5, $r('app.color.text_primary'))
             }
-            Text('增强清晰度')
-              .fontSize(FontSize.body2)
-              .fontColor(this.srPanelOpen ? $r('app.color.brand') : $r('app.color.text_primary'))
           }
+          .width(Size.touch)
           .height(Size.touch)
-          .padding({ left: Space.s4, right: Space.s4 })
           .justifyContent(FlexAlign.Center)
           .alignItems(VerticalAlign.Center)
-          .borderRadius(Radius.full)
-          .backgroundColor($r('app.color.bg_secondary'))
+          .borderRadius(Radius.icon)
           .enabled(!this.srRunning && !this.srSaving)
           .onClick((): void => { void this.runSuperRes(); })
           .accessibilityText(this.srRunning ? '正在增强图片' : '增强清晰度')
         }
         .width('100%')
-        .padding({ left: Space.s3, right: Space.s3, top: Space.s2 })
+        .height(Size.touch + Space.s1 * 2)
+        .alignItems(VerticalAlign.Center)
+        .padding({ left: Space.s5, right: Space.s3 })
+        .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+        .backgroundColor($r('app.color.bg_card'))
       }
 
       // clip：scale 是绘制变换不参与布局，放大后的 Image 会越出本栏边界
