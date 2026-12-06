@@ -1412,6 +1412,11 @@ export struct KnowledgeGraphPage {
       }
     }
     .width('100%')
+    // v2.13 缺陷修复（2026-12-06）：本栏是 Stack 的浮层子组件，缺定位时被 Stack 默认居中，
+    // 导致标题栏与单屏搜索栏跑到画布正中央。原型 .cosmos-page .graph-bar 为
+    // position:absolute; inset:0 0 auto（顶部通栏），这里显式贴顶对齐。
+    .position({ x: 0, y: 0 })
+    .markAnchor({ x: 0, y: 0 })
     .padding({ left: Space.s3, right: Space.s4, top: Space.s3, bottom: Space.s6 })
     .linearGradient({
       angle: 180,

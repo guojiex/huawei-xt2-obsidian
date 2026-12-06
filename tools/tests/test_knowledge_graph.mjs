@@ -643,3 +643,22 @@ test('源级：v2.24 resetView 仍全归零（与读数点按的「只改缩放�
   assert.ok(/private resetView\(\): void \{[\s\S]*?this\.applyZoom\(1\);[\s\S]*?this\.panX = 0;[\s\S]*?this\.panY = 0;/.test(pageSource),
     '适应窗口必须 zoom=1 且 panX/panY 全归零');
 });
+
+test('源级：v2.13 缺陷修复 —— 星图悬浮顶栏必须顶部通栏定位，不得被 Stack 默认居中', () => {
+  // 切出 CosmosTopBar 构建器体（到下一个 @Builder 的 PlainTopBar 为止）。
+  const cosmosStart = pageSource.indexOf('CosmosTopBar() {');
+  const plainStart = pageSource.indexOf('PlainTopBar() {');
+  assert.ok(cosmosStart >= 0 && plainStart > cosmosStart, 'CosmosTopBar / PlainTopBar 构建器应存在且顺序固定');
+  const cosmosBody = pageSource.slice(cosmosStart, plainStart);
+  // 它是 Stack 的浮层子组件：必须显式贴顶（原型 .cosmos-page .graph-bar: position:absolute; inset:0 0 auto）。
+  assert.ok(/\.position\(\{ x: 0, y: 0 \}\)/.test(cosmosBody), '星图顶栏缺少 position(0,0)，会被 Stack 默认居中到画布正中');
+  assert.ok(/\.markAnchor\(\{ x: 0, y: 0 \}\)/.test(cosmosBody), '星图顶栏缺少 markAnchor(0,0) 对齐左上角');
+  // 简洁顶栏在 Stack 外（外层 Column 顶部），不得带浮层定位，两者定位范式不能串。
+  const plainBody = pageSource.slice(plainStart, pageSource.indexOf('/* ---- 画布覆盖层 ---- */'));
+  assert.ok(!/\.position\(/.test(plainBody), '简洁顶栏在外层 Column 内，不应有 Stack 浮层 position 定位');
+  // build() 里 CosmosTopBar 只能在 cosmos 分支的 Stack 内出现，PlainTopBar 在 Stack 外。
+  const buildStart = pageSource.lastIndexOf('build() {');
+  const buildBody = pageSource.slice(buildStart);
+  assert.ok(/if \(!this\.cosmos\) \{\s*\n\s*this\.PlainTopBar\(\)/.test(buildBody), '简洁顶栏应在 Stack 外按 !cosmos 渲染');
+  assert.ok(/Stack\(\) \{[\s\S]*?if \(this\.cosmos\) \{\s*\n\s*this\.CosmosTopBar\(\)/.test(buildBody), '星图顶栏应在 Stack 浮层内按 cosmos 渲染');
+});
