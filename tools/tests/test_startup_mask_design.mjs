@@ -27,7 +27,9 @@ const colorDark = readSourceFile(
 test('brand layer renders icon, name, eyebrow, quote and cn-date footer (41.1)', () => {
   assert.match(mask, /Image\(\$r\('app\.media\.app_icon_1024'\)\)/);
   assert.match(mask, /'曜石笔记'\.split\(''\)/);
-  assert.match(mask, /Text\('OBSIDIAN NOTES'\)/);
+  assert.match(mask, /Text\('MARKYVA NOTES'\)/);
+  // 品牌英文眉题锁定为 MARKYVA NOTES
+  assert.doesNotMatch(mask, /OBSIDIAN NOTES/);
   assert.match(mask, /Text\('—— ' \+ this\.quote\.source\)/);
   assert.match(mask, /backgroundColor\(\$r\('app\.color\.bg_page'\)\)/);
   // 光晕走 brand 渐变 + Startup.haloOpacity；图标阴影复用 float_shadow

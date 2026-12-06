@@ -295,7 +295,7 @@ export struct StartupMask {
           .offset({ x: Startup.nameSize * Startup.nameTrackingRatio / 2 })
 
           // 眉题（原型 .startup-eyebrow）
-          Text('OBSIDIAN NOTES')
+          Text('MARKYVA NOTES')
             .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_secondary'))
             .letterSpacing(FontSize.caption * Startup.eyebrowTrackingRatio)
