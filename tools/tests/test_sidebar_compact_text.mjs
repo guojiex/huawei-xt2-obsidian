@@ -46,26 +46,26 @@ test('sidebar toolbar centers tab labels and sizes nav icons per the v2 prototyp
   assert.match(prototype, /\.sidebar-tabs button::after\{[^}]*bottom:calc\(-1 \* var\(--stroke\)\);left:50%;width:var\(--s5\);height:var\(--focus\)/);
 });
 
-test('v1.67 67.4: 文件/章节页签操作行——排序、今日笔记、新建只在文件页签内，章节视图全隐藏', () => {
-  // 三个文件操作必须落在同一个 `if (this.sidebarTab === 'files')` 门控块内。
+test('v1.67 67.4（v2.27 撤销模板/今日笔记后）：文件/章节页签操作行——排序、新建只在文件页签内，章节视图全隐藏', () => {
+  // 两个文件操作必须落在同一个 `if (this.sidebarTab === 'files')` 门控块内。
   const gateStart = vaultSidebar.indexOf("if (this.sidebarTab === 'files') {");
   assert.ok(gateStart >= 0, 'VaultSidebar 缺文件页签操作行门控 if (sidebarTab === files)');
-  // 门控块到所属容器结束（取「+」按钮之后第一个连续结构边界：用下一个页签块无关锚点兜底，
-  // 这里直接校验三个 id 都出现在门控起点之后且共享同一 files 块——通过逐一相对位置断言）。
+  // v2.27：v1.59 今日笔记日历按钮已随功能整体撤销，操作行恢复为「排序 → 新建」两个操作。
+  assert.equal(vaultSidebar.indexOf('vault-sidebar-daily-note'), -1,
+    'v2.27 撤销后不得再出现今日笔记按钮 id');
+  assert.doesNotMatch(vaultSidebar, /onOpenDailyNote|NoteTemplateService|calendar/);
   const sortPos = vaultSidebar.indexOf("id('vault-sidebar-sort')", gateStart);
-  const dailyPos = vaultSidebar.indexOf("id('vault-sidebar-daily-note')", gateStart);
   const plusPos = vaultSidebar.indexOf("id('vault-sidebar-new-note')", gateStart);
   assert.ok(sortPos > gateStart, '排序按钮在文件页签门控块内');
-  assert.ok(dailyPos > sortPos, 'v1.59 今日笔记按钮排在排序之后');
-  assert.ok(plusPos > dailyPos, '今日笔记按钮在「+」左边（67.4 合并行顺序：排序 → 今日笔记 → 新建）');
+  assert.ok(plusPos > sortPos, '「+」新建按钮排在排序之后（顺序：排序 → 新建）');
   // 章节页签（chapters）分支不得出现任何文件操作 id：files 门控是这些 id 的唯一出现位置。
-  for (const id of ['vault-sidebar-sort', 'vault-sidebar-daily-note', 'vault-sidebar-new-note']) {
+  for (const id of ['vault-sidebar-sort', 'vault-sidebar-new-note']) {
     const first = vaultSidebar.indexOf(`id('${id}')`);
     const second = vaultSidebar.indexOf(`id('${id}')`, first + 1);
     assert.equal(second, -1, `${id} 只允许出现一次（文件页签门控内），章节视图不得渲染`);
   }
-  // 触控热区不缩水：三个操作都保持 Size.touch 见方热区（67.4 验收点）。
+  // 触控热区不缩水：两个操作都保持 Size.touch 见方热区（67.4 验收点）。
   const actionBlock = vaultSidebar.slice(gateStart, plusPos + 200);
   const touchHeights = actionBlock.match(/\.height\(Size\.touch\)/g) ?? [];
-  assert.ok(touchHeights.length >= 3, `文件操作行至少 3 个 Size.touch 热区，实际 ${touchHeights.length}`);
+  assert.ok(touchHeights.length >= 2, `文件操作行至少 2 个 Size.touch 热区，实际 ${touchHeights.length}`);
 });

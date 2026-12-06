@@ -133,13 +133,6 @@ const P_OCR: string = 'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M9 11h6M9 15h4';
 const P_ENHANCE: string =
   'M4 20L13 11M16.5 3.5v4M14.5 5.5h4M20 11.5v3M18.5 13h3M9 2l0.9 2.1L12 5l-2.1 0.9L9 8l-0.9-2.1L6 5l2.1-0.9Z';
 
-/**
- * 日历（v1.59 今日笔记）：台历本体 + 顶部横隔线 + 两个挂耳，纯直线命令可整表缩放。
- * 原型 openDaily 为 rx=2 圆角 rect（index.html:1120），按本文件不用弧线的约定折成直角
- * （与 P_FOLDER 同处理），视觉差异在图标尺寸下可忽略。
- */
-const P_CALENDAR: string = 'M4 5H20V20H4ZM4 10H20M9 3V7M15 3V7';
-
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -242,8 +235,6 @@ function pathOf(name: string): string {
     return P_OCR;
   } else if (name === 'enhance') {
     return P_ENHANCE;
-  } else if (name === 'calendar') {
-    return P_CALENDAR;
   }
   return '';
 }
@@ -337,9 +328,7 @@ const SYMBOLS: Record<string, Resource> = {
   'ocr': $r('sys.symbol.character_viewfinder'),
   // v2.23 图片工具箱（2026-12-06 验收反馈轮）：id 125831700 已核自本机 SDK sysResource.js
   // symbol 段（J-2 流程）；魔法棒 + 星 = 增强清晰度（AI 画质增强），形态待 XT2 目检。
-  'enhance': $r('sys.symbol.wand_and_stars'),
-  // v1.59 今日笔记：id 125832312 已核自本机 SDK sysResource.js symbol 段（J-2 流程）。
-  'calendar': $r('sys.symbol.calendar')
+  'enhance': $r('sys.symbol.wand_and_stars')
 };
 
 /** 名字是否已映射官方 Symbol（未映射走自绘兜底）。 */
