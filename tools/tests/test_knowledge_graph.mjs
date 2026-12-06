@@ -597,3 +597,49 @@ test('源级：13.7 滚轮缩放 —— onAxisEvent 通用事件接线（旧「C
   assert.ok(!pageSource.includes('无滚轮缩放'), '页头不得残留「无滚轮缩放」旧偏离结论');
   assert.equal(Graph.wheelStepMax, 3);
 });
+
+/* ------------------- 源级断言：v2.24 缩放百分比读数（AK-01 / AK-02 / AK-03） ------------------- */
+
+test('源级：v2.24 读数状态与统一写入口 applyZoom —— zoom 只在 applyZoom 内赋值', () => {
+  assert.ok(pageSource.includes("@State private zoomLabel: string = '100%';"), '响应式读数状态缺失');
+  assert.ok(/private applyZoom\(value: number\): void \{[\s\S]*?this\.zoom = value;[\s\S]*?this\.zoomLabel = Math\.round\(value \* 100\) \+ '%';/.test(pageSource),
+    'applyZoom 必须同写 zoom 与百分比读数（Math.round(zoom*100)+%）');
+  // 除 applyZoom 内部那一处外，不得再有直接 this.zoom 赋值——全部 6 个写入点收口。
+  const directWrites = (pageSource.match(/this\.zoom =/g) || []).length;
+  assert.equal(directWrites, 1, `zoom 直接赋值应只剩 applyZoom 内 1 处（实际 ${directWrites}）`);
+  // 6 个写入点：reload 重置、飞行 tick、reduceMotion 即时定位、zoomAt、resetView、捏合 movePinch。
+  assert.equal((pageSource.match(/this\.applyZoom\(/g) || []).length, 6, '6 个缩放写入点都应走 applyZoom');
+  assert.ok(pageSource.includes('this.applyZoom(1);'), 'reload / resetView 归 1 走 applyZoom');
+  assert.ok(pageSource.includes('this.applyZoom(this.flyFromZoom + (this.flyToZoom - this.flyFromZoom) * e);'),
+    '镜头飞行 tick 走 applyZoom（读数随帧变化）');
+  assert.ok(pageSource.includes('this.applyZoom(toZoom);'), 'reduceMotion 即时定位走 applyZoom');
+  assert.ok(pageSource.includes('this.applyZoom(target);'), 'zoomAt / movePinch 钳制结果走 applyZoom');
+});
+
+test('源级：v2.24 ZoomLabel 读数胶囊 —— token 化、等宽、点按经中心锚点归 100%、读屏可达', () => {
+  assert.ok(pageSource.includes('ZoomLabel()'), 'ZoomLabel 构建器缺失');
+  // 读数绑定响应式状态，等宽小字 + token 视觉（硬约束 17：不散写色值 / 字号）。
+  assert.ok(/Text\(this\.zoomLabel\)[\s\S]*?\.fontSize\(FontSize\.caption\)[\s\S]*?\.fontFamily\('monospace'\)[\s\S]*?\.fontColor\(\$r\('app\.color\.text_secondary'\)\)/.test(pageSource),
+    '读数应是 caption 等宽 text_secondary 文本');
+  assert.ok(/Text\(this\.zoomLabel\)[\s\S]*?\.backgroundColor\(this\.uiFloat\(\)\)[\s\S]*?\.border\(\{ width: 1, color: this\.uiLine\(\) \}\)[\s\S]*?\.borderRadius\(Radius\.full\)/.test(pageSource),
+    '读数胶囊应复用浮层语言（uiFloat 底 / uiLine 边 / Radius.full）');
+  // 触控热区不小于按钮（Graph.floatBtn 40vp），视觉胶囊在内。
+  assert.ok(/ZoomLabel[\s\S]*?\.width\(Graph\.floatBtn\)[\s\S]*?\.height\(Graph\.floatBtn\)/.test(pageSource),
+    '读数点击热区应与浮动按钮同尺寸');
+  // 点按以舞台中心为锚点归 100%（复用 zoomStep → zoomAt 中心锚点，非直接赋值）。
+  assert.ok(/ZoomLabel[\s\S]*?\.onClick\(\(\): void => \{ this\.zoomStep\(1 \/ this\.zoom\); \}\)/.test(pageSource),
+    '点按读数应经 zoomStep(1/zoom) 走中心锚点缩放');
+  // 读屏：ambient 枚举 AccessibilityRoleType.BUTTON（硬约束 18：禁止凭记忆写 AccessRole）。
+  assert.ok(pageSource.includes('.accessibilityRole(AccessibilityRoleType.BUTTON)'), '读数角色应为 BUTTON');
+  assert.ok(pageSource.includes(".accessibilityText('缩放 ' + this.zoomLabel + '，点按回到 100%')"),
+    '读数读屏文案缺失');
+  assert.ok(!pageSource.includes('AccessRole.'), '不得使用未核实的 AccessRole 枚举名');
+  // 插在缩小键与适应窗口键之间。
+  assert.ok(/this\.ZoomOutBtn\(\)\s*\n\s*this\.ZoomLabel\(\)\s*\n\s*this\.ZoomFitBtn\(\)/.test(pageSource),
+    '读数应位于 ZoomOutBtn 与 ZoomFitBtn 之间');
+});
+
+test('源级：v2.24 resetView 仍全归零（与读数点按的「只改缩放、保留平移」语义区分）', () => {
+  assert.ok(/private resetView\(\): void \{[\s\S]*?this\.applyZoom\(1\);[\s\S]*?this\.panX = 0;[\s\S]*?this\.panY = 0;/.test(pageSource),
+    '适应窗口必须 zoom=1 且 panX/panY 全归零');
+});

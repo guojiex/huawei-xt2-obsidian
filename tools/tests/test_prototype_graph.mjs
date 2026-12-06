@@ -41,6 +41,7 @@ test('graph page gains an immersive full-screen section with header, tabs, searc
   assert.match(section, /id="graphMinimap"/);
   assert.match(section, /id="graphZoomIn"/);
   assert.match(section, /id="graphZoomOut"/);
+  assert.match(section, /id="graphZoomLabel"/);
   assert.match(section, /id="graphFit"/);
   assert.match(section, /class="graph-inspector" id="graphInspector"[^>]*aria-live="polite"/);
 });
@@ -411,6 +412,62 @@ test('interactions: tap selects, drag moves, pan pans, wheel zooms, dblclick ope
   assert.equal(listeners['pointerdown'].length, 1, 'listeners bind once per canvas');
   view = f.run('graphInteractions.view');
   assert.deepEqual({ x: view.x, y: view.y, scale: view.scale }, { x: 0, y: 0, scale: 1 }, 're-render preserves the viewport');
+});
+
+test('v2.24 zoom label tracks scale as a rounded percentage and tap resets to 100%', () => {
+  // 源级结构与样式守卫
+  assert.match(html, /id="graphZoomLabel"[^>]*>100%</, 'label renders between zoom buttons at 100%');
+  assert.match(html, /\.graph-zoom-label\{[^}]*font-family:var\(--mono\)[^}]*font-size:var\(--caption\)/, 'label uses mono/caption tokens');
+  assert.match(html, /function graphApplyView\(\)[\s\S]*?graphZoomLabel[\s\S]*?Math\.round\(s\.view\.scale\*100\)\+'%'/, 'graphApplyView updates the rounded percentage');
+  assert.match(html, /\$\('graphZoomLabel'\)\.onclick=\(\)=>\{if\(graphInteractions&&graphInteractions\.view\.scale!==1\)graphZoomBy\(1\/graphInteractions\.view\.scale\);\}/,
+    'tap label zooms back to 100% via the stage-center anchor and is idempotent at 100%');
+
+  // 行为：桩环境真实执行 graphZoomBy / graphApplyView
+  const f = fixture();
+  const canvas = f.get('graphCanvas');
+  const svgStub = {
+    getScreenCTM() { return { inverse() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; } }; },
+    setPointerCapture() {},
+  };
+  const viewGStub = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  canvas.querySelector = (sel) => sel === 'svg' ? svgStub : sel === '.graph-view' ? viewGStub : null;
+  canvas.querySelectorAll = () => [];
+  f.run('renderGraph()');
+  f.run('wireGraphInteractions(graphData(),graphLayout(graphData(),800,520))');
+
+  const label = f.get('graphZoomLabel');
+  f.run('graphZoomBy(1.25)');
+  assert.equal(f.run('graphInteractions.view.scale'), 1.25);
+  assert.equal(label.textContent, '125%', 'label follows zoom to a rounded percentage');
+  assert.match(label.attrs['aria-label'], /当前缩放 125%，点按回到 100%/);
+
+  f.run('graphZoomBy(0.8)');
+  assert.equal(label.textContent, '100%', '1.25 * 0.8 = 1 rounds back to 100%');
+
+  // 点按读数：非 100% 时归 1（源码守卫已验证 onclick 走 graphZoomBy(1/scale)），
+  // 且保留平移（只改缩放，区别于 graphFit 的全归零）。桩元素无 onclick setter，直接执行等价表达式。
+  f.run('graphInteractions.view.x=60;graphInteractions.view.y=40;graphZoomBy(1.25)');
+  const panBefore = { x: f.run('graphInteractions.view.x'), y: f.run('graphInteractions.view.y') };
+  f.run('if(graphInteractions.view.scale!==1)graphZoomBy(1/graphInteractions.view.scale)');
+  const view = f.run('graphInteractions.view');
+  assert.ok(Math.abs(view.scale - 1) < 1e-9, 'tap restores scale to 1');
+  assert.notDeepEqual({ x: view.x, y: view.y }, { x: 0, y: 0 }, 'tap keeps the pan offset');
+  assert.ok(Math.abs(view.x - panBefore.x) > 1e-9 || Math.abs(view.y - panBefore.y) > 1e-9,
+    'stage-center anchor recomputes pan to hold the world center while preserving viewpoint');
+  assert.equal(label.textContent, '100%');
+
+  // 100% 时点按幂等 no-op（条件 scale!==1 不成立，不触发缩放）
+  const scaleBefore = f.run('graphInteractions.view.scale');
+  f.run('if(graphInteractions.view.scale!==1)graphZoomBy(1/graphInteractions.view.scale)');
+  assert.equal(f.run('graphInteractions.view.scale'), scaleBefore, 'idempotent at 100%');
+
+  // 边界：夹在 0.4–3，读数对应 40% / 300%
+  for (let i = 0; i < 20; i++) f.run('graphZoomBy(0.2)');
+  assert.equal(f.run('graphInteractions.view.scale'), 0.4);
+  assert.equal(label.textContent, '40%', 'lower clamp reads 40%');
+  for (let i = 0; i < 20; i++) f.run('graphZoomBy(5)');
+  assert.equal(f.run('graphInteractions.view.scale'), 3);
+  assert.equal(label.textContent, '300%', 'upper clamp reads 300%');
 });
 
 test('note pane menus open the graph centered on that pane note', () => {

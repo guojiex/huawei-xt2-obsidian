@@ -75,6 +75,8 @@ export struct KnowledgeGraphPage {
   @State private detailWordCount: number = 0;
   @State private detailExcerpt: string = '';
   @State private legendFolders: string[] = [];
+  /** v2.24 缩放百分比读数：与私有 zoom 同源，applyZoom 统一刷新，点按回 100%。 */
+  @State private zoomLabel: string = '100%';
 
   private renderSettings: RenderingContextSettings = new RenderingContextSettings(true);
   private canvasCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.renderSettings);
@@ -291,7 +293,7 @@ export struct KnowledgeGraphPage {
     this.viewData = view;
     this.points = points;
     KnowledgeGraphService.fitToViewport(this.points, view.nodes, this.stageW, this.stageH, this.cosmos);
-    this.zoom = 1;
+    this.applyZoom(1);
     this.panX = 0;
     this.panY = 0;
     this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
@@ -447,7 +449,7 @@ export struct KnowledgeGraphPage {
     if (this.flyActive) {
       const k: number = Math.min(1, (now - this.flyT0) / Graph.flyDurMs);
       const e: number = KnowledgeGraphService.flyEaseAt(k);
-      this.zoom = this.flyFromZoom + (this.flyToZoom - this.flyFromZoom) * e;
+      this.applyZoom(this.flyFromZoom + (this.flyToZoom - this.flyFromZoom) * e);
       this.panX = this.flyFromX + (this.flyToX - this.flyFromX) * e;
       this.panY = this.flyFromY + (this.flyToY - this.flyFromY) * e;
       if (k >= 1) {
@@ -507,7 +509,7 @@ export struct KnowledgeGraphPage {
     const toX: number = (this.stageW - room) / 2 - p.x * target;
     const toY: number = (this.singleScreen ? this.stageH * 0.32 : this.stageH / 2) - p.y * target;
     if (this.reduceMotion) {
-      this.zoom = toZoom;
+      this.applyZoom(toZoom);
       this.panX = toX;
       this.panY = toY;
       this.flyActive = false;
@@ -525,12 +527,18 @@ export struct KnowledgeGraphPage {
     this.ensureTicker();
   }
 
+  /** v2.24 统一缩放写入口：刷新 Canvas 用的私有 zoom 与响应式百分比读数（AK-01）。 */
+  private applyZoom(value: number): void {
+    this.zoom = value;
+    this.zoomLabel = Math.round(value * 100) + '%';
+  }
+
   /** 光标锚点缩放：缩放前后 (x,y) 指向同一世界坐标（13.7 滚轮 / 缩放按钮共用）。 */
   private zoomAt(x: number, y: number, factor: number): void {
     const target: number = Math.min(Graph.zoomMax, Math.max(Graph.zoomMin, this.zoom * factor));
     const wx: number = (x - this.panX) / this.zoom;
     const wy: number = (y - this.panY) / this.zoom;
-    this.zoom = target;
+    this.applyZoom(target);
     this.panX = x - wx * target;
     this.panY = y - wy * target;
     this.drawGraph();
@@ -580,7 +588,7 @@ export struct KnowledgeGraphPage {
 
   private resetView(): void {
     this.flyActive = false;
-    this.zoom = 1;
+    this.applyZoom(1);
     this.panX = 0;
     this.panY = 0;
     this.drawGraph();
@@ -1158,7 +1166,7 @@ export struct KnowledgeGraphPage {
       Math.max(Graph.zoomMin, this.gStartZoom * dist / this.gPinchDist));
     const mx: number = (t1.windowX + t2.windowX) / 2 - this.stageGlobalX;
     const my: number = (t1.windowY + t2.windowY) / 2 - this.stageGlobalY;
-    this.zoom = target;
+    this.applyZoom(target);
     this.panX = mx - this.gAnchorX * target;
     this.panY = my - this.gAnchorY * target;
     this.drawGraph();
@@ -1684,6 +1692,30 @@ export struct KnowledgeGraphPage {
     .accessibilityText('重置视图')
   }
 
+  /** v2.24 缩放百分比读数（AK-01 / AK-02）：透明容器补足 40vp 触控热区，内嵌小号等宽胶囊。 */
+  @Builder
+  ZoomLabel() {
+    Row() {
+      Text(this.zoomLabel)
+        .fontSize(FontSize.caption)
+        .fontFamily('monospace')
+        .fontColor($r('app.color.text_secondary'))
+        .textAlign(TextAlign.Center)
+        .constraintSize({ minWidth: Space.s8 })
+        .height(Space.s8)
+        .padding({ left: Space.s1, right: Space.s1 })
+        .borderRadius(Radius.full)
+        .backgroundColor(this.uiFloat())
+        .border({ width: 1, color: this.uiLine() })
+    }
+    .width(Graph.floatBtn)
+    .height(Graph.floatBtn)
+    .justifyContent(FlexAlign.Center)
+    .onClick((): void => { this.zoomStep(1 / this.zoom); })
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    .accessibilityText('缩放 ' + this.zoomLabel + '，点按回到 100%')
+  }
+
   @Builder
   MinimapAndZoom() {
     Row({ space: Space.s3 }) {
@@ -1704,6 +1736,7 @@ export struct KnowledgeGraphPage {
       Column({ space: Space.s2 }) {
         this.ZoomInBtn()
         this.ZoomOutBtn()
+        this.ZoomLabel()
         this.ZoomFitBtn()
       }
     }
