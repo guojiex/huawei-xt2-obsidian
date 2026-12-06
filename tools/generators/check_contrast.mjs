@@ -85,39 +85,64 @@ export function contrastRatio(a, b) {
 }
 
 /**
- * 判定组合：[前景 token, 背景 token, 阈值, 类别, 处置]。
+ * 判定组合：[前景 token, 背景 token, 阈值, 类别, 处置, 备注, 适用方案]。
  * 阈值 4.5 = 正文；3 = UI 组件 / 图形 / 大号文本。
  * 处置省略 = enforce（不达标即 --check 失败）；waived = 已记录待决，不阻断。
+ * 第 7 项 schemes 省略 = 深浅两套都测；传 ['light'] / ['dark'] = 仅该方案（用于
+ * 只在一套 color.json 里定义的 token，如 graph_* 仅 base 有、宇宙底恒定深色与主题无关）。
  *
- * 为什么会有 waived：浅色 token 与唯一设计真源 `docs/prototype/v2/index.html` 的
- * `:root` 变量逐值一致（`--muted:#7c8390`、`--blue:#007dff`、`--danger:#cf4048`、
- * `--green:#35916d`、`--line:#e7e9ed`）。这些组合未达 AA 属于**设计层**问题，
- * 单方面改 token 就是改设计稿；按 v1.10 §3「不追加功能」与清单「设计真源」规则，
- * 只记录实测值与建议值，等设计确认。waiver 必须写 reason，不许空着把问题藏起来。
+ * v2.26 起（华为《通用应用 UX 体验标准》对比度整改，需求池 AL 节）：原 v1.10 挂起的
+ * 浅色设计层缺口已由用户拍板改 token 达标，全部转 enforce；唯一保留的 waived 是
+ * 纯装饰分隔线 line（WCAG 1.4.11 不适用）。cb_* 徽章色在自身带 alpha 的 cb_*_bg 上
+ * 测量，alpha 底色先源覆盖到 bg_card 再算（见 measure 的 baseBg 处理）。
  */
 export const MATRIX = [
+  // —— 正文 4.5：中性文字四底全覆盖 ——
   ['text_primary', 'bg_card', 4.5, 'body'],
   ['text_primary', 'bg_page', 4.5, 'body'],
   ['text_primary', 'bg_navigation', 4.5, 'body'],
   ['text_primary', 'brand_bg', 4.5, 'body'],
-  ['text_secondary', 'bg_card', 4.5, 'body', 'waived', '原型 --muted:#7c8390；建议 #5b6270（白底 6.1:1），改即改设计稿，待确认'],
-  ['text_secondary', 'bg_page', 4.5, 'body', 'waived', '同 --muted；页面底比卡片底暗，要求更严'],
-  ['text_secondary', 'bg_navigation', 4.5, 'body', 'waived', '同 --muted'],
-  ['text_tertiary', 'bg_card', 4.5, 'body', 'waived', '与 text_secondary 同值，同 --muted'],
-  ['text_tertiary', 'bg_page', 4.5, 'body', 'waived', '与 text_secondary 同值，同 --muted'],
-  ['brand', 'bg_card', 4.5, 'body', 'waived', '原型 --blue:#007dff；建议 #0062cc（白底 5.8:1，与 brand_press 同值需再分档），待确认'],
-  ['brand', 'bg_page', 4.5, 'body', 'waived', '同 --blue'],
-  ['brand', 'brand_bg', 4.5, 'body', 'waived', '同 --blue；选中态底色 --blue-soft 由原型定义'],
-  ['danger', 'bg_card', 4.5, 'body', 'waived', '浅色 = 原型 --danger:#cf4048（白底 4.69 达标）；深色已单独补齐，见 dark 行'],
-  ['danger', 'bg_page', 4.5, 'body', 'waived', '浅色页面底 3.99，同 --danger；建议 #b03038，待确认'],
-  ['success', 'bg_card', 4.5, 'body', 'waived', '原型 --green:#35916d；建议 #267050（白底 5.9:1），待确认'],
-  ['warning', 'bg_card', 4.5, 'body', 'waived', '原型未定义 --warning，橙色在浅底上天然偏低（2.39）；改到 4.5 需近棕色，待确认'],
-  ['on_brand', 'brand', 4.5, 'body', 'waived', '品牌按钮上的文字；随 --blue 一并待确认'],
+  ['text_secondary', 'bg_card', 4.5, 'body'],
+  ['text_secondary', 'bg_page', 4.5, 'body'],
+  ['text_secondary', 'bg_navigation', 4.5, 'body'],
+  ['text_secondary', 'brand_bg', 4.5, 'body'],
+  ['text_tertiary', 'bg_card', 4.5, 'body'],
+  ['text_tertiary', 'bg_page', 4.5, 'body'],
+  ['text_tertiary', 'bg_navigation', 4.5, 'body'],
+
+  // —— 正文 4.5：品牌 / 语义色四底 ——
+  ['brand', 'bg_card', 4.5, 'body'],
+  ['brand', 'bg_page', 4.5, 'body'],
+  ['brand', 'bg_navigation', 4.5, 'body'],
+  ['brand', 'brand_bg', 4.5, 'body'],
+  ['on_brand', 'brand', 4.5, 'body'],
+  ['success', 'bg_card', 4.5, 'body'],
+  ['success', 'bg_page', 4.5, 'body'],
+  ['success', 'bg_navigation', 4.5, 'body'],
+  ['warning', 'bg_card', 4.5, 'body'],
+  ['warning', 'bg_page', 4.5, 'body'],
+  ['danger', 'bg_card', 4.5, 'body'],
+  ['danger', 'bg_page', 4.5, 'body'],
+  ['danger', 'bg_navigation', 4.5, 'body'],
+  ['hl_code', 'bg_card', 4.5, 'body'],
+  ['hl_code', 'bg_page', 4.5, 'body'],
+
+  // —— 正文 4.5：置顶区首字徽章 cb_*，前景落在自身带 alpha 的 cb_*_bg 上 ——
+  ['cb_note', 'cb_note_bg', 4.5, 'body', 'enforce', 'alpha 底色先叠 bg_card', undefined, 'bg_card'],
+  ['cb_tip', 'cb_tip_bg', 4.5, 'body', 'enforce', 'alpha 底色先叠 bg_card', undefined, 'bg_card'],
+  ['cb_warn', 'cb_warn_bg', 4.5, 'body', 'enforce', 'alpha 底色先叠 bg_card', undefined, 'bg_card'],
+  ['cb_purple', 'cb_purple_bg', 4.5, 'body', 'enforce', 'alpha 底色先叠 bg_card', undefined, 'bg_card'],
+  ['cb_gray', 'cb_gray_bg', 4.5, 'body', 'enforce', 'alpha 底色先叠 bg_card', undefined, 'bg_card'],
+
+  // —— 正文 4.5：知识图谱 Canvas，深空底恒定深色，仅 base 定义 ——
+  ['graph_ink', 'graph_space_1', 4.5, 'body', 'enforce', '最浅宇宙底，过则更深底必过', ['light']],
+  ['graph_muted', 'graph_space_1', 4.5, 'body', 'enforce', '最浅宇宙底', ['light']],
+  ['graph_blue', 'graph_space_1', 4.5, 'body', 'enforce', '最浅宇宙底', ['light']],
+
   ['snack_text', 'snack_bg', 4.5, 'body'],
   ['snack_action', 'snack_bg', 4.5, 'body'],
-  ['hl_code', 'bg_card', 4.5, 'body', 'waived', '代码高亮绿 4.25，接近但未达；建议 #0a7d58，待确认'],
 
-  // UI 组件：分隔线、描边、图标（按非文本 3:1）
+  // —— UI 组件 / 图形 3:1 ——
   ['line', 'bg_card', 3, 'ui', 'waived', '纯装饰性分组分隔线，不是识别控件所必需，WCAG 1.4.11 不适用；值为原型 --line'],
   ['line_strong', 'bg_card', 3, 'ui'],
   ['text_secondary', 'bg_card', 3, 'ui'],
@@ -132,8 +157,13 @@ export const INFORMATIONAL = [
   ['text_disabled', 'bg_page']
 ];
 
-export function measure(scheme) {
-  const rows = MATRIX.map(([fgName, bgName, threshold, kind, status = 'enforce', reason = '']) => {
+export function measure(scheme, schemeName = 'light') {
+  const rows = MATRIX
+    .filter((entry) => {
+      const schemes = entry[6];
+      return !Array.isArray(schemes) || schemes.includes(schemeName);
+    })
+    .map(([fgName, bgName, threshold, kind, status = 'enforce', reason = '', , baseBgName]) => {
     if (status === 'waived' && reason.length === 0) {
       throw new Error(`waived 组合必须写明理由：${fgName} on ${bgName}`);
     }
@@ -142,7 +172,9 @@ export function measure(scheme) {
     if (!fgRaw || !bgRaw) {
       throw new Error(`缺少 token：${fgName} / ${bgName}`);
     }
-    const bg = parseColor(bgRaw);
+    // baseBgName：背景 token 自身带 alpha（如 cb_*_bg），先源覆盖到不透明基底色再参与合成。
+    const baseBg = baseBgName ? parseColor(scheme[baseBgName]) : null;
+    const bg = baseBg ? flatten(parseColor(bgRaw), baseBg) : parseColor(bgRaw);
     const fg = flatten(parseColor(fgRaw), bg);
     const ratio = contrastRatio(fg, bg);
     return {
@@ -168,7 +200,7 @@ export function run() {
   const schemes = { light: readScheme('base'), dark: readScheme('dark') };
   const out = {};
   for (const [name, scheme] of Object.entries(schemes)) {
-    out[name] = measure(scheme);
+    out[name] = measure(scheme, name);
   }
   return out;
 }

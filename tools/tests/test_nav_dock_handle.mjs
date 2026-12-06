@@ -29,7 +29,7 @@ const layoutBundle = buildSync({
 const layoutModule = { exports: {} };
 new Function('module', 'exports', 'require', layoutBundle)(layoutModule, layoutModule.exports, (id) => {
   assert.equal(id, '@kit.ArkUI');
-  return { curves: { cubicBezierCurve: () => ({}) } };
+  return { curves: { cubicBezierCurve: () => ({}), springMotion: () => ({}) } };
 });
 const {
   NAV_COLLAPSE_ARM_VP,
@@ -59,7 +59,7 @@ function method(startMarker, endMarker) {
 const harnessCode = transformSync(`
 class NavCollapseHarness {
   ${method('  private startNavigationDrag(agent: boolean): void {', '\n  private setSidebarCollapsed(')}
-  ${method('  private setSidebarCollapsed(collapsed: boolean): void {', '\n  private workspaceTransitionDuration(): number {')}
+  ${method('  private setSidebarCollapsed(collapsed: boolean): void {', '\n  private workspaceMotionParams(): AnimateParam {')}
   ${method('  private noteNavigationWidth(): number {', '\n  private drawerNavigationWidth()')}
   ${method('  private noteNavigationProgress(): number {', '\n  private noteContentRatio()')}
   ensureSplitLayoutStore() {}

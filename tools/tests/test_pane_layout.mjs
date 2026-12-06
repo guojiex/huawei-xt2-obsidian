@@ -19,7 +19,7 @@ const tokensBundle = buildSync({
 const tokensModule = { exports: {} };
 new Function('module', 'exports', 'require', tokensBundle)(tokensModule, tokensModule.exports, (id) => {
   assert.equal(id, '@kit.ArkUI');
-  return { curves: { cubicBezierCurve: () => ({}) } };
+  return { curves: { cubicBezierCurve: () => ({}), springMotion: () => ({}) } };
 });
 const { Size, Space } = tokensModule.exports;
 const minimumPaneWidth = Size.paneMinW;
@@ -37,7 +37,7 @@ const bundle = buildSync({
 const layoutModule = { exports: {} };
 new Function('module', 'exports', 'require', bundle)(layoutModule, layoutModule.exports, (id) => {
   assert.equal(id, '@kit.ArkUI');
-  return { curves: { cubicBezierCurve: () => ({}) } };
+  return { curves: { cubicBezierCurve: () => ({}), springMotion: () => ({}) } };
 });
 const {
   DEFAULT_CONTENT_RATIO,

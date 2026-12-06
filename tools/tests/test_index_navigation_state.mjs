@@ -345,8 +345,9 @@ test('active workspace shell animates single-screen translation and wide-screen 
   assert.match(shellSource, /if \(this\.isSingleScreenLayout\(\)\)/);
   assert.match(shellSource, /\.translate\(\{ x: -this\.drawerNavigationWidth\(\) \*/);
   assert.match(shellSource, /\.translate\(\{ x: this\.drawerNavigationWidth\(\) \*/);
-  assert.match(shellSource, /\.animation\(\{ duration: this\.workspaceTransitionDuration\(\), curve: Motion\.navCurve \}\)/);
-  assert.match(source, /return this\.navigationAnimationsEnabled && !this\.splitDragging \? Motion\.durNav : 0;/);
+  // v2.26 AL-07/AL-08：抽屉平移保留（组件运动），曲线由 navCurve 换弹簧，统一走 workspaceMotionParams()。
+  assert.match(shellSource, /\.animation\(this\.workspaceMotionParams\(\)\)/);
+  assert.match(source, /if \(!this\.navigationAnimationsEnabled \|\| this\.splitDragging\) \{\s*return \{ duration: 0, curve: Curve\.Linear \};\s*\}\s*return \{ curve: Motion\.springStandard \};/);
   assert.match(shellSource, /\.width\(this\.noteContentWidth\(\)\)/);
   assert.doesNotMatch(shellSource, /visibility\(.*(?:drawerOpen|sidebarCollapsed)/);
   assert.match(bodySource, /\.enabled\(this\.notePaneWidth\('right'\) !== 0\)/);
@@ -403,7 +404,8 @@ test('single-screen scrim blocks only while open and is excluded from focus and 
   assert.match(shellSource, /\.hitTestBehavior\(this\.singleScreenNavigationOpen\(\) \? HitTestMode\.Block : HitTestMode\.None\)/);
   assert.match(shellSource, /\.focusable\(false\)/);
   assert.match(shellSource, /\.accessibilityLevel\('no'\)/);
-  assert.match(shellSource, /\.animation\(\{ duration: this\.workspaceTransitionDuration\(\), curve: Motion\.navCurve \}\)/);
+  // v2.26 AL-07：遮罩淡入淡出曲线换弹簧，统一走 workspaceMotionParams()。
+  assert.match(shellSource, /\.animation\(this\.workspaceMotionParams\(\)\)/);
 });
 
 test('note hamburger is a stable keyboard focus return target', () => {

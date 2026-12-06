@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import looseAssert from 'node:assert';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -12,11 +13,11 @@ const end = source.indexOf('\n  private restoreWorkspaceScrollPositions(): void 
 assert.ok(start >= 0 && end > start, 'could not find workspace initialization method');
 const method = source.slice(start, end).replace('  private async initializeWorkspaceSession()',
   '  async initializeWorkspaceSession()');
-const durationStart = source.indexOf('  private workspaceTransitionDuration(): number {');
-const durationEnd = source.indexOf('\n  private setDrawerOpen(', durationStart);
-assert.ok(durationStart >= 0 && durationEnd > durationStart, 'could not find workspace transition duration method');
-const durationMethod = source.slice(durationStart, durationEnd).replace('  private workspaceTransitionDuration()',
-  '  workspaceTransitionDuration()');
+const durationStart = source.indexOf('  private workspaceMotionParams(): AnimateParam {');
+const durationEnd = source.indexOf('\n  private topViewMotionParams(): AnimateParam {', durationStart);
+assert.ok(durationStart >= 0 && durationEnd > durationStart, 'could not find workspace motion params method');
+const durationMethod = source.slice(durationStart, durationEnd).replace('  private workspaceMotionParams()',
+  '  workspaceMotionParams()');
 const code = transformSync(`class IndexHarness { ${durationMethod} ${method} }\nmodule.exports = IndexHarness;`, {
   loader: 'ts',
   format: 'cjs'
@@ -42,7 +43,8 @@ function createHarness({ readable = true, saved = true, onRead = null, onWait = 
     module: { exports: {} },
     VaultRegistry: { get: () => registry },
     SAMPLE_VAULT_ID: 'tutorial',
-    Motion: { durNav: 240 }
+    Motion: { durNav: 240, springStandard: 'spring-standard' },
+    Curve: { Linear: 'linear' }
   });
   vm.runInContext(code, context);
   const IndexHarness = context.module.exports;
@@ -65,16 +67,19 @@ function createHarness({ readable = true, saved = true, onRead = null, onWait = 
   return { index, calls };
 }
 
-test('workspace navigation stays unanimated through first-session restore, then enables normal transitions', async () => {
-  const observedDurations = [];
-  const { index } = createHarness({ onRead: () => observedDurations.push(index.workspaceTransitionDuration()) });
+test('workspace navigation stays unanimated through first-session restore, then enables the spring curve', async () => {
+  const observedParams = [];
+  const { index } = createHarness({ onRead: () => observedParams.push(index.workspaceMotionParams()) });
 
-  assert.equal(index.workspaceTransitionDuration(), 0);
+  // v2.26：首屏就绪前 duration 0 + 线性直跟，不套弹簧（沿用旧 duration:0 门控语义）。
+  // 用 looseAssert.deepEqual：harness 在独立 vm realm 里构造对象，原型不同，strict 会触发引用不等。
+  looseAssert.deepEqual(index.workspaceMotionParams(), { duration: 0, curve: 'linear' });
   await index.initializeWorkspaceSession();
 
-  assert.deepEqual(observedDurations, [0]);
+  looseAssert.deepEqual(observedParams, [{ duration: 0, curve: 'linear' }]);
   assert.equal(index.navigationAnimationsEnabled, true);
-  assert.equal(index.workspaceTransitionDuration(), 240);
+  // 就绪后改走弹簧；弹簧忽略 duration（api_notes AU1），故参数里不带 duration。
+  looseAssert.deepEqual(index.workspaceMotionParams(), { curve: 'spring-standard' });
 });
 
 test('first install opens the tutorial note and clears its marker only after a saved workspace snapshot', async () => {

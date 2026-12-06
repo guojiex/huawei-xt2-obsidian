@@ -4,11 +4,12 @@
  * 锁三件事：
  *  1. 测量函数本身正确（WCAG 相对亮度与对比度公式，用已知值校核）；
  *  2. 判定矩阵里所有 enforce 组合在浅色 / 深色下都达标（--check 退出码 0）；
- *  3. waived 组合必须带理由，且浅色 token 与唯一设计真源原型 v2 的 :root 变量逐值一致。
+ *  3. v2.26 起原设计层缺口已改 token 达标转 enforce；waived 只剩纯装饰分隔线 line 且必须带理由；
+ *     浅色 token 与唯一设计真源原型 v2 的 :root 变量逐值一致（v2.26 新值），防止改 token 漏同步原型。
+ *  4. v2.26 新增 cb_* 徽章（自身 alpha 浅底）与 graph_*（仅浅色、深空底）组合被矩阵锁定。
  *
- * 第 3 条为什么重要：waiver 的前提是「这些值来自设计稿，改它等于改设计」。
- * 一旦有人顺手改了 token 却没同步原型，waiver 就会变成藏问题的地方，
- * 所以直接把原型 CSS 变量值读出来比对。
+ * 第 3 条为什么重要：token 的值必须来自设计稿，改它等于改设计。
+ * 一旦有人顺手改了 token 却没同步原型，原型比对就会失败，不让两处悄悄漂移。
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -66,27 +67,35 @@ test('all enforced combinations pass in both light and dark schemes', () => {
   assert.ok(darkDanger.ratio >= 4.5, `深色 danger on bg_page = ${darkDanger.ratio}`);
 });
 
-test('--check exits 0 and the known design-level gaps stay recorded as waived', () => {
+test('--check exits 0 and only the decorative divider stays waived', () => {
   const script = join(repoRoot, 'tools/generators/check_contrast.mjs');
   execFileSync(process.execPath, [script, '--check'], { stdio: 'pipe' });
   const result = run();
-  const waived = Object.values(result).flatMap((d) => d.rows).filter((r) => r.status === 'waived' && !r.pass);
-  // 设计层缺口确实存在且被记录（不是全 PASS 假装没问题）
-  assert.ok(waived.length >= 5, `应有多个已记录的设计层缺口，实际 ${waived.length}`);
-  for (const key of ['text_secondary', 'brand', 'danger']) {
-    assert.ok(waived.some((r) => r.fg === key), `${key} 的浅色缺口应被记录`);
+  const allRows = Object.values(result).flatMap((d) => d.rows);
+  const waived = allRows.filter((r) => r.status === 'waived');
+  // v2.26 整改后：唯一保留的豁免是纯装饰分隔线 line（WCAG 1.4.11 不适用），深浅各一条
+  assert.deepEqual(
+    waived.map((r) => `${r.fg} on ${r.bg}`),
+    ['line on bg_card', 'line on bg_card'],
+    '深浅两套各应只剩 line 一条 waived'
+  );
+  for (const r of waived) {
+    assert.ok(r.reason.length > 0, 'waived 必须写明理由');
   }
+  // 原设计层缺口已全部转 enforce 且达标，不再有 line 之外「未达标的豁免」
+  const failingWaived = waived.filter((r) => !r.pass && r.fg !== 'line');
+  assert.deepEqual(failingWaived, [], '不应再有 line 之外的未达标豁免项');
 });
 
-test('light tokens still match the prototype v2 design source', () => {
-  // 豁免的前提：这些值就是设计稿的值。原型改了而 token 没跟上，豁免就失效。
+test('light tokens match the v2.26-updated prototype v2 design source', () => {
+  // 豁免收敛后，浅色 token 仍必须与设计稿逐值一致——只是设计稿本身已加深到达标值。
   const expectations = [
     ['text_primary', '--ink', '#202530'],
-    ['text_secondary', '--muted', '#7c8390'],
-    ['brand', '--blue', '#007dff'],
+    ['text_secondary', '--muted', '#5b6270'],
+    ['brand', '--blue', '#0062cc'],
     ['brand_bg', '--blue-soft', '#eaf3ff'],
-    ['danger', '--danger', '#cf4048'],
-    ['success', '--green', '#35916d'],
+    ['danger', '--danger', '#b03038'],
+    ['success', '--green', '#267050'],
     ['line', '--line', '#e7e9ed'],
     ['bg_card', '--paper', '#ffffff'],
     ['bg_navigation', '--nav', '#f5f6f8'],
@@ -98,7 +107,25 @@ test('light tokens still match the prototype v2 design source', () => {
   for (const [token, cssVar, expected] of expectations) {
     assert.equal(light[token].toLowerCase(), expected.toLowerCase(), `${token} 应与原型 ${cssVar} 一致`);
     const protoValue = expected === '#ffffff' ? '#fff' : expected;
-    assert.ok(proto.includes(`${cssVar}:${protoValue}`), `原型 v2 应仍定义 ${cssVar}:${protoValue}`);
+    assert.ok(proto.includes(`${cssVar}:${protoValue}`), `原型 v2 应定义 ${cssVar}:${protoValue}`);
+  }
+});
+
+test('v2.26 callout and graph tokens are covered and enforced by the matrix', () => {
+  const result = run();
+  const lightRows = result.light.rows;
+  // cb_* 徽章：前景 on 自身 alpha 浅底，正文 4.5
+  for (const name of ['cb_note', 'cb_tip', 'cb_warn', 'cb_purple', 'cb_gray']) {
+    const row = lightRows.find((r) => r.fg === name && r.bg === `${name}_bg`);
+    assert.ok(row, `矩阵应包含 ${name} on ${name}_bg`);
+    assert.equal(row.status, 'enforce');
+    assert.ok(row.ratio >= 4.5, `${name} 对比度 ${row.ratio} 未达 4.5`);
+  }
+  // graph_* 仅浅色方案定义（宇宙底恒定深色），深色方案不应出现这些行
+  for (const name of ['graph_ink', 'graph_muted', 'graph_blue']) {
+    const light = lightRows.find((r) => r.fg === name);
+    assert.ok(light && light.ratio >= 4.5, `${name} 应在浅色矩阵且达标`);
+    assert.ok(!result.dark.rows.some((r) => r.fg === name), 'graph_* 不应出现在深色矩阵');
   }
 });
 

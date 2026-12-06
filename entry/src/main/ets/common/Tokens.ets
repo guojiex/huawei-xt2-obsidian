@@ -210,6 +210,29 @@ export class Motion {
   static readonly durNav: number = 240;    // v2 --nav-duration
   /** 推动动画曲线（v2 --nav-curve） */
   static readonly navCurve: curves.ICurve = curves.cubicBezierCurve(0.2, 0, 0, 1);
+  /**
+   * 弹簧曲线（v2.26，华为《通用应用 UX 体验标准》转场要求「曲线优先弹簧」）。
+   * springMotion 默认 response=0.55s、dampingFraction=0.825、overlapDuration=0；
+   * 时长由物理参数与初速度决定，配它时 .animation/animateTo/TransitionEffect 的 duration 不生效
+   * （见 docs/harmonyos/api_notes.md AU1）。用于抽屉归位、顶层视图淡入淡出等组件级运动。
+   */
+  static readonly springStandard: curves.ICurve = curves.springMotion();
+  /**
+   * 跟手弹簧：更短响应（response 0.3）、保持默认阻尼，用于需要更快起手的组件运动；
+   * 同样忽略 duration。拖拽跟手段不套弹簧（duration 0 直跟），仅松手归位用弹簧。
+   */
+  static readonly springSnappy: curves.ICurve = curves.springMotion(0.3, 0.825, 0);
+  /**
+   * 页面级转场：纯淡入淡出 + 弹簧（v2.26，需求池 AL-06/AL-07）。
+   * 只用 opacity，不含平移/位移，符合华为《通用应用 UX 体验标准》「页面转场采用淡入淡出，
+   * 不应单帧直接切换、左右平移或上下位移」。弹簧忽略 duration（api_notes AU1）。
+   * 出现与消失共用同一效果，避免分支切换时半透明叠帧观感不一致。
+   * 用静态 getter 延迟求值：node vm 单测只 stub 了 @kit.ArkUI 的 curves、无全局 TransitionEffect，
+   * 字段初始化会在类加载期即求值而 ReferenceError；getter 在真机访问时才求值，行为不变。
+   */
+  static get fadeTransition(): TransitionEffect {
+    return TransitionEffect.OPACITY.animation({ curve: curves.springMotion() });
+  }
   /** 撤销条（1.7）：滑到底删除后的后悔药显示时长（原型 showToast 5 秒） */
   static readonly snack: number = 5000;
 }

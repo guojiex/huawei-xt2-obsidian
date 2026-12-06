@@ -140,10 +140,11 @@ test('v1.63 ambience layer: three drifting aura orbs, paper grain and rising dus
     assert.match(ambience, new RegExp(`Startup\\.${dur}`));
   }
   assert.match(ambience, /keyframeAnimateTo\(\{ iterations: -1 \}, frames\)/);
-  // 原型 --cb-purple 浅 / 深值进入主题资源（绿色复用 success，与 --green 同值）
+  // 启动氛围紫（装饰色，非文字）保持独立资源值；v2.26 起原型 --cb-purple 浅色为达 4.5:1 加深为
+  // #6645c2（深色 #a991f0 不变），与 startup_aura_purple 解耦，不再要求两者同值。
   assert.match(colorBase, /"name": "startup_aura_purple", "value": "#7A5CD6"/i);
   assert.match(colorDark, /"name": "startup_aura_purple", "value": "#A991F0"/i);
-  assert.ok(prototype.includes('--cb-purple:#7a5cd6') && prototype.includes('--cb-purple:#a991f0'));
+  assert.ok(prototype.includes('--cb-purple:#6645c2') && prototype.includes('--cb-purple:#a991f0'));
   // 纸感颗粒：ImageData 逐块随机灰度近似 SVG feTurbulence，不使用轮询或离屏混合
   assert.match(ambience, /Canvas\(this\.grainContext\)/);
   assert.match(ambience, /\.onReady\(\(\): void => \{\s*\n\s*this\.drawGrain\(\);/);

@@ -32,7 +32,7 @@ function createHarness() {
   let nextTimerId = 1;
   const context = vm.createContext({
     module: { exports: {} },
-    curves: { cubicBezierCurve: () => ({}) },
+    curves: { cubicBezierCurve: () => ({}), springMotion: () => ({}) },
     setTimeout(callback, delay) {
       const timer = { id: nextTimerId++, callback, delay, cleared: false };
       timers.push(timer);

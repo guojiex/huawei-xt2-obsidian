@@ -21,7 +21,7 @@ const layoutBundle = buildSync({
 const layoutModule = { exports: {} };
 new Function('module', 'exports', 'require', layoutBundle)(layoutModule, layoutModule.exports, (id) => {
   assert.equal(id, '@kit.ArkUI');
-  return { curves: { cubicBezierCurve: () => ({}) } };
+  return { curves: { cubicBezierCurve: () => ({}), springMotion: () => ({}) } };
 });
 const { DEFAULT_CONTENT_RATIO } = layoutModule.exports;
 const classStart = source.indexOf('export class SplitLayoutStore');

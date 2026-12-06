@@ -54,7 +54,7 @@ function createDialogHarness() {
   vm.runInContext(dialogMethods, vm.createContext({
     module,
     exports: module.exports,
-    Motion: { navCurve: 'nav-curve' },
+    Motion: { navCurve: 'nav-curve', springStandard: 'spring-standard' },
     Space: { s16: 64, s2: 8, s3: 12 }
   }));
   const dialog = new module.exports();
@@ -85,17 +85,19 @@ test('share range resolves the active note, source folder, and current vault ind
   assert.equal(app.sharePathForScope('vault', 'folder', '10_写作', '草稿.md'), '');
 });
 
-test('range changes animate for 200ms and reserve the largest format area', () => {
+test('range changes animate with the spring curve and reserve the largest format area', () => {
   const dialog = createDialogHarness();
 
   dialog.selectScope('folder');
 
   assert.equal(dialog.selectedScope, 'folder');
-  assert.equal(dialog.animation.duration, 200);
-  assert.equal(dialog.animation.curve, 'nav-curve');
+  // v2.26 AL-07：弹簧曲线忽略 duration（api_notes AU1），animateTo 只传 curve。
+  assert.equal(dialog.animation.duration, undefined);
+  assert.equal(dialog.animation.curve, 'spring-standard');
   assert.equal(dialog.scopeFormatAreaHeight(), 4 * (64 + 8 + 12) + 3 * 8);
   assert.match(dialogSource, /\.height\(this\.scopeFormatAreaHeight\(\)\)/);
-  assert.match(dialogSource, /TransitionEffect\.opacity\(0\)\.combine\(TransitionEffect\.translate\(\{ y: Space\.s2 \}\)\)/);
+  // v2.26 AL-06：转场去位移，改纯淡入淡出（OPACITY + 弹簧）。
+  assert.match(dialogSource, /TransitionEffect\.OPACITY\.animation\(\{ curve: Motion\.springStandard \}\)/);
   assert.match(dialogSource, /this\.selectScope\(this\.scopeOptions\[index\]\.scope\)/);
 });
 

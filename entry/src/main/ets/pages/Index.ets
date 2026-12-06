@@ -2135,8 +2135,31 @@ struct Index {
     this.scheduleWorkspaceSessionSave();
   }
 
-  private workspaceTransitionDuration(): number {
-    return this.navigationAnimationsEnabled && !this.splitDragging ? Motion.durNav : 0;
+  /**
+   * 抽屉 / 分栏运动的动画参数（v2.26 转场合规，需求池 AL-07/AL-08）。
+   * - 首屏未就绪（navigationAnimationsEnabled=false）或正在拖拽分栏（splitDragging）：
+   *   duration 0 + 线性，属性直跟，不套弹簧物理，保证拖拽跟手不被拖慢（沿用旧 duration:0 语义）；
+   * - 松手归位 / 抽屉开合：弹簧曲线 Motion.springStandard。弹簧时长由物理参数决定、忽略 duration
+   *   （api_notes AU1），故该分支不传 duration。
+   * 抽屉的左右平移经 AL-08 裁定为「组件运动」而非页面转场，页面级切换另走 topView 纯淡入淡出。
+   */
+  private workspaceMotionParams(): AnimateParam {
+    if (!this.navigationAnimationsEnabled || this.splitDragging) {
+      return { duration: 0, curve: Curve.Linear };
+    }
+    return { curve: Motion.springStandard };
+  }
+
+  /**
+   * 顶层页面（topView）淡入淡出动画参数（v2.26，需求池 AL-06/AL-07）。
+   * 首屏工作区未就绪前不做淡入（duration 0，避免开屏遮罩下空跑 opacity 动画）；
+   * 就绪后纯 opacity + 弹簧，无平移/位移。弹簧忽略 duration（api_notes AU1）。
+   */
+  private topViewMotionParams(): AnimateParam {
+    if (!this.navigationAnimationsEnabled) {
+      return { duration: 0, curve: Curve.Linear };
+    }
+    return { curve: Motion.springStandard };
   }
 
   private setDrawerOpen(open: boolean): void {
@@ -8347,6 +8370,10 @@ struct Index {
         .width('100%')
         .height('100%')
         .visibility(this.topView === 'note' ? Visibility.Visible : Visibility.Hidden)
+        // v2.26 AL-06：常驻工作区不卸载（保 Web 挂载，硬约束 8），visibility 切换不触发 transition，
+        // 故用纯 opacity 隐式动画做淡入淡出；首屏就绪前 duration 0 不空跑。
+        .opacity(this.topView === 'note' ? 1 : 0)
+        .animation(this.topViewMotionParams())
 
       if (this.topView === 'graph') {
         // v2.13 13.10：图谱页自带深空底与自绘顶栏，绕过 Appbar 全屏沉浸。
@@ -8355,6 +8382,8 @@ struct Index {
         }
         .width('100%')
         .height('100%')
+        // v2.26 AL-06/AL-07：if/else 增删组件，纯淡入淡出 + 弹簧，无平移/位移。
+        .transition(Motion.fadeTransition)
       } else if (this.topView !== 'note') {
         Column() {
           this.Appbar()
@@ -8383,6 +8412,8 @@ struct Index {
         .width('100%')
         .height('100%')
         .backgroundColor($r('app.color.bg_page'))
+        // v2.26 AL-06/AL-07：次级页 if/else 增删，纯淡入淡出 + 弹簧，无平移/位移。
+        .transition(Motion.fadeTransition)
       }
       if (this.quickSwitchOpen && this.topView === 'note') {
         QuickSwitcher({
@@ -9195,7 +9226,7 @@ struct Index {
           .translate({ x: -this.drawerNavigationWidth() *
             (1 - (this.breakpoint === Breakpoint.SM ? this.drawerProgress : this.noteNavigationProgress())) })
           .enabled(this.breakpoint === Breakpoint.SM ? this.drawerOpen : !this.sidebarCollapsed)
-          .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+          .animation(this.workspaceMotionParams())
 
           Stack({ alignContent: Alignment.TopStart }) {
             Column() {
@@ -9205,7 +9236,7 @@ struct Index {
             .height('100%')
             .translate({ x: this.drawerNavigationWidth() *
               (this.breakpoint === Breakpoint.SM ? this.drawerProgress : this.noteNavigationProgress()) })
-            .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+            .animation(this.workspaceMotionParams())
 
             // 关闭态立即退让命中测试，视觉透明度仍随导航动画淡出。
             Column() {}
@@ -9219,7 +9250,7 @@ struct Index {
               .hitTestBehavior(this.singleScreenNavigationOpen() ? HitTestMode.Block : HitTestMode.None)
               .focusable(false)
               .accessibilityLevel('no')
-              .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+              .animation(this.workspaceMotionParams())
               .onClick((): void => {
                 this.closeSingleScreenNavigationFromScrim();
               })
@@ -9242,7 +9273,7 @@ struct Index {
           .margin({ left: -this.noteNavigationWidth() * (1 - this.noteNavigationProgress()) })
           .enabled(this.focused ? this.focusNavigationOpen : !this.sidebarCollapsed)
           .opacity(this.navCollapseArmed ? 0.4 : 1)
-          .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+          .animation(this.workspaceMotionParams())
 
           SplitHandle({
             enhanced: true,
@@ -9274,14 +9305,14 @@ struct Index {
             .enabled(this.focused ? this.focusNavigationOpen : !this.sidebarCollapsed)
             .visibility(this.noteNavigationProgress() > 0 ? Visibility.Visible : Visibility.Hidden)
             .id('nav-split-handle')
-            .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+            .animation(this.workspaceMotionParams())
 
           Column() {
             this.NoteWorkspaceContent()
           }
           .width(this.noteContentWidth())
           .height('100%')
-          .animation({ duration: this.workspaceTransitionDuration(), curve: Motion.navCurve })
+          .animation(this.workspaceMotionParams())
         }
         .width('100%')
         .height('100%')
@@ -11025,7 +11056,8 @@ struct Index {
           .flexShrink(1)
       }
       .opacity(this.saveFeedbackOpacity)
-      .animation({ duration: Motion.durBase, curve: Curve.EaseInOut })
+      // v2.26 AL-07：纯 opacity 反馈条，曲线换弹簧（忽略 duration）。
+      .animation({ curve: Motion.springStandard })
       .hitTestBehavior(HitTestMode.None)
     }
   }

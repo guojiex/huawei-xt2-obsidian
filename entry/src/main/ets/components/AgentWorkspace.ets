@@ -487,6 +487,18 @@ export struct AgentWorkspace {
     .height('100%')
   }
 
+  /**
+   * 小艺工作区分栏 / 抽屉运动参数（v2.26，需求池 AL-07/AL-08）。
+   * 拖拽期 duration 0 直跟；归位与开合走弹簧 Motion.springStandard（弹簧忽略 duration，见 api_notes AU1）。
+   * 抽屉平移为组件运动而非页面转场；页面级切换由顶层 topView 纯淡入淡出承担。
+   */
+  private agentMotionParams(): AnimateParam {
+    if (this.splitDragging) {
+      return { duration: 0, curve: Curve.Linear };
+    }
+    return { curve: Motion.springStandard };
+  }
+
   build() {
     if (this.breakpoint === 'lg') {
       Row() {
@@ -496,7 +508,7 @@ export struct AgentWorkspace {
           .width(this.navigationWidthVp)
           .margin({ left: -this.navigationWidthVp * (1 - this.navProgress) })
           .enabled(this.panelMode !== 'none')
-          .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+          .animation(this.agentMotionParams())
 
         SplitHandle({
           dragStarted: (): void => { this.onNavigationDragStart(); },
@@ -506,7 +518,7 @@ export struct AgentWorkspace {
         })
           .width(Space.s4 * this.navProgress)
           .enabled(this.panelMode !== 'none')
-          .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+          .animation(this.agentMotionParams())
 
         Column() {
           this.ChatPane(true)
@@ -514,7 +526,7 @@ export struct AgentWorkspace {
         .width(Math.max(0, this.windowWidthVp - this.navigationWidthVp * this.navProgress -
           Space.s4 * this.navProgress))
         .height('100%')
-        .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+        .animation(this.agentMotionParams())
       }
       .width('100%')
       .height('100%')
@@ -527,7 +539,7 @@ export struct AgentWorkspace {
           .width(this.navigationWidthVp)
           .margin({ left: -this.navigationWidthVp * (1 - this.drawerProgress) })
           .enabled(this.drawerOpen)
-          .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+          .animation(this.agentMotionParams())
 
         SplitHandle({
           dragStarted: (): void => { this.onNavigationDragStart(); },
@@ -537,7 +549,7 @@ export struct AgentWorkspace {
         })
           .width(Space.s4 * this.drawerProgress)
           .enabled(this.drawerOpen)
-          .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+          .animation(this.agentMotionParams())
 
         Column() {
           this.ChatPane(true)
@@ -545,7 +557,7 @@ export struct AgentWorkspace {
         .width(Math.max(0, this.windowWidthVp - this.navigationWidthVp * this.drawerProgress -
           Space.s4 * this.drawerProgress))
         .height('100%')
-        .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+        .animation(this.agentMotionParams())
       }
       .width('100%')
       .height('100%')
@@ -558,14 +570,14 @@ export struct AgentWorkspace {
           .width('40%')
           .margin({ left: -this.windowWidthVp * 0.4 * (1 - this.navProgress) })
           .enabled(this.panelMode !== 'none')
-          .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+          .animation(this.agentMotionParams())
 
         Column() {
           this.ChatPane(true)
         }
         .width(this.windowWidthVp - this.windowWidthVp * 0.4 * this.navProgress)
         .height('100%')
-        .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+        .animation(this.agentMotionParams())
       }
       .width('100%')
       .height('100%')
@@ -580,7 +592,7 @@ export struct AgentWorkspace {
         .margin({ left: -Size.drawerW * (1 - this.drawerProgress) })
         .enabled(this.drawerOpen)
         .backgroundColor($r('app.color.bg_page'))
-        .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+        .animation(this.agentMotionParams())
 
         Column() {
           this.ChatPane(true)
@@ -588,7 +600,7 @@ export struct AgentWorkspace {
         .width('100%')
         .height('100%')
         .translate({ x: Size.drawerW * this.drawerProgress })
-        .animation({ duration: this.splitDragging ? 0 : Motion.durBase, curve: Curve.EaseInOut })
+        .animation(this.agentMotionParams())
       }
       .width('100%')
       .height('100%')

@@ -83,7 +83,7 @@ export struct ShareNoteDialog {
     for (let i: number = 0; i < this.scopeOptions.length; i++) {
       if (this.scopeOptions[i].scope === scope && this.scopeOptions[i].available) {
         if (this.selectedScope !== scope) {
-          this.getUIContext().animateTo({ duration: 200, curve: Motion.navCurve }, (): void => {
+          this.getUIContext().animateTo({ curve: Motion.springStandard }, (): void => {
             this.selectedScope = scope;
           });
         }
@@ -225,9 +225,8 @@ export struct ShareNoteDialog {
     .borderRadius(Radius.menu)
     .border({ width: 1, color: $r('app.color.line') })
     .backgroundColor($r('app.color.bg_card'))
-    .transition(TransitionEffect.asymmetric(
-      TransitionEffect.opacity(0).combine(TransitionEffect.translate({ y: Space.s2 })),
-      TransitionEffect.IDENTITY))
+    // v2.26（AL-06/AL-07）：纯淡入淡出、弹簧曲线，去除上下位移，符合华为转场规范。
+    .transition(TransitionEffect.OPACITY.animation({ curve: Motion.springStandard }))
     .accessibilityText(option.label + '，' + option.detail)
     .focusable(true)
     .onKeyEvent((event: KeyEvent): boolean => { return this.onDialogKey(event); })

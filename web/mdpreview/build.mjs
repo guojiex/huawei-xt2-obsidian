@@ -65,7 +65,9 @@ const html = `<!doctype html>
     /* callout 渲染器专属色板（v1.4）：accent 尽量引用 v2 token；
        amber 组与各浅底为渲染器专属值，未入 v2 token，深色在下方覆盖。 */
     --callout-green-bg: rgba(53, 145, 109, .10);
-    --callout-amber-accent: #a8680a;
+    /* v2.26 AL-03：原琥珀 accent 在 amber-bg 浅底上仅 3.93:1，换与原生 warning 同值的
+       #9c5000（amber-bg 5.13 / 白卡 5.90 / 页面底 5.02，满足正文 4.5:1）。 */
+    --callout-amber-accent: #9c5000;
     --callout-amber-bg: rgba(176, 116, 21, .12);
     --callout-red-bg: rgba(207, 64, 72, .10);
   }
