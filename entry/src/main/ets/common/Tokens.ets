@@ -427,6 +427,9 @@ export class Graph {
   static readonly gravity: number = 0.01;
   static readonly damping: number = 0.85;
   static readonly iterations: number = 400;
+  /** 大库自适应（2026-12-06 冻屏修复）：节点数超过 bigGraphNodes 时迭代收敛到 bigGraphIterations。 */
+  static readonly bigGraphNodes: number = 150;
+  static readonly bigGraphIterations: number = 60;
   /** 碰撞分离：两节点圆心距 ≥ r1 + r2 + 20。 */
   static readonly collidePad: number = 20;
   /** 弧线边弯曲系数（原型 0.13 实测过弯，2026-12-05 验收反馈降为轻微弧线）。 */

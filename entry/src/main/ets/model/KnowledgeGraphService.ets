@@ -330,7 +330,9 @@ export class KnowledgeGraphService {
       radii.push(KnowledgeGraphService.nodeRadius(node, cosmos));
       indexOf.set(node.path, i);
     }
-    for (let iteration = 0; iteration < Graph.iterations; iteration++) {
+    // 大库自适应（冻屏修复）：n > bigGraphNodes 时 400 轮 O(n²) 单次可达 7s+，收敛迭代轮数。
+    const maxIter: number = count > Graph.bigGraphNodes ? Graph.bigGraphIterations : Graph.iterations;
+    for (let iteration = 0; iteration < maxIter; iteration++) {
       for (let i = 0; i < count; i++) {
         for (let j = i + 1; j < count; j++) {
           const a: GraphLayoutPoint = points[i];

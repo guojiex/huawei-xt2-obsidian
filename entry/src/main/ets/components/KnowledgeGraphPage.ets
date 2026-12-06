@@ -24,6 +24,7 @@
  */
 import { GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNode, GraphPoint,
   GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
+import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
 
@@ -80,6 +81,10 @@ export struct KnowledgeGraphPage {
   private minimapCtx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.renderSettings);
   private viewData: GraphData | null = null;
   private points: Map<string, GraphPoint> = new Map<string, GraphPoint>();
+  /** 异步布局任务序号：applyFilters 连续触发时只采纳最新一次的布局结果（旧任务完成即丢弃）。 */
+  private layoutSeq: number = 0;
+  /** 页面销毁标记：aboutToDisappear 后异步布局续体不得再落结果 / 重启帧驱动，否则孤儿 16ms 定时器会把全图重绘挂在别的页面上。 */
+  private disposed: boolean = false;
   private pathToNode: Map<string, GraphNode> = new Map<string, GraphNode>();
   private labelCut: number = 0;
   private zoom: number = 1;
@@ -195,6 +200,7 @@ export struct KnowledgeGraphPage {
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
     this.stopTicker();
   }
 
@@ -259,8 +265,9 @@ export struct KnowledgeGraphPage {
 
   /* ---- 数据与视图 ---- */
 
-  /** intro = 13.13 入场动效播不播：打开 / 切视角 / 切深度传 true；筛选与外观开关传 false。 */
-  private applyFilters(intro: boolean): void {
+  /** intro = 13.13 入场动效播不播：打开 / 切视角 / 切深度传 true；筛选与外观开关传 false。
+   * 布局走 TaskPool 子线程（2026-12-06 冻屏修复）：主线程 vSyncTask 曾被同步布局占满 7s+。 */
+  private async applyFilters(intro: boolean): Promise<void> {
     const full: GraphData | null = this.fullData;
     if (full === null || this.stageW <= 0 || this.stageH <= 0) {
       return;
@@ -275,8 +282,14 @@ export struct KnowledgeGraphPage {
       hiddenFolders: new Set<string>(this.hiddenFolders)
     };
     const view: GraphData = KnowledgeGraphService.subsetOf(full, filter);
+    const seq: number = ++this.layoutSeq;
+    const points: Map<string, GraphPoint> = await computeGraphLayoutAsync(view,
+      this.stageW, this.stageH, this.cosmos);
+    if (seq !== this.layoutSeq || this.disposed) {
+      return;
+    }
     this.viewData = view;
-    this.points = KnowledgeGraphService.layout(view, this.stageW, this.stageH, this.cosmos);
+    this.points = points;
     KnowledgeGraphService.fitToViewport(this.points, view.nodes, this.stageW, this.stageH, this.cosmos);
     this.zoom = 1;
     this.panX = 0;
@@ -401,9 +414,10 @@ export struct KnowledgeGraphPage {
   }
 
   private ensureTicker(): void {
-    if (this.animTimer < 0) {
-      this.animTimer = setInterval((): void => { this.animTick(); }, Graph.animFrameMs);
+    if (this.disposed || this.animTimer >= 0) {
+      return;
     }
+    this.animTimer = setInterval((): void => { this.animTick(); }, Graph.animFrameMs);
   }
 
   private stopTicker(): void {
@@ -415,6 +429,10 @@ export struct KnowledgeGraphPage {
 
   /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线与脉冲环持续重绘，空闲即停。 */
   private animTick(): void {
+    if (this.disposed) {
+      this.stopTicker();
+      return;
+    }
     const animating: boolean = this.introActive || this.flyActive || this.replayActive;
     const looping: boolean = (this.selectedPath.length > 0 && this.points.has(this.selectedPath))
       || (this.currentNotePath.length > 0 && this.points.has(this.currentNotePath));

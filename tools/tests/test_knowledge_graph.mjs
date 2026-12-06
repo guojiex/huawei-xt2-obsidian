@@ -513,9 +513,32 @@ test('源级：页面动效状态机 —— 16ms 帧驱动 + 生命周期清理'
 
 test('源级：applyFilters(intro) —— 入场只在该播的时机播', () => {
   // 打开（aboutToAppear）/ 切视角 / 切深度 → true；外观与筛选开关 → false。
-  assert.ok(pageSource.includes('private applyFilters(intro: boolean)'), '签名未带 intro 参数');
+  assert.ok(pageSource.includes('private async applyFilters(intro: boolean)'), '签名未带 intro 参数');
   assert.ok(pageSource.includes('this.applyFilters(!this.introPlayed)'), 'onStageArea 未用 introPlayed 闸门');
   assert.ok(pageSource.includes('this.applyFilters(false)'), '筛选 / 外观开关应传 false');
+});
+
+test('源级：冻屏修复 —— 布局走 TaskPool 子线程 + 大库迭代收敛（2026-12-06 THREAD_BLOCK_6S）', () => {
+  // 进入图谱页时主线程 vSyncTask 曾被同步 layout 占满 7s+ 触发冻屏；
+  // 修复 = 布局移出主线程（TaskPool）+ 节点超阈值时收敛迭代轮数。
+  assert.ok(pageSource.includes('await computeGraphLayoutAsync('), '布局未走 TaskPool 异步');
+  assert.ok(pageSource.includes('this.layoutSeq'), '异步布局竞态闸门缺失（只采纳最新结果）');
+  assert.ok(!pageSource.includes('KnowledgeGraphService.layout(view'), '页面不得再同步调用 layout');
+  assert.ok(serviceText.includes('Graph.bigGraphIterations'), '大库迭代未收敛');
+});
+
+test('源级：孤儿帧驱动防护 —— 页面销毁后异步布局续体不得重启 16ms 定时器（2026-12-06 返回后全局卡顿）', () => {
+  // 退出图谱页时布局仍在 TaskPool 跑：aboutToDisappear 已 stopTicker，
+  // 布局完成后续体若再 startIntro/drawGraph → ensureTicker 重启孤儿定时器，
+  // 全图 16ms 重绘挂在别的页面 → 全局卡顿。
+  assert.ok(pageSource.includes('private disposed: boolean = false;'), 'disposed 标记缺失');
+  assert.ok(/aboutToDisappear\(\): void \{[\s\S]*?this\.disposed = true;[\s\S]*?this\.stopTicker\(\);/.test(pageSource),
+    'aboutToDisappear 未置 disposed + 停帧驱动');
+  assert.ok(pageSource.includes('if (seq !== this.layoutSeq || this.disposed)'), '异步布局续体未判 disposed');
+  assert.ok(/private ensureTicker\(\): void \{[\s\S]*?this\.disposed/.test(pageSource),
+    'ensureTicker 未挡 disposed');
+  assert.ok(/private animTick\(\): void \{[\s\S]*?this\.disposed[\s\S]*?this\.stopTicker\(\);/.test(pageSource),
+    'animTick 未在 disposed 后自停');
 });
 
 test('源级：回放角标文案与帧进度（13.15）', () => {
