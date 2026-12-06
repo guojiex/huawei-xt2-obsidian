@@ -691,6 +691,28 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AK-02 | 点按百分比读数以舞台中心为锚点回到 100%（仅缩放归零，平移保留）；与「适应窗口」（zoom 与 pan 全归零）语义区分；读屏文案说明当前倍率与点按归 100% | ✅ 已实现 · [v2.24](releases/v2.24/需求文档.md)（2026-12-06 原生+原型交付，XT2 真机验收待用户） |
 | AK-03 | v2 原型 `.graph-zoom` 同步百分比读数（`graphApplyView` 驱动、`graphZoomLabel` 点按归 100%），原型与原生口径一致 | ✅ 已实现 · [v2.24](releases/v2.24/需求文档.md)（2026-12-06 原型 21/21 测试通过） |
 
+## AL. 华为 UX 体验标准审核整改：对比度与页面转场（2026-12-06）
+
+背景：用户转贴华为开发者《通用应用 UX 体验标准》（ux-guidelines-general-0000001760708152）两条必达规则——①色彩最小对比度：图标或标题文字与背景对比度大于 3:1，正文文字与背景对比度大于 4.5:1；②建议使用系统转场，页面转场采用淡入淡出，不应单帧直接切换、不应左右平移或上下位移切换，曲线优先弹簧曲线。随附的质量检测门户 HTML 为登录后远程渲染的 SPA 空壳，无具体被标项；本工程按规则自查（v1.10 已有 `tools/generators/check_contrast.mjs` 对比度矩阵与 AR/AU 组转场结论）定位不符合项，登记本池并分配 v2.26 整改。
+
+### AL-A 色彩对比度（阈值：正文 4.5:1、图标 / 标题 3:1）
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AL-01 | 浅色主题正文级文字 token（`text_secondary` / `text_tertiary`，现值 #7C8390，在 bg_card/bg_page/bg_navigation 上实测 3.24–3.81:1）加深到达标：凡以正文 / 说明 / placeholder 字号使用时对比度 ≥4.5:1；同一色作图标用途 ≥3:1 的现状保留语义但需在对比度矩阵中按用途分别声明 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-02 | 品牌色 `brand`（#007DFF，浅底 3.32–3.91:1）与 `on_brand`（白字 on brand 3.91:1）达到文字场景 4.5:1：调整品牌色文字档与主按钮底色档位（品牌图标 / 选中描边等非文字用途维持 3:1 即可）；所有品牌色文字调用点（链接、选中标签、主按钮、Agent 消息等）随 token 收口，禁止散写 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-03 | 语义色正文用途达标：`warning`（#FF8800 on bg_card 2.39:1，GitSyncDialog / VaultDialogs 有正文用法）、`success`（#35916D，3.87:1）、`danger`（on bg_page 3.99:1）、`hl_code`（#0B8C63，4.25:1）调整或限定用途，使正文场景 ≥4.5:1；`text_disabled` 按 WCAG Inactive 例外保留 INFO 不 enforce | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-04 | 对比度矩阵覆盖缺口收口：callout 色板 `cb_*` 与 Canvas `graph_*` 色纳入 `check_contrast.mjs` 的 MATRIX / 校验范围（按文字 / 图标 / 装饰分别定阈值与 WAIVED 理由），修复 `SettingsView.ets` 两处散写 `Color.White`（硬约束 17），改引 token | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-05 | 设计真源同步：新色值先改 `docs/prototype/v2/index.html` 的 `:root` 与 `[data-theme="dark"]`，再同步两套 `color.json`（base/dark）与 token 常量模块；深色主题现有对比度全 PASS，原则上只调浅色，深色若联动须重新过矩阵；`check_contrast.mjs --check` 与 `test_contrast_tokens.mjs` 全绿 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+
+### AL-B 页面转场与运动曲线
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AL-06 | 消除单帧直接切换：`Index.ets` 顶层 `topView`（note/settings/vaults/stats/graph/gitsync/agent/history）条件渲染加淡入淡出转场（opacity，组件级 `TransitionEffect`，API 依据见 api_notes AU2）；分栏拖拽期间 duration 0 的硬切属于手势跟手，保留但在需求文档中说明边界 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-07 | 运动曲线优先弹簧：Motion token 增加弹簧曲线档（`curves.springMotion()`，since 9），主导航抽屉 / 遮罩 / Agent 抽屉等组件动效由 `Curve.EaseInOut` / 贝塞尔 `navCurve` 切换到弹簧；弹簧忽略 duration 的语义（AU1）在 token 注释与用法中写明 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+| AL-08 | 左右 / 上下位移切换的合规裁定：导航抽屉开合的横向位移是**组件运动**而非页面转场，保留位移但换弹簧曲线并在需求文档给出对照规则；弹窗（CustomDialogController / bindSheet）维持系统组件自带转场作为「系统转场」主张；窗口级 `loadContent`（备份恢复 / md 预览独立 Ability）无法加应用内转场，记录为平台边界；系统「减少动态效果」偏好仍未证实（U1），本版只沿用组件级 `reduceMotion` 入参 | 分配 [v2.26](releases/v2.26/需求文档.md) |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。

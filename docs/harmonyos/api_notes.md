@@ -3490,3 +3490,28 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
   天然幂等（`beforeinput` 拦截后 `keydown` 的默认行为不再产生 DOM 变更）。
 - 光标贴在列表标记起点时 `deleteContentBackward` **照常派发**（守卫判定可用，
   HIT 时 `preventDefault()` 生效，真机 21:54 hilog 序列坐实）。
+
+## AU 组：弹簧曲线与组件转场（2026-12-06，v2.26 前置核实，本机 API 26 SDK 声明核对）
+
+> 背景：华为《通用应用 UX 体验标准》要求页面转场采用淡入淡出、不应单帧直接切换 / 左右平移 / 上下位移，曲线优先弹簧曲线。来源为本机 DevEco Studio 26.0.0.851 的 API 26 SDK d.ts 声明（`sdk/default/openharmony/ets/`），非官方 Agent 问答；运行时观感未验证，XT2 真机目视随 v2.26 验收。
+
+### AU1 ✅ 三条弹簧曲线 API（均低于 API 26 兼容下限，可直接用）
+
+- 源文件 `ets/api/@ohos.curves.d.ts`：
+  - `curves.springMotion(response?: number, dampingFraction?: number, overlapDuration?: number): ICurve`（:371，`@since 9`，syscap `ArkUI.Full`，crossplatform 10 / atomicservice 11）。默认 response=0.55s、dampingFraction=0.825、overlapDuration=0；dampingFraction 0=无阻尼、0~1 欠阻尼（有过冲）、1 临界阻尼、>1 过阻尼。d.ts 注释建议自定义动画用此函数。
+  - `curves.responsiveSpringMotion(response?: number, dampingFraction?: number, overlapDuration?: number): ICurve`（:398，`@since 9`）。默认 response=0.15、dampingFraction=0.86、overlapDuration=0.25；注释建议**保留默认参数**，作为跟手类动画使用。
+  - `curves.interpolatingSpring(velocity, mass, stiffness, damping): ICurve`（:438，`@since 10`，`@stagemodelonly`），物理四参（初速度 / 质量 / 刚度 / 阻尼），质量刚度阻尼 ≤0 时按 1 处理。
+- 旧 `curves.spring(velocity, mass, stiffness, damping): string`（:338，`@since 7`）已 **deprecated since 9**，useinstead `springCurve`——新代码禁用。
+- **关键语义（d.ts 明写）**：弹簧曲线时长由物理参数与前一速度决定，`animation` / `animateTo` / `pageTransition` 里的 **`duration` 参数对三种弹簧曲线均不生效**（`AnimateParam.duration` 注释第 5 条，common.d.ts:3416）；不可 normalize，不能用 `ICurve.interpolate()` 取插值。因此挂弹簧的动画不要再依赖固定时长做时序编排。
+
+### AU2 ✅ 弹簧 ICurve 可挂到属性动画与 TransitionEffect
+
+- `AnimateParam.curve`（`ets/component/common.d.ts:3447` 起）注释「advised to specify the curve using the **Curve** or **ICurve** type」——`springMotion()` 返回的 ICurve 可直接用于 `.animation({ curve })`、`animateTo({ curve })`。
+- `TransitionEffect.animation(value: AnimateParam): TransitionEffect`（common.d.ts:5504，`@since 10`，stagemodelonly）存在，故组件级转场可写 `TransitionEffect.opacity(0).animation({ curve: curves.springMotion() })`；注释限定 `AnimateParam.onFinish` 在该入口不生效，`combine` 链上一个 effect 的 animation 设置作用于其后的 effect。
+- `TransitionEffect` 其余静态工厂（common.d.ts:5318–5517，均 `@since 10`）：`IDENTITY` / `OPACITY` / `SLIDE` / `SLIDE_SWITCH` / `translate` / `rotate` / `scale` / `opacity(alpha)` / `move(edge)` / `asymmetric(appear, disappear)` / `combine`。纯淡入淡出 = `TransitionEffect.OPACITY` 或 `TransitionEffect.asymmetric(TransitionEffect.opacity(0), TransitionEffect.opacity(0))`，与现 `ShareNoteDialog.ets:228-230` 同构。
+
+### AU3 ⚠️ 本工程转场整改的边界（结合 AR2 与路由现状）
+
+- AR2 已载：系统会屏蔽部分自定义转场（router 路线全屏蔽；navigation 主页↔二级页跳转屏蔽）。本工程无 router 页面跳转（`SyncPage.ets` 是未注册死代码，见 AR3），真实整页装载走 `windowStage.loadContent`（`EntryAbility.ets:181/249`、`MarkdownViewAbility.ets:69`），窗口级加载层无法做应用内转场。
+- 因此 v2.26 的「淡入淡出」整改面限定在**单页内组件级转场**：① `Index.ets` 顶层 `topView` 条件渲染的单帧硬切换改 opacity TransitionEffect；② 抽屉 / 遮罩等组件动效曲线由 `Curve.EaseInOut` / 贝塞尔 `navCurve` 换弹簧（保留位移还是改纯淡入，按需求文档取舍——抽屉开合是组件运动非页面转场）；③ 弹窗体系（CustomDialogController / bindSheet）走系统组件自带转场，主张为「系统转场」不自定义。
+- ⚠️ 弹簧曲线真机观感（过冲幅度、响应速度、与 `reduceMotion` 组件入参的配合）无文档承诺，XT2 目视验收；系统「减少动态效果」偏好仍按 U1 保持 ❓ 未核实，本版不接入系统偏好，只沿用组件级 `reduceMotion` 入参。
