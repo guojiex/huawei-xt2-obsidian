@@ -341,6 +341,9 @@ test('源级：Index 双入口接线（应用组全库视角 + 笔记组本篇�
   // 进入前冲刷未落盘编辑（图谱读盘需要最新内容）。
   assert.ok(indexSource.includes('private async openKnowledgeGraph'),
     'openKnowledgeGraph 方法缺失');
+  // v2.13 缺陷修复（2026-12-06）：打开笔记必须同时退出图谱全屏页（13.4「双击 / 打开笔记 = 直接打开并退出图谱」）。
+  assert.ok(/onOpenNote: \(path: string\): void => \{[\s\S]*?this\.onSelectFile\(path, this\.activePane, true\);[\s\S]*?this\.returnFromGraph\(\);/.test(indexSource),
+    'GraphPane onOpenNote 必须先选中文件再 returnFromGraph 退出图谱（首版漏切 topView 致点了没反应）');
 });
 
 test('源级：KnowledgeGraphPage 入口中心与当前笔记环分离（全库视角不预选中）', () => {

@@ -10986,7 +10986,10 @@ struct Index {
         return NoteService.readNote(VaultRegistry.get(), this.currentVaultId, path);
       },
       onOpenNote: (path: string): void => {
+        // v2.13 缺陷修复（2026-12-06）：13.4「双击 / 打开笔记 = 直接打开并退出图谱」。
+        // 首版只 onSelectFile 选了文件却没切 topView，图谱全屏页不退出、看不到笔记。
         this.onSelectFile(path, this.activePane, true);
+        this.returnFromGraph();
       },
       onBack: (): void => {
         this.returnFromGraph();
