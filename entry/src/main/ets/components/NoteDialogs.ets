@@ -4,9 +4,10 @@
  * 与 VaultDialogs 的分工：那边管库的新建/改名/删除，这边管库里笔记文件的操作。
  * v0.2 §3.5 已交付 token，故本文件的样式**直接走 token**，不带 v0.1 那套硬编码色值。
  */
-import { UIUtils } from '@kit.ArkUI';
+import { LengthMetrics, UIUtils } from '@kit.ArkUI';
 import { NoteService } from '../model/NoteService';
 import { VaultRegistry } from '../model/VaultRegistry';
+import { NoteTemplate, NoteTemplateService } from '../model/NoteTemplateService';
 import { Space, Radius, Shadow, FontSize, Size } from '../common/Tokens';
 import { Icon } from '../common/Icons';
 import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
@@ -55,11 +56,46 @@ export struct CreateNoteDialog {
   @State pickerOpen: boolean = false;
   /** 创建类型：'note' 笔记 | 'folder' 空文件夹（2026-10-18 方案 A） */
   @State createType: string = 'note';
-  /** 确认回调（传拼接后的原始输入 + 类型；消毒与重名处理统一在 NoteService，避免两处漂移） */
-  onConfirm: (relPath: string, createType: string) => void = (relPath: string, createType: string) => {};
+  /**
+   * v1.59 模板列表（内置 4 个 + 库内 `模板/` 自定义，打开对话框时一次性载入）。
+   * 载入失败不阻断新建：保留内置 4 个（allTemplates 内部已对库内列举/读取做降级）。
+   */
+  @State templates: NoteTemplate[] = [];
+  /** 当前选中模板 id（默认 blank；文件夹类型下整块隐藏，确认时也不套模板）。 */
+  @State selectedTemplateId: string = 'blank';
+  /**
+   * 确认回调（传拼接后的原始输入 + 类型 + 选中模板**原始正文**；
+   * 消毒与重名处理统一在 NoteService，变量替换在 Index 拿到最终唯一名后做，
+   * 避免预览名与落盘标题不一致）。folder 类型第三参恒为空串。
+   */
+  onConfirm: (relPath: string, createType: string, templateText: string) => void =
+    (relPath: string, createType: string, templateText: string) => {};
 
   aboutToAppear(): void {
     this.selectedDir = this.initialDir;
+    this.templates = NoteTemplateService.allTemplates(VaultRegistry.get(), this.vaultId);
+    this.selectedTemplateId = 'blank';
+  }
+
+  /** 当前选中的模板对象（找不到时回落空白，保证渲染不拿 undefined）。 */
+  private selectedTemplate(): NoteTemplate {
+    // 先把 @State 拷到局部变量再循环，规避 hp-arkui-no-state-var-access-in-loop（列表很短，纯纪律性写法）。
+    const list: NoteTemplate[] = this.templates;
+    const selectedId: string = this.selectedTemplateId;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id === selectedId) {
+        return list[i];
+      }
+    }
+    return NoteTemplateService.builtinTemplates()[0];
+  }
+
+  /**
+   * 模板预览（59.1）：替换变量后的前 4 个非空行；空白模板显示固定提示。
+   * title 取名称输入框 trim 值，为空用「未命名」占位（与 v2 原型 renderTemplateChips 同口径）。
+   */
+  private templatePreview(): string {
+    return NoteTemplateService.previewOf(this.selectedTemplate().text, this.rawName);
   }
 
   /** 目录 + 名称 → 待创建的库内相对路径（原始串，消毒在 NoteService） */
@@ -118,8 +154,10 @@ export struct CreateNoteDialog {
     if (this.normalized().length === 0) {
       return;
     }
+    // 文件夹不套模板；笔记空白模板正文本身就是空串，两条路都落到空内容。
+    const templateText: string = this.createType === 'note' ? this.selectedTemplate().text : '';
     this.controller?.close();
-    this.onConfirm(this.composed(), this.createType);
+    this.onConfirm(this.composed(), this.createType, templateText);
   }
 
   /** 目录选择的一行（根目录或某个目录）；选中态用主色 + 实底，不引入新图标 */
@@ -153,6 +191,36 @@ export struct CreateNoteDialog {
     })
     // v1.10 读屏：选中态靠底色表达，读屏读不出来，补进名称
     .accessibilityText(label + (this.selectedDir === rel ? '，已选中' : ''))
+  }
+
+  /**
+   * v1.59 模板芯片（单选 pill，对齐原型 .template-chips）：选中主色字 + 主色软底 + 主色描边，
+   * 未选中常规字色 + 线框。颜色只引 token（约束 17），热区 ≥ Size.touch（粗指针可点）。
+   */
+  @Builder
+  TemplateChip(tpl: NoteTemplate) {
+    Text(tpl.name)
+      .fontSize(FontSize.body3)
+      .fontColor(this.selectedTemplateId === tpl.id
+        ? $r('app.color.brand') : $r('app.color.text_secondary'))
+      .height(Size.touch)
+      .padding({ left: Space.s3, right: Space.s3 })
+      .borderRadius(Radius.full)
+      .border({
+        width: 1,
+        color: this.selectedTemplateId === tpl.id
+          ? $r('app.color.brand') : $r('app.color.line')
+      })
+      .backgroundColor(this.selectedTemplateId === tpl.id
+        ? $r('app.color.brand_bg_solid') : Color.Transparent)
+      .textAlign(TextAlign.Center)
+      .maxLines(1)
+      .onClick(() => {
+        this.selectedTemplateId = tpl.id;
+      })
+      // 读屏：芯片按单选语义（role=radio）报状态
+      .accessibilityRole(AccessibilityRoleType.RADIO)
+      .accessibilityText('模板 ' + tpl.name + (this.selectedTemplateId === tpl.id ? '，已选中' : ''))
   }
 
   @Builder
@@ -282,6 +350,39 @@ export struct CreateNoteDialog {
         .onChange((value: string) => {
           this.rawName = value;
         })
+
+      // v1.59 模板区（59.1）：仅笔记类型显示，文件夹类型整块隐藏。
+      if (this.createType === 'note') {
+        Column({ space: Space.s2 }) {
+          Text('模板')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+          Flex({
+            wrap: FlexWrap.Wrap,
+            space: { main: LengthMetrics.vp(Space.s2), cross: LengthMetrics.vp(Space.s2) }
+          }) {
+            ForEach(this.templates, (tpl: NoteTemplate) => {
+              this.TemplateChip(tpl)
+            }, (tpl: NoteTemplate) => tpl.id)
+          }
+          .width('100%')
+
+          // 等宽浅底预览：替换变量后的前 4 个非空行（空白模板给固定提示）。
+          Text(this.templatePreview())
+            .width('100%')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+            .fontFamily('monospace')
+            .backgroundColor($r('app.color.bg_secondary'))
+            .borderRadius(Radius.control)
+            .padding(Space.s3)
+            .maxLines(4)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .margin({ top: Space.s3 })
+      }
 
       if (this.hintText().length > 0) {
         Text(this.hintText())

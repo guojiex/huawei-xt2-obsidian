@@ -13,6 +13,7 @@
 import { VaultEntry } from '../model/Vault';
 import { FileListSortMode, FileListSortStore } from '../model/FileTree';
 import { VaultRegistry } from '../model/VaultRegistry';
+import { NoteTemplateService } from '../model/NoteTemplateService';
 import { TagCountRow } from '../model/SearchStore';
 import { FileTreeView } from './FileTreeView';
 import { VaultStatsStreakChip } from './VaultStatsStreakChip';
@@ -107,6 +108,11 @@ export struct VaultSidebar {
    * 那里本来就有「+ 新建本地笔记库」入口（原型 index.html #newLocal），两处不重复摆。
    */
   onCreateNote: () => void = () => {};
+  /**
+   * v1.59「今日笔记」回调（文件栏日历按钮）：父级（Index）打开 `日记/YYYY-MM-DD.md`，
+   * 不存在时用日记模板创建。侧栏只透传，路径/模板/幂等都在 NoteTemplateService + Index。
+   */
+  onOpenDailyNote: () => void = () => {};
   /** 选中文件回调（向父级传递，由父级决定编辑器行为） */
   onSelectFile: (relPath: string) => void = (relPath: string) => {};
   /** v2.21 21.2：图片行点按回调，父级（Index）在当前活动栏顶层打开图片视图。侧栏只透传。 */
@@ -159,6 +165,8 @@ export struct VaultSidebar {
   /** 文件树排序模式（v1.49）：App 级偏好，本组件持有并下传 FileTreeView。 */
   @State sortMode: FileListSortMode = 'name';
   @State sortMenuOpen: boolean = false;
+  /** v1.59：今日笔记日历按钮的 hover 提示开关（鼠标形态才触发，触摸不弹）。 */
+  @State dailyHintOpen: boolean = false;
   private sortStore: FileListSortStore | null = null;
 
   aboutToAppear(): void {
@@ -515,6 +523,18 @@ export struct VaultSidebar {
     .shadow({ radius: 30, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 10 })
   }
 
+  /** v1.59：今日笔记按钮的 hover 提示（对齐原型 title「今日笔记 · YYYY-MM-DD」）。 */
+  @Builder
+  DailyHint() {
+    Text('今日笔记 · ' + NoteTemplateService.dateKey(new Date()))
+      .fontSize(FontSize.caption)
+      .fontColor($r('app.color.text_primary'))
+      .padding(Space.s2)
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius(Radius.control)
+      .border({ width: 1, color: $r('app.color.line') })
+  }
+
   /**
    * 标签页签面板（v2.11 改稿二 · 211.3）：面板标题「标签 · N 个」+ 整栏滚动列表；
    * 空态「还没有带标签的笔记」。无折叠态、无折叠记忆——页签天然承担收起。
@@ -833,6 +853,34 @@ export struct VaultSidebar {
                   this.sortMenuOpen = false;
                 }
               })
+              // v1.59 59.4：今日笔记日历按钮，位于「+」左边；存在则打开，不存在用日记模板创建。
+              Row() {
+                Icon('calendar', Size.treeIcon, $r('app.color.text_secondary'))
+              }
+              .height(Size.touch)
+              .width(Size.touch)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(Radius.icon)
+              .id('vault-sidebar-daily-note')
+              .onClick((): void => {
+                this.onOpenDailyNote();
+              })
+              // 鼠标 hover 才弹提示（对齐 FileTreeView 帮助提示的 onHover+bindPopup 模式）；
+              // 读屏另由 accessibilityText 报全行为说明。
+              .onHover((isHover: boolean): void => {
+                this.dailyHintOpen = isHover;
+              })
+              .bindPopup(this.dailyHintOpen, {
+                builder: this.DailyHint(),
+                placement: Placement.Bottom,
+                enableArrow: false,
+                mask: false,
+                autoCancel: false,
+                popupColor: Color.Transparent
+              })
+              .accessibilityText('打开今日笔记（' + NoteTemplateService.dateKey(new Date()) +
+                '），不存在时用日记模板创建')
               Row() {
                 Icon('plus', Size.treeIcon, $r('app.color.text_secondary'))
               }

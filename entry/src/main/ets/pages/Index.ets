@@ -27,6 +27,7 @@ import { VaultAccess, VaultDirChild } from '../model/VaultAccess';
 import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
+import { DailyNotePlan, NoteTemplateService } from '../model/NoteTemplateService';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
 import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/WikiLinkParser';
@@ -7386,11 +7387,65 @@ struct Index {
    * 3. 置 currentFilePath / revealPath / treeSeq —— 让用户立刻看到刚建的那篇。
    * 失败一律 toast，且**不改动任何 UI 状态**（笔记没建成就不该「选中」它）。
    */
-  private doCreateNote(rawName: string, targetPane: string = 'left'): void {
+  private doCreateNote(rawName: string, targetPane: string = 'left',
+    templateText: string = ''): void {
     if (this.currentVaultId.length === 0) {
       promptAction.showToast({ message: '还没有笔记本' });
       return;
     }
+    // v1.59：带模板正文走异步原子写入；空白模板（空串）维持原同步空文件路径，行为零变化。
+    if (templateText.trim().length === 0) {
+      this.doCreateBlankNote(rawName, targetPane);
+      return;
+    }
+    try {
+      const reg: VaultRegistry = VaultRegistry.get();
+      const rel: string = NoteService.normalizeRelPath(rawName);
+      // 先定唯一落地路径（重名自动加后缀），再用最终文件名的 stem 做 {{title}} 替换，
+      // 保证重名笔记「周会-2」里的标题与文件名一致（原型 confirmNewEntry 同口径）。
+      const actual: string = NoteService.uniqueRelPath(reg, this.currentVaultId, rel);
+      const title: string = this.noteStem(actual);
+      const content: string = NoteTemplateService.fillTemplate(templateText, title);
+      void this.createTemplatedNote(reg, actual, content, targetPane);
+    } catch (error) {
+      this.toastRegistryError('新建笔记失败', error, 'file', 'create');
+    }
+  }
+
+  /** 取库内相对路径末段去掉笔记后缀，作为模板 {{title}} 的值（`日记/周会.md` → `周会`）。 */
+  private noteStem(relPath: string): string {
+    const slash: number = relPath.lastIndexOf('/');
+    const fileName: string = slash >= 0 ? relPath.substring(slash + 1) : relPath;
+    const lower: string = fileName.toLowerCase();
+    if (lower.endsWith('.markdown')) {
+      return fileName.substring(0, fileName.length - '.markdown'.length);
+    }
+    if (lower.endsWith('.md')) {
+      return fileName.substring(0, fileName.length - '.md'.length);
+    }
+    return fileName;
+  }
+
+  /** 带模板正文的异步落盘（createNoteWithContent 内部 ensureParent + 原子写），成功后再切栏刷新。 */
+  private async createTemplatedNote(reg: VaultRegistry, actual: string, content: string,
+    targetPane: string): Promise<void> {
+    try {
+      await NoteService.createNoteWithContent(reg, this.currentVaultId, actual, content);
+      // 写入成功后才动 UI 状态：失败不「选中」一篇不存在的笔记。
+      this.onSelectFile(actual, targetPane, true);
+      this.revealPath = actual;
+      this.refreshFileTree();
+      if (this.breakpoint === Breakpoint.SM) {
+        this.setDrawerOpen(false);
+        this.smMode = 'edit';
+      }
+    } catch (error) {
+      this.toastRegistryError('新建笔记失败', error, 'file', 'create');
+    }
+  }
+
+  /** 空白模板 / 无模板：原同步空文件创建路径（v1.59 前的 doCreateNote 行为，保持零回归）。 */
+  private doCreateBlankNote(rawName: string, targetPane: string): void {
     try {
       const reg: VaultRegistry = VaultRegistry.get();
       const rel: string = NoteService.normalizeRelPath(rawName);
@@ -7405,6 +7460,56 @@ struct Index {
       }
     } catch (error) {
       this.toastRegistryError('新建笔记失败', error, 'file', 'create');
+    }
+  }
+
+  /**
+   * 今日笔记（v1.59 59.4）：文件栏日历按钮一键打开 `日记/YYYY-MM-DD.md`。
+   * 幂等：已存在直接在左栏激活打开，不重写内容；不存在时用日记模板（库内
+   * `模板/日记.md` 优先，否则内置）原子创建后打开。同天连点只建一篇，跨零点自然落到新日期。
+   * 固定打开到左栏（与头部「＋」根入口一致），单屏收起抽屉进编辑态。
+   */
+  private doOpenDailyNote(): void {
+    if (this.currentVaultId.length === 0) {
+      promptAction.showToast({ message: '还没有笔记本' });
+      return;
+    }
+    try {
+      const reg: VaultRegistry = VaultRegistry.get();
+      const plan = NoteTemplateService.planDailyNote(reg, this.currentVaultId);
+      // 已存在：只打开，绝不重写（createNoteWithContent 本身也有 CREATE_CONFLICT 兜底）。
+      if (NoteService.exists(reg, this.currentVaultId, plan.relPath)) {
+        this.onSelectFile(plan.relPath, 'left', true);
+        this.revealPath = plan.relPath;
+        if (this.breakpoint === Breakpoint.SM) {
+          this.setDrawerOpen(false);
+          this.smMode = 'edit';
+        }
+        promptAction.showToast({ message: '已打开今日笔记：' + plan.dateKey });
+        return;
+      }
+      void this.createDailyNote(reg, plan);
+    } catch (error) {
+      this.toastRegistryError('打开今日笔记失败', error, 'file', 'create');
+    }
+  }
+
+  /** 今日笔记异步落盘（createNoteWithContent 内部补建 `日记/` 父目录 + 原子写）。 */
+  private async createDailyNote(reg: VaultRegistry, plan: DailyNotePlan): Promise<void> {
+    try {
+      await NoteService.createNoteWithContent(reg, this.currentVaultId, plan.relPath, plan.content);
+      this.onSelectFile(plan.relPath, 'left', true);
+      this.revealPath = plan.relPath;
+      this.refreshFileTree();
+      if (this.breakpoint === Breakpoint.SM) {
+        this.setDrawerOpen(false);
+        this.smMode = 'edit';
+      }
+      promptAction.showToast({
+        message: '已创建今日笔记：' + plan.relPath + '（' + plan.templateName + '模板）'
+      });
+    } catch (error) {
+      this.toastRegistryError('创建今日笔记失败', error, 'file', 'create');
     }
   }
 
@@ -8523,12 +8628,13 @@ struct Index {
         singleScreen: this.isSingleScreenLayout(),
         windowWidthVp: this.windowWidthVp,
         windowHeightVp: this.windowHeightVp,
-        onConfirm: (rawName: string, createType: string): void => {
+        onConfirm: (rawName: string, createType: string, templateText: string): void => {
           // 2026-10-18 方案 A：对话框内「笔记 / 文件夹」切换，落到不同的创建方法
           if (createType === 'folder') {
             this.doCreateFolder(rawName);
           } else {
-            this.doCreateNote(rawName, targetPane);
+            // v1.59：templateText 为选中模板原始正文（空白模板为空串），空串走原空文件路径
+            this.doCreateNote(rawName, targetPane, templateText);
           }
         }
       }),
@@ -9859,6 +9965,10 @@ struct Index {
       onCreateNote: (): void => {
         this.closeNoteNavigation();
         this.openCreateNoteDialog();
+      },
+      onOpenDailyNote: (): void => {
+        this.closeNoteNavigation();
+        this.doOpenDailyNote();
       },
       onCreateInDir: (dirRelPath: string): void => {
         this.closeNoteNavigation();
