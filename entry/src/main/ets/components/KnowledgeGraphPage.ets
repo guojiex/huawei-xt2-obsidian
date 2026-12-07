@@ -86,6 +86,15 @@ export struct KnowledgeGraphPage {
   private points: Map<string, GraphPoint> = new Map<string, GraphPoint>();
   /** 异步布局任务序号：applyFilters 连续触发时只采纳最新一次的布局结果（旧任务完成即丢弃）。 */
   private layoutSeq: number = 0;
+  /**
+   * 全库视角的全量力导向布局缓存（未做 fitToViewport 的原始坐标）。
+   * 全库 filter（文件夹隐藏 / 孤立开关 / 星图外观）只改显隐、不改图结构，
+   * 复用这一份坐标做 projectPoints 投影即可，不再每次重跑 O(n²) 布局（2026-12-07 性能修复）。
+   * 切到本篇（local，真裁剪）再回到全库时仍命中；aboutToDisappear 随组件回收。
+   */
+  private globalLayout: Map<string, GraphPoint> | null = null;
+  /** 在途的全量布局任务：连续触发 filter 时复用同一个 Promise，避免 TaskPool 任务堆积。 */
+  private globalLayoutInFlight: Promise<Map<string, GraphPoint>> | null = null;
   /** 页面销毁标记：aboutToDisappear 后异步布局续体不得再落结果 / 重启帧驱动，否则孤儿 16ms 定时器会把全图重绘挂在别的页面上。 */
   private disposed: boolean = false;
   private pathToNode: Map<string, GraphNode> = new Map<string, GraphNode>();
@@ -286,8 +295,16 @@ export struct KnowledgeGraphPage {
     };
     const view: GraphData = KnowledgeGraphService.subsetOf(full, filter);
     const seq: number = ++this.layoutSeq;
-    const points: Map<string, GraphPoint> = await computeGraphLayoutAsync(view,
-      this.stageW, this.stageH, this.cosmos);
+    let points: Map<string, GraphPoint>;
+    if (this.viewFocus === 'global') {
+      // 全库视角：全量力导向布局只算一次并缓存；纯显隐筛选只投影缓存坐标（O(n)），
+      // 不再每次重跑 O(n²) 布局，也不再向 TaskPool 堆积重复任务（2026-12-07 性能修复）。
+      points = KnowledgeGraphService.projectPoints(await this.resolveGlobalLayout(full),
+        view.nodes, this.stageW / 2, this.stageH / 2);
+    } else {
+      // 本篇视角是真 BFS 裁剪（图结构变化），仍按子集异步布局。
+      points = await computeGraphLayoutAsync(view, this.stageW, this.stageH, this.cosmos);
+    }
     if (seq !== this.layoutSeq || this.disposed) {
       return;
     }
@@ -309,6 +326,36 @@ export struct KnowledgeGraphPage {
       this.drawMinimap();
     }
     this.ensureTicker();
+  }
+
+  /**
+   * 全库视角的全量力导向布局（缓存 + 在途去重）：
+   *  - 已有缓存直接返回，filter 连点零重算；
+   *  - 同一时刻只允许一个 TaskPool 布局任务，连续触发复用同一 Promise，避免任务排队堆积；
+   *  - 入参用 full（全量节点 / 边），与首次进入全库视角的布局同输入，坐标确定、稳定。
+   * 存的是未视口拟合的原始坐标；调用方 projectPoints 出副本后再 fitToViewport。
+   */
+  private async resolveGlobalLayout(full: GraphData): Promise<Map<string, GraphPoint>> {
+    const cached: Map<string, GraphPoint> | null = this.globalLayout;
+    if (cached !== null) {
+      return cached;
+    }
+    const inFlight: Promise<Map<string, GraphPoint>> | null = this.globalLayoutInFlight;
+    if (inFlight !== null) {
+      return inFlight;
+    }
+    const task: Promise<Map<string, GraphPoint>> =
+      computeGraphLayoutAsync(full, this.stageW, this.stageH, this.cosmos);
+    this.globalLayoutInFlight = task;
+    try {
+      const layout: Map<string, GraphPoint> = await task;
+      if (!this.disposed) {
+        this.globalLayout = layout;
+      }
+      return layout;
+    } finally {
+      this.globalLayoutInFlight = null;
+    }
   }
 
   /* ---- 13.13 / 13.14 / 13.15 动效驱动 ---- */

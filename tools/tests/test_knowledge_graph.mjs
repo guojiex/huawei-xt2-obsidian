@@ -269,6 +269,28 @@ test('fitToViewport：就地改写，全部坐标落进 pad 留白后的可视�
   KGS.fitToViewport(new Map(), [], 800, 600, true);
 });
 
+test('projectPoints：从全量布局投影子集坐标，复制不污染缓存，缺坐标回落中心', () => {
+  const mkNode = (path) => ({ path, title: path, folder: '', topFolder: '根目录', degree: 0, toneIndex: 0 });
+  const source = new Map([
+    ['a.md', { x: 10, y: 20 }],
+    ['b.md', { x: 30, y: 40 }],
+    ['c.md', { x: 50, y: 60 }],
+  ]);
+  const nodes = [mkNode('a.md'), mkNode('b.md')];
+  const projected = KGS.projectPoints(source, nodes, 400, 300);
+  assert.equal(projected.size, 2);
+  assert.deepEqual(plain(projected.get('a.md')), { x: 10, y: 20 });
+  assert.deepEqual(plain(projected.get('b.md')), { x: 30, y: 40 });
+  // 返回的是副本：改写投影结果不得反向污染缓存坐标。
+  projected.get('a.md').x = 999;
+  assert.equal(source.get('a.md').x, 10);
+  // 缺坐标（防御）回落到给定舞台中心，不产生 undefined。
+  const missing = KGS.projectPoints(source, [mkNode('zzz.md')], 400, 300);
+  assert.deepEqual(plain(missing.get('zzz.md')), { x: 400, y: 300 });
+  // 空子集安全空操作。
+  assert.equal(KGS.projectPoints(source, [], 400, 300).size, 0);
+});
+
 test('edgeControlPoint：中点垂直偏移 0.05×边长（封顶 30px），方向由边键哈希奇偶决定', () => {
   const even = KGS.edgeControlPoint(0, 0, 100, 0, 'even-key');
   const odd = KGS.edgeControlPoint(0, 0, 100, 0, 'odd-key');
@@ -528,6 +550,32 @@ test('源级：冻屏修复 —— 布局走 TaskPool 子线程 + 大库迭代�
   assert.ok(pageSource.includes('this.layoutSeq'), '异步布局竞态闸门缺失（只采纳最新结果）');
   assert.ok(!pageSource.includes('KnowledgeGraphService.layout(view'), '页面不得再同步调用 layout');
   assert.ok(serviceText.includes('Graph.bigGraphIterations'), '大库迭代未收敛');
+});
+
+test('源级：全库 filter 复用全量布局缓存，不再每次重跑 O(n²) 布局（2026-12-07 卡顿修复）', () => {
+  // 背景：全库视角点文件夹图例 / 孤立开关 / 星图外观都重跑一整遍力导向布局，
+  // 且每次向 TaskPool 派发不可取消的重型任务，连点即任务堆积、表现为一直刷新卡住。
+  // 修复 = 全量布局只算一次缓存（globalLayout）+ 在途 Promise 去重（globalLayoutInFlight），
+  // global 筛选只 projectPoints 投影缓存坐标 + fitToViewport（O(n)）；本篇真裁剪才重新布局。
+  assert.ok(pageSource.includes('private globalLayout: Map<string, GraphPoint> | null = null;'),
+    '全库全量布局缓存字段缺失');
+  assert.ok(pageSource.includes('private globalLayoutInFlight: Promise<Map<string, GraphPoint>> | null = null;'),
+    '在途布局去重字段缺失');
+  assert.ok(pageSource.includes('private async resolveGlobalLayout(full: GraphData)'),
+    '全量布局缓存 / 去重解析方法缺失');
+  assert.ok(/if \(this\.viewFocus === 'global'\) \{[\s\S]*?this\.resolveGlobalLayout\(full\)/.test(pageSource),
+    '全库视角必须经 resolveGlobalLayout 复用缓存，而非重新布局');
+  assert.ok(pageSource.includes('KnowledgeGraphService.projectPoints('),
+    '全库筛选未走 projectPoints 坐标投影');
+  // 缓存只在 resolveGlobalLayout 内赋值一次（字段声明的 = null 带类型注解，不计），
+  // applyFilters 不得清空 / 重算它。
+  const cacheAssigns = (pageSource.match(/this\.globalLayout = layout;/g) || []).length;
+  assert.equal(cacheAssigns, 1, `globalLayout 应只在 resolveGlobalLayout 缓存命中处赋值一次（实际 ${cacheAssigns}）`);
+  // 本篇（local）真 BFS 裁剪仍按子集异步布局。
+  assert.ok(/} else \{[\s\S]*?computeGraphLayoutAsync\(view, this\.stageW, this\.stageH, this\.cosmos\)/.test(pageSource),
+    '本篇视角真裁剪必须仍按子集异步布局');
+  // 纯逻辑层提供可单测的投影函数。
+  assert.ok(serviceText.includes('static projectPoints('), 'KnowledgeGraphService.projectPoints 缺失');
 });
 
 test('源级：孤儿帧驱动防护 —— 页面销毁后异步布局续体不得重启 16ms 定时器（2026-12-06 返回后全局卡顿）', () => {

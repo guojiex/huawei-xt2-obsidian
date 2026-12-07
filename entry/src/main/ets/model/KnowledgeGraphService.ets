@@ -449,6 +449,28 @@ export class KnowledgeGraphService {
   }
 
   /**
+   * 全库筛选坐标复用（全库 filter 性能修复）：从全量力导向布局的坐标缓存里，
+   * 挑出当前视图节点对应的坐标并复制成新 Map（不返回缓存内对象，调用方随后
+   * fitToViewport 就地改写时不会污染缓存）。subsetOf 只裁剪不新增节点，命中应
+   * 全覆盖；缺坐标（防御）回落到舞台中心，保证不产生 undefined。
+   * 纯数据→数据、不依赖 ArkUI，可进 Node vm 定向测试。
+   */
+  static projectPoints(source: Map<string, GraphPoint>, nodes: GraphNode[],
+    fallbackX: number, fallbackY: number): Map<string, GraphPoint> {
+    const result: Map<string, GraphPoint> = new Map<string, GraphPoint>();
+    for (let i = 0; i < nodes.length; i++) {
+      const path: string = nodes[i].path;
+      const p: GraphPoint | undefined = source.get(path);
+      if (p === undefined) {
+        result.set(path, { x: fallbackX, y: fallbackY });
+      } else {
+        result.set(path, { x: p.x, y: p.y });
+      }
+    }
+    return result;
+  }
+
+  /**
    * 边的二次贝塞尔控制点：中点沿垂直方向偏移 min(edgeBend×边长, edgeBendMax)
    * （方向由边键哈希奇偶决定，返回 [cx, cy]）。原型 graphEdgePath 为 ±0.13×边长，
    * 2026-12-05 验收反馈「连线过弯」后收敛为轻微弧线并加 px 封顶。
