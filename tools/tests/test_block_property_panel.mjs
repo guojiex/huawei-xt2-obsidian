@@ -1569,3 +1569,265 @@ test('preview bridge signals only actual content replacement', () => {
   bridge.setContent('new rendered', 'new source')
   assert.equal(replacements, 2)
 })
+
+// ---- v2.29（AO）：列表块结构化编辑 parse / stringify / 受控操作 ----
+const ListEdit = complexEditModule.exports
+
+test('29.3 parseList recognizes bullet, ordered and task lines with inline marks preserved', () => {
+  const model = ListEdit.parseList('- 想投入 `AI` 赛道\n+ 先做 `副业变现`\n* 普通项\n')
+  assert.ok(model)
+  assert.equal(model.items.length, 3)
+  assert.equal(model.items[0].kind, 'list')
+  assert.equal(model.items[0].bullet, '-')
+  assert.equal(model.items[0].body, '想投入 `AI` 赛道')
+  assert.equal(model.items[1].bullet, '+')
+  assert.equal(model.items[2].bullet, '*')
+  assert.equal(model.trailingEnding, '\n')
+  assert.equal(model.items[0].ending, '\n')
+  assert.equal(model.items[2].ending, '')
+
+  const ordered = ListEdit.parseList('1. 第一项\n2. 第二项\n')
+  assert.equal(ordered.items[0].kind, 'ordered')
+  assert.equal(ordered.items[0].orderedMarker, '1.')
+  assert.equal(ordered.items[1].orderedMarker, '2.')
+
+  const tasks = ListEdit.parseList('- [ ] 未完成\n- [x] 已完成\n- [X] 大写勾选\n')
+  assert.equal(tasks.items[0].kind, 'task')
+  assert.equal(tasks.items[0].taskChecked, false)
+  assert.equal(tasks.items[1].taskChecked, true)
+  assert.equal(tasks.items[2].taskChecked, true)
+})
+
+test('29.3 parseList keeps nested indentation and CRLF/LF endings verbatim', () => {
+  const nested = '- 父项\n  - 子项\n    - 孙项\n'
+  const model = ListEdit.parseList(nested)
+  // 跨 vm realm 的字符串数组用 deepStrictEqual 会因原型不同报 reference-equal，改 join 比对
+  assert.equal(model.items.map((item) => item.indent).join('|'), '|  |    ')
+
+  const crlf = '- 行一\r\n- 行二\r\n'
+  const crlfModel = ListEdit.parseList(crlf)
+  assert.equal(crlfModel.lineEnding, '\r\n')
+  assert.equal(crlfModel.trailingEnding, '\r\n')
+  assert.equal(crlfModel.items[0].ending, '\r\n')
+  assert.equal(ListEdit.stringifyList(crlfModel), crlf)
+
+  const noTrailing = '- 仅一项'
+  const noTrailModel = ListEdit.parseList(noTrailing)
+  assert.equal(noTrailModel.trailingEnding, '')
+  assert.equal(noTrailModel.items[0].ending, '')
+})
+
+test('29.3 stringifyList is idempotent for canonical lists (no-op round trip)', () => {
+  const samples = [
+    '- 想投入 `AI` 赛道\n- 先做 [链接](x.md) 的事\n',
+    '1. 第一\n2. 第二\n3. 第三\n',
+    '- [ ] 待办一\n- [x] 待办二\n',
+    '- 父\n  - 子\n    - 孙\n',
+    '+ 加号项\n* 星号项\n- 减号项'
+  ]
+  for (const sample of samples) {
+    const model = ListEdit.parseList(sample)
+    assert.ok(model, `parse should succeed for ${JSON.stringify(sample)}`)
+    assert.equal(ListEdit.stringifyList(model), sample)
+  }
+})
+
+test('29.3 withListKind renumbers ordered lists per indent level and converts tasks', () => {
+  const mixed = ListEdit.parseList('- 一\n- 二\n  - 子\n')
+  const ordered = ListEdit.withListKind(mixed, 'ordered')
+  assert.equal(ordered.items.map((item) => item.kind).every((kind) => kind === 'ordered'), true)
+  assert.equal(ordered.items[0].orderedMarker, '1.')
+  assert.equal(ordered.items[1].orderedMarker, '2.')
+  assert.equal(ordered.items[2].orderedMarker, '1.')
+  const orderedText = ListEdit.stringifyList(ordered)
+  assert.match(orderedText, /1\. 一\n2\. 二\n  1\. 子\n/)
+
+  const tasks = ListEdit.withListKind(ordered, 'task')
+  assert.equal(tasks.items.every((item) => item.kind === 'task'), true)
+  assert.equal(tasks.items.every((item) => item.taskChecked === false), true)
+  assert.match(ListEdit.stringifyList(tasks), /- \[ \] 一\n- \[ \] 二\n  - \[ \] 子\n/)
+
+  const bullets = ListEdit.withListKind(tasks, 'list')
+  assert.equal(bullets.items.every((item) => item.kind === 'list'), true)
+  assert.match(ListEdit.stringifyList(bullets), /- 一\n- 二\n  - 子\n/)
+
+  // 未知 kind 原样返回等价副本，不破坏模型
+  assert.deepEqual(JSON.parse(JSON.stringify(ListEdit.withListKind(mixed, 'nope'))),
+    JSON.parse(JSON.stringify(mixed)))
+})
+
+test('29.3 setItemBody, toggleTaskChecked, addListItem and removeListItem', () => {
+  const model = ListEdit.parseList('- 甲\n- 乙\n')
+  const edited = ListEdit.setItemBody(model, 0, '改后的 `甲`')
+  assert.equal(edited.items[0].body, '改后的 `甲`')
+  assert.equal(model.items[0].body, '甲') // 不可变：原模型不被改
+  assert.equal(ListEdit.setItemBody(model, 0, '含\n换行').items[0].body, '甲') // 拒绝换行
+  assert.equal(ListEdit.setItemBody(model, 9, 'x').items.length, 2) // 越界无效
+
+  const taskModel = ListEdit.parseList('- [ ] 待办\n')
+  const toggled = ListEdit.toggleTaskChecked(taskModel, 0)
+  assert.equal(toggled.items[0].taskChecked, true)
+  assert.equal(taskModel.items[0].taskChecked, false)
+
+  const withAdded = ListEdit.addListItem(model, 0)
+  assert.equal(withAdded.items.length, 3)
+  assert.equal(withAdded.items[1].body, '')
+  assert.equal(withAdded.items[1].kind, 'list')
+  assert.equal(withAdded.items[1].indent, '')
+  assert.equal(withAdded.items[0].ending, '\n') // 前项补上换行
+  const appended = ListEdit.addListItem(model, -1)
+  assert.equal(appended.items.length, 3)
+  assert.equal(appended.items[2].body, '')
+
+  const orderedAdd = ListEdit.addListItem(ListEdit.parseList('1. 甲\n2. 乙\n'), 1)
+  assert.equal(orderedAdd.items[2].kind, 'ordered')
+  assert.equal(orderedAdd.items[2].orderedMarker, '3.')
+
+  const removed = ListEdit.removeListItem(model, 0)
+  assert.equal(removed.items.length, 1)
+  assert.equal(removed.items[0].body, '乙')
+  assert.equal(removed.items[0].ending, '') // 新末行 ending 清空
+  assert.equal(ListEdit.removeListItem(model, 9).items.length, 2) // 越界无效
+})
+
+test('29.3 dominantListKind reports uniform kind or falls back to list for mixed', () => {
+  assert.equal(ListEdit.dominantListKind(ListEdit.parseList('- a\n- b\n')), 'list')
+  assert.equal(ListEdit.dominantListKind(ListEdit.parseList('1. a\n2. b\n')), 'ordered')
+  assert.equal(ListEdit.dominantListKind(ListEdit.parseList('- [ ] a\n- [x] b\n')), 'task')
+  const mixed = ListEdit.parseList('- a\n1. b\n')
+  assert.equal(ListEdit.dominantListKind(mixed), 'list')
+})
+
+test('29.3 parseList returns null for malformed input (read-only fallback, no silent conversion)', () => {
+  assert.equal(ListEdit.parseList(''), null)
+  assert.equal(ListEdit.parseList('- 有效项\n\n- 空行隔开\n'), null)
+  assert.equal(ListEdit.parseList('- 列表项\n普通段落行\n'), null)
+  assert.equal(ListEdit.parseList('- 列表项\n```\ncode\n```\n'), null)
+  assert.equal(ListEdit.parseList('\n\n'), null)
+})
+
+test('29.3 list edit replaces only the block range, leaving outside source byte-identical', () => {
+  const before = '# 标题\n\n'
+  const block = '- 一\n- 二\n'
+  const after = '后续段落，逐字不变。\n'
+  const full = before + block + after
+  const blockFrom = before.length
+  const blockTo = blockFrom + block.length
+  const model = ListEdit.parseList(block)
+  const replacement = ListEdit.stringifyList(ListEdit.withListKind(model, 'ordered'))
+  const applied = full.slice(0, blockFrom) + replacement + full.slice(blockTo)
+  assert.equal(applied.slice(0, blockFrom), before)
+  assert.equal(applied.slice(blockFrom + replacement.length), after)
+  assert.match(applied, /1\. 一\n2\. 二\n/)
+})
+
+test('29.3 列表项 rowId 是稳定身份：克隆编辑沿用、新增唯一、删除不重排、不进源码', () => {
+  const model = ListEdit.parseList('- 甲\n- 乙\n- 丙\n')
+  const ids = model.items.map((item) => item.rowId)
+  // parse 给每项分配正数唯一身份
+  assert.ok(ids.every((id) => id > 0), 'rowId 应为正数')
+  assert.equal(new Set(ids).size, 3, 'rowId 必须唯一')
+  // 跨 vm realm 的数组不能用 deepStrictEqual，按值比较（与缩进测试同法）。
+  assert.equal(ListEdit.setItemBody(model, 1, '新乙').items.map((i) => i.rowId).join(','),
+    ids.join(','))
+  assert.equal(ListEdit.withListKind(model, 'ordered').items.map((i) => i.rowId).join(','),
+    ids.join(','))
+  assert.equal(ListEdit.toggleTaskChecked(ListEdit.withListKind(model, 'task'), 0)
+    .items.map((i) => i.rowId).join(','), ids.join(','))
+  // 新增项拿到不与既有重复的新身份，且插在指定下标
+  const added = ListEdit.addListItem(model, 0)
+  assert.equal(added.items.length, 4)
+  assert.equal(ids.includes(added.items[1].rowId), false, '新项 rowId 必须是新分配的')
+  assert.equal(added.items.filter((_, i) => i !== 1).map((i) => i.rowId).join(','),
+    ids.join(','), '新增不得改动既有项身份')
+  // 删除中间项后，剩余项身份保持、顺序不重排（ForEach 正确 diff 的前提）
+  const removed = ListEdit.removeListItem(model, 1)
+  assert.equal(removed.items.map((i) => i.rowId).join(','), `${ids[0]},${ids[2]}`,
+    '删除后剩余 rowId 必须保持原身份，不得按下标重排')
+  // rowId 是 UI 运行时身份，绝不能泄漏进 Markdown 源码
+  assert.equal(ListEdit.stringifyList(model).includes('rowId'), false)
+})
+
+// ---- v2.29（AO-02）：列表面板接入的源级防回归断言 ----
+
+test('29.5 applyOpenPush 把整块 list 锚点分发到 loadBlockPanelList，且不误伤行内芯片点击', () => {
+  const pushStart = panelSource.indexOf('  private applyOpenPush(')
+  const pushEnd = panelSource.indexOf('\n  private applyMergePush(', pushStart)
+  assert.ok(pushStart > 0 && pushEnd > pushStart, '应定位到 applyAnchorPush 方法体')
+  const pushBody = panelSource.slice(pushStart, pushEnd)
+  // 整块列表（无 tapType、无 inlineIndex）走结构化面板
+  assert.match(pushBody,
+    /anchor\.type === 'list' && anchor\.tapType === '' && anchor\.inlineIndex < 0[\s\S]*?loadBlockPanelList\(\)/)
+  // 行内芯片（inlineIndex>=0 或带 tapType）不进该分支，仍由既有 openBlockInlineItem 链路处理
+  const listBranch = pushBody.slice(pushBody.indexOf("anchor.type === 'list'"))
+  assert.match(listBranch, /inlineIndex < 0/)
+  // 每次打开都重置 stale，避免上一块的脏状态串到新面板
+  assert.match(pushBody, /this\.blockPanelListInlineStale = false/)
+})
+
+test('29.5 build() 为 list 提供结构化分支，不再落到「暂无可用属性」兜底', () => {
+  const listBranchIndex = panelSource.indexOf("this.blockPanelAnchor.type === 'list' &&")
+  assert.ok(listBranchIndex > 0, 'build() 应存在 list 专用分支')
+  const fallbackIndex = panelSource.indexOf('暂无可用属性')
+  assert.ok(fallbackIndex > listBranchIndex, '兜底文案必须在 list 分支之后（list 优先命中）')
+  // 三态：就绪→结构化面板；unsupported→只读降级文案；加载中→「正在读取列表…」
+  assert.match(panelSource, /this\.blockPanelListReady && !this\.blockPanelListUnsupported[\s\S]*?BlockPanelListPanel\(\)/)
+  assert.match(panelSource, /this\.blockPanelListUnsupported[\s\S]*?blockPanelListMessage/)
+  assert.match(panelSource, /正在读取列表…/)
+})
+
+test('29.5 列表保存只走 replaceBlockSource 事务，不直接写文件，且含 revision/快照校验', () => {
+  const saveStart = panelSource.indexOf('  private async saveBlockPanelList()')
+  assert.ok(saveStart > 0, '应存在 saveBlockPanelList')
+  const saveEnd = panelSource.indexOf('\n  private blockSourceDescription()', saveStart)
+  const saveBody = panelSource.slice(saveStart, saveEnd)
+  assert.match(saveBody, /editor\.replaceBlockSource\(this\.blockPanelListFrom, this\.blockPanelListTo,\s*this\.blockPanelListSnapshot, replacement, this\.blockPanelListRevision, 'input', false\)/)
+  // 写回前校验代次，失败回滚脏标记并提示，不静默吞错
+  assert.match(saveBody, /isCurrentBlockSourceTarget\(pane, vaultId, path, requestId, this\.blockPanelListRevision\)/)
+  assert.match(saveBody, /if \(!applied\)/)
+  // 不允许在该方法内直接碰文件 IO
+  assert.doesNotMatch(saveBody, /fileIo\.|fs\.|writeSync|writeFile/)
+})
+
+test('29.5 TextInput 首帧 onChange 短路，面板初开不得把内联项置 stale（回归 2026-12-07 实测 bug）', () => {
+  const handlerStart = panelSource.indexOf('  private onListItemBodyChange(')
+  const handlerEnd = panelSource.indexOf('\n  private onListKindChange(', handlerStart)
+  const handler = panelSource.slice(handlerStart, handlerEnd)
+  // 必须先比对当前正文，相等（含首帧绑定触发）直接返回
+  assert.match(handler, /current\.items\[index\]\.body === body[\s\S]*?return/)
+  // 只有真正变化才 adopt 并标 stale
+  assert.match(handler, /setItemBody\(current, index, body\), true\)/)
+  // stale 提示与可点芯片互斥，且 stale 仅在 adoptListModel(markStale=true) 时置位
+  assert.match(panelSource, /if \(!this\.blockPanelListInlineStale && this\.blockPanelInlineItems\.length > 0\)/)
+  assert.match(panelSource, /正文已修改，内联项请用源码编辑或保存后重新打开/)
+})
+
+test('29.5 列表面板界面只引用设计 token，不散写间距/字号数值（硬约束 17）', () => {
+  const builderStart = panelSource.indexOf('  BlockPanelListPanel() {')
+  const builderEnd = panelSource.indexOf('\n  @Builder\n  BlockPanelListInlineChips', builderStart)
+  const builder = panelSource.slice(builderStart, builderEnd)
+  // 尺寸/圆角/间距全部走 token 成员，不允许裸的非零 vp（padding(0) 是图标钮的零内边距，设计中性，豁免）
+  const nakedNumbers = builder.match(/\.(width|height|padding|fontSize|borderRadius)\(\s*(?!0\s*\))\d+(\.\d+)?\s*\)/g)
+  assert.equal(nakedNumbers, null, `发现裸数值修饰：${nakedNumbers && nakedNumbers.join(', ')}`)
+  // 关键交互控件具备无障碍文案
+  assert.match(builder, /accessibilityText\('应用列表修改'\)/)
+  assert.match(builder, /accessibilityText\('添加一项'\)/)
+})
+
+test('29.5 列表项 ForEach key 只用稳定 rowId，不含 index/body（回归删除丢项 bug）', () => {
+  const builderStart = panelSource.indexOf('  @Builder\n  BlockPanelListPanel()')
+  const builderEnd = panelSource.indexOf('\n  @Builder\n  BlockPanelListInlineChips', builderStart)
+  const builder = panelSource.slice(builderStart, builderEnd)
+  // 必须出现 ForEach 与其 keyGen
+  assert.match(builder, /ForEach\(this\.blockPanelListItems/)
+  // 直接定位 ForEach 右括号后的 keyGen 起始（避免贪婪匹配到其它箭头函数）
+  const forEachStart = builder.indexOf('ForEach(this.blockPanelListItems')
+  assert.ok(forEachStart >= 0)
+  const keyStart = builder.indexOf('}, (item: ListItemSourceModel): string =>', forEachStart)
+  assert.ok(keyStart >= 0, '应存在以 item 为参数、返回 string 的 keyGen')
+  // 取 keyGen 之后到该 @Builder 结束前的整段，作为 key 生成片段
+  const keyTail = builder.slice(keyStart)
+  assert.match(keyTail, /`list-row-\$\{item\.rowId\}`/, 'key 必须基于稳定 rowId')
+  assert.doesNotMatch(keyTail, /\$\{[^}]*index[^}]*\}/, 'key 不得包含会随删除前移的 index')
+  assert.doesNotMatch(keyTail, /\$\{[^}]*item\.body[^}]*\}/, 'key 不得含每键变化的 body')
+})

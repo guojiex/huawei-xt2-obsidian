@@ -730,7 +730,18 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | 编号 | 需求 | 分配 |
 | --- | --- | --- |
 | AN-01 | 知识图谱「孤立笔记」开关默认值由关改开：`KnowledgeGraphPage` 的 `showOrphans` 初始值 `false → true`，使全库视角默认显示 degree=0 节点、不再因库内双链稀疏出现空图；开关交互、`subsetOf` 服务层语义（中心豁免、隐藏文件夹叠加）与本篇视角行为零变化 | 分配 [v2.29](releases/v2.29/需求文档.md) |
-| AN-02 | 测试防线：`test_knowledge_graph.mjs` 新增源级断言锁定页面默认值为 `true`，防止回归；既有 46 条测试（含 13.6 subsetOf 孤立开关行为断言）保持通过 | 分配 [v2.29](releases/v2.29/需求文档.md) |
+| AN-02 | 测试防线：`test_knowledge_graph.mjs` 新增源级断言锁定页面默认值为 `true`，防止回归；既有 46 条测试（含 13.6 subsetOf 孤立开关行为断言）保持通过 | ✅ 已实现 · [v2.29](releases/v2.29/需求文档.md)（commit d2e8769f，图谱测试 47/47，XT2 真机验收待用户） |
+
+## AO. 简单模式列表块结构化编辑弹窗（2026-12-07）
+
+背景：用户反馈含行内代码（反引号）的列表在简单模式下无法编辑。排查确认是有意设计而非缺陷：简单模式对「含行内复杂语法（`code/link/img` 等）」的块整块挂 `data-edit-locked`、不给 contenteditable（`web/mdpreview/src/index.ts:1314` `containsLockedSyntax` 命中渲染出的 `<code>`），避免在 contenteditable 里直接打字拆坏结构性标记且无法可靠映回源码。但既有块属性面板 `BlockPropertyPanel` 的行内项逐个编辑入口只对 `type==='paragraph'` 开放，列表块（`type==='list'`）落到兜底分支显示「暂无可用属性」，只剩等宽块源码抽屉，对非技术用户不友好（设计文档 `docs/engineering/简单模式复杂块编辑设计.md` §5 规格表本就没有列表的独立属性面板，是历史缺口）。用户 2026-12-07 拍板（方案 B，覆盖范围先做含行内代码/链接的列表）：在既有块属性面板内新增结构化列表编辑界面。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AO-01 | `MarkdownComplexBlockEdit.ets` 新增列表块 parse/stringify 纯函数模型：按行解析缩进、列表标记（无序 `-`/`+`/`*`、有序 `N.`、任务 `- [ ]`/`- [x]`）与正文，支持逐行正文编辑、增删列表项、列表类型切换（无序/有序/任务，任务含勾选态）与新增项；保留每项缩进与换行符，有序列表按位置重新编号；整块含任何无法按列表行解析的内容（空行/非列表行/围栏代码等）时 parse 返回 null，UI 降级为只读 + 源码抽屉兜底（不静默转换，对齐设计文档 §6 安全不变式 3） | ✅ 已实现 · [v2.29](releases/v2.29/需求文档.md)（含稳定身份字段 rowId，模型单测 10 例，XT2 真机验收待用户） |
+| AO-02 | `BlockPropertyPanel.ets` 新增 `type==='list'` 结构化编辑界面（替换原「暂无可用属性」兜底）：逐项正文 TextInput、行内代码/链接等内联项芯片（复用 `blockPanelInlineItems` + `openBlockInlineItem` 既有逐项编辑，正文被手动改动后芯片基于旧偏移停用并提示）、增删项、列表类型切换；保存走既有 `EditorBridge.replaceBlockSource(from,to,expectedSource,replacement,revision)` 单区间事务 + revision 校验，只替换该块区间、区间外源码逐字不变；块源码抽屉作为兜底入口保留 | ✅ 已实现 · [v2.29](releases/v2.29/需求文档.md)（面板 61/61，模拟器 triple 复验通过，XT2 真机验收待用户） |
+| AO-03 | 测试防线：`test_block_property_panel.mjs`（或新增 Node 测试，沿用 esbuild transformSync + vm 加载 ArkTS 类的既有 harness）覆盖列表 parse/stringify——无序/有序/任务、嵌套缩进、类型切换重编号、增删项、换行符保留、区间外不变、不规范输入 parse 返回 null；并加面板源级断言锁定 list 分支存在与写回仍走 replaceBlockSource。既有块面板测试保持通过 | ✅ 已实现 · [v2.29](releases/v2.29/需求文档.md)（+15 用例，面板文件 61/61，全仓 19 败为 Windows 既有基线零新增） |
+| AO-04 | 模拟器复验（API26 x86_64，证据不外推真机）：含行内代码/链接的列表点开面板呈现结构化编辑而非「暂无可用属性」；改正文/切类型/增删项后写回正确、撤销可用；不规范列表降级源码抽屉；triple 与 single 两形态面板可用。结论按鸿蒙知识库工作流回填（若有平台行为新发现） | ✅ 模拟器通过 · [v2.29](releases/v2.29/需求文档.md)（triple 态逐项/类型/增删/写回/芯片/滚动全过；链接芯片与 single 形态留 XT2 真机验收） |
 
 ## AP. 知识图谱显示选项开关状态不刷新并整改为 Switch（2026-12-07）
 

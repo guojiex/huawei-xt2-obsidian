@@ -16,6 +16,8 @@ import {
   FormulaSourceModel,
   FrontmatterPropertyModel,
   FrontmatterSourceModel,
+  ListItemSourceModel,
+  ListSourceModel,
   MarkdownComplexBlockEdit
 } from '../model/MarkdownComplexBlockEdit';
 import { WikiLinkParser, WikiLinkReference, WikiLinkResolution } from '../model/WikiLinkParser';
@@ -128,6 +130,21 @@ export struct BlockPropertyPanel {
   @State blockPanelLanguagePickerOpen: boolean = false;
   @State blockSourceDraft: string = '';
   @State blockSourceBlockType: string = '';
+  // ---- v2.29（AO）：列表块结构化编辑 ----
+  @State blockPanelListReady: boolean = false;
+  @State blockPanelListUnsupported: boolean = false;
+  @State blockPanelListItems: ListItemSourceModel[] = [];
+  @State blockPanelListKind: string = 'list';
+  @State blockPanelListDirty: boolean = false;
+  @State blockPanelListSaving: boolean = false;
+  @State blockPanelListInlineStale: boolean = false;
+  @State blockPanelListMessage: string = '';
+  private blockPanelListModel: ListSourceModel | null = null;
+  private blockPanelListSnapshot: string = '';
+  private blockPanelListFrom: number = 0;
+  private blockPanelListTo: number = 0;
+  private blockPanelListRevision: number = 0;
+  private blockPanelListRequestId: number = 0;
   private blockSourceSnapshot: string = '';
   private blockSourceFrom: number = 0;
   private blockSourceTo: number = 0;
@@ -247,6 +264,21 @@ export struct BlockPropertyPanel {
     this.blockPanelLanguagePickerOpen = false;
     this.blockSourceDraft = '';
     this.blockSourceBlockType = '';
+    // v2.29（AO）：重置列表结构化编辑状态，避免上一块的内容残留
+    this.blockPanelListReady = false;
+    this.blockPanelListUnsupported = false;
+    this.blockPanelListItems = [];
+    this.blockPanelListKind = 'list';
+    this.blockPanelListDirty = false;
+    this.blockPanelListSaving = false;
+    this.blockPanelListInlineStale = false;
+    this.blockPanelListMessage = '';
+    this.blockPanelListModel = null;
+    this.blockPanelListSnapshot = '';
+    this.blockPanelListFrom = 0;
+    this.blockPanelListTo = 0;
+    this.blockPanelListRevision = 0;
+    this.blockPanelListRequestId = 0;
     if (anchor.tapType === 'link') {
       void this.loadBlockPanelLink();
     } else if (anchor.tapType === 'wikilink') {
@@ -263,6 +295,8 @@ export struct BlockPropertyPanel {
       void this.loadBlockPanelFootnote();
     } else if (anchor.type === 'paragraph' && anchor.tapType === '' && anchor.inlineIndex < 0) {
       void this.loadBlockPanelBlockId();
+    } else if (anchor.type === 'list' && anchor.tapType === '' && anchor.inlineIndex < 0) {
+      void this.loadBlockPanelList();
     }
   }
 
@@ -2142,6 +2176,238 @@ export struct BlockPropertyPanel {
     return '以源码编辑此块';
   }
 
+  // ---- v2.29（AO）：列表块结构化编辑（AO-02）。写回一律走 replaceBlockSource，不直接碰文件。 ----
+
+  private adoptListModel(model: ListSourceModel, markStale: boolean): void {
+    this.blockPanelListModel = model;
+    this.blockPanelListItems = model.items;
+    this.blockPanelListKind = MarkdownComplexBlockEdit.dominantListKind(model);
+    this.blockPanelListDirty = true;
+    if (markStale) {
+      // 任何改动都会让基于旧绝对偏移的内联项芯片错位，正文/结构改动后停用芯片。
+      this.blockPanelListInlineStale = true;
+    }
+  }
+
+  private async loadBlockPanelList(): Promise<void> {
+    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
+    const pane: string = this.blockPanelPane;
+    const vaultId: string = this.blockPanelSourceVaultId;
+    const path: string = this.blockPanelSourcePath;
+    const requestId: number = pane === 'right' ? this.rightOpenRequestId : this.leftOpenRequestId;
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    if (anchor === null || anchor.type !== 'list' ||
+      !this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, editor.currentDocumentRevision)) {
+      this.blockPanelListReady = true;
+      this.blockPanelListUnsupported = true;
+      this.blockPanelListMessage = '列表已变化，请重新打开面板';
+      return;
+    }
+    const flushError: string = await this.flushSimplePreviewChanges();
+    if (flushError.length > 0) {
+      this.blockPanelListReady = true;
+      this.blockPanelListUnsupported = true;
+      this.blockPanelListMessage = '无法同步当前笔记，请关闭面板后重试';
+      return;
+    }
+    const revision: number = editor.currentDocumentRevision;
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      this.blockPanelListReady = true;
+      this.blockPanelListUnsupported = true;
+      this.blockPanelListMessage = '读取列表失败，请关闭面板后重试';
+      return;
+    }
+    const latestAnchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
+    if (!this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, revision) ||
+      !this.isSameBlockPanelTarget(latestAnchor, anchor) || latestAnchor === null ||
+      latestAnchor.from < 0 || latestAnchor.to <= latestAnchor.from || latestAnchor.to > source.length) {
+      this.blockPanelListReady = true;
+      this.blockPanelListUnsupported = true;
+      this.blockPanelListMessage = '列表已变化，请重新打开面板';
+      return;
+    }
+    const snapshot: string = source.slice(latestAnchor.from, latestAnchor.to);
+    const model: ListSourceModel | null = MarkdownComplexBlockEdit.parseList(snapshot);
+    this.blockPanelListReady = true;
+    if (model === null) {
+      // 设计文档 §6 不变式 3：parse 失败只读降级，不静默转换；源码抽屉仍是可编辑兜底。
+      this.blockPanelListUnsupported = true;
+      this.blockPanelListMessage = '此列表含暂不支持的写法（空行、代码块或非列表行），请用源码编辑';
+      return;
+    }
+    this.blockPanelListUnsupported = false;
+    this.blockPanelListMessage = '';
+    this.blockPanelListModel = model;
+    this.blockPanelListItems = model.items;
+    this.blockPanelListKind = MarkdownComplexBlockEdit.dominantListKind(model);
+    this.blockPanelListDirty = false;
+    this.blockPanelListInlineStale = false;
+    this.blockPanelListSaving = false;
+    this.blockPanelListSnapshot = snapshot;
+    this.blockPanelListFrom = latestAnchor.from;
+    this.blockPanelListTo = latestAnchor.to;
+    this.blockPanelListRevision = revision;
+    this.blockPanelListRequestId = requestId;
+  }
+
+  private onListItemBodyChange(index: number, body: string): void {
+    const current: ListSourceModel | null = this.blockPanelListModel;
+    if (current === null) {
+      return;
+    }
+    // v2.29（AO）：TextInput 参数式 text 首帧绑定会同步触发一次 onChange（值与当前正文相同），
+    // 不短路会误判为用户编辑，导致面板刚打开就把内联项芯片置为 stale、应用按钮误亮。
+    if (index < 0 || index >= current.items.length || current.items[index].body === body) {
+      return;
+    }
+    this.adoptListModel(MarkdownComplexBlockEdit.setItemBody(current, index, body), true);
+  }
+
+  private onListKindChange(kind: string): void {
+    const current: ListSourceModel | null = this.blockPanelListModel;
+    if (current === null || kind === this.blockPanelListKind) {
+      return;
+    }
+    // 类型切换不改正文，但会重排标记/编号，旧内联项绝对偏移同样失效。
+    this.adoptListModel(MarkdownComplexBlockEdit.withListKind(current, kind), true);
+  }
+
+  private onToggleListItemTask(index: number): void {
+    const current: ListSourceModel | null = this.blockPanelListModel;
+    if (current === null || current.items[index].kind !== 'task') {
+      return;
+    }
+    this.adoptListModel(MarkdownComplexBlockEdit.toggleTaskChecked(current, index), false);
+  }
+
+  private onAddListItem(index: number): void {
+    const current: ListSourceModel | null = this.blockPanelListModel;
+    if (current === null) {
+      return;
+    }
+    this.adoptListModel(MarkdownComplexBlockEdit.addListItem(current, index), true);
+  }
+
+  private onRemoveListItem(index: number): void {
+    const current: ListSourceModel | null = this.blockPanelListModel;
+    if (current === null || current.items.length <= 1) {
+      return;
+    }
+    this.adoptListModel(MarkdownComplexBlockEdit.removeListItem(current, index), true);
+  }
+
+  /** 内联项芯片按其全文档绝对偏移落在哪个列表项（块内累计偏移）上，用于芯片分组展示。 */
+  private listItemIndexOfInlineItem(item: PreviewBlockInlineItem): number {
+    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
+    const model: ListSourceModel | null = this.blockPanelListModel;
+    if (anchor === null || model === null) {
+      return -1;
+    }
+    const blockOffset: number = item.from - anchor.from;
+    let cursor: number = 0;
+    for (let index = 0; index < model.items.length; index++) {
+      const listItem: ListItemSourceModel = model.items[index];
+      const markerLength: number = this.listItemMarkerLength(listItem);
+      const lineLength: number = listItem.indent.length + markerLength + listItem.body.length +
+        listItem.ending.length;
+      if (blockOffset >= cursor && blockOffset < cursor + lineLength) {
+        return index;
+      }
+      cursor += lineLength;
+    }
+    return -1;
+  }
+
+  private listItemMarkerLength(item: ListItemSourceModel): number {
+    // 这里的空格是 Markdown 标记内的语法字符（"- " / "1. " / "- [ ] "），不是 UI 间距。
+    const syntaxSpace: number = 1;
+    if (item.kind === 'task') {
+      return item.bullet.length + syntaxSpace + `[${item.taskChecked ? 'x' : ' '}]`.length + syntaxSpace;
+    }
+    if (item.kind === 'ordered') {
+      return item.orderedMarker.length + syntaxSpace;
+    }
+    return item.bullet.length + syntaxSpace;
+  }
+
+  private listKindOptions(): ListKindOption[] {
+    const options: ListKindOption[] = [
+      { kind: 'list', label: '无序' },
+      { kind: 'ordered', label: '有序' },
+      { kind: 'task', label: '任务' }
+    ];
+    return options;
+  }
+
+  private inlineItemsForListRow(itemIndex: number): PreviewBlockInlineItem[] {
+    const items: PreviewBlockInlineItem[] = [];
+    for (const inlineItem of this.blockPanelInlineItems) {
+      if (this.listItemIndexOfInlineItem(inlineItem) === itemIndex) {
+        items.push(inlineItem);
+      }
+    }
+    return items;
+  }
+
+  private async saveBlockPanelList(): Promise<void> {
+    const pane: string = this.blockPanelPane;
+    const vaultId: string = this.blockPanelSourceVaultId;
+    const path: string = this.blockPanelSourcePath;
+    const requestId: number = this.blockPanelListRequestId;
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    const model: ListSourceModel | null = this.blockPanelListModel;
+    if (model === null || !this.blockPanelListDirty || this.blockPanelListSaving) {
+      return;
+    }
+    if (!this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, this.blockPanelListRevision)) {
+      promptAction.showToast({ message: '当前笔记已变化，请重新打开列表面板' });
+      return;
+    }
+    const replacement: string = MarkdownComplexBlockEdit.stringifyList(model);
+    if (replacement === this.blockPanelListSnapshot) {
+      this.closeBlockPropertyPanel(false);
+      return;
+    }
+    const wasDirty: boolean = this.isDirty(pane);
+    const wasUnsaved: boolean = WorkspaceEditGuard.isUnsaved(vaultId, path);
+    this.blockPanelListSaving = true;
+    this.resetSaveFeedback();
+    WorkspaceEditGuard.mark(pane, vaultId, path);
+    this.onDirtyChange(pane, true);
+    let applied: boolean = false;
+    let requestFailed: boolean = false;
+    try {
+      applied = await editor.replaceBlockSource(this.blockPanelListFrom, this.blockPanelListTo,
+        this.blockPanelListSnapshot, replacement, this.blockPanelListRevision, 'input', false);
+    } catch {
+      requestFailed = true;
+    }
+    this.blockPanelListSaving = false;
+    if (!applied) {
+      if (!wasDirty && !wasUnsaved &&
+        this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, this.blockPanelListRevision)) {
+        WorkspaceEditGuard.clear(pane, vaultId, path);
+        this.onDirtyChange(pane, false);
+      }
+      promptAction.showToast({ message: requestFailed
+        ? '列表修改应用失败；笔记内容仍保留在编辑区，请检查后重试保存。'
+        : '块内容已变化；本次修改未应用，请重新打开列表面板后再编辑。' });
+      return;
+    }
+    if (!this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, editor.currentDocumentRevision)) {
+      return;
+    }
+    if (pane === 'right') {
+      this.scheduleRightSave();
+    } else {
+      this.scheduleSave();
+    }
+    this.closeBlockPropertyPanel(false);
+  }
+
   private blockSourceDescription(): string {
     const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
     if (anchor !== null && anchor.type === 'paragraph') {
@@ -3007,6 +3273,27 @@ export struct BlockPropertyPanel {
                   .height(Size.touch)
                   .padding({ left: Space.s3, right: Space.s3 })
               }
+            } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.type === 'list' &&
+              this.blockPanelAnchor.tapType === '' && this.blockPanelAnchor.inlineIndex < 0) {
+              // v2.29（AO）：列表块结构化编辑；parse 失败时只读降级，源码抽屉仍是兜底。
+              if (this.blockPanelListReady && !this.blockPanelListUnsupported) {
+                this.BlockPanelListPanel()
+              } else if (this.blockPanelListUnsupported) {
+                Text(this.blockPanelListMessage.length > 0
+                  ? this.blockPanelListMessage
+                  : '此列表暂不支持结构化编辑，可用下方「以源码编辑此块」修改')
+                  .fontSize(FontSize.caption)
+                  .fontColor($r('app.color.text_secondary'))
+                  .width('100%')
+                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
+              } else {
+                Text('正在读取列表…')
+                  .fontSize(FontSize.caption)
+                  .fontColor($r('app.color.text_tertiary'))
+                  .width('100%')
+                  .height(Size.touch)
+                  .padding({ left: Space.s3, right: Space.s3 })
+              }
             } else {
               Row() {
                 Text('暂无可用属性')
@@ -3058,6 +3345,141 @@ export struct BlockPropertyPanel {
       })
       .focusable(true)
       .onKeyEvent((event: KeyEvent): void => { this.onBlockPropertyPanelKey(event); })
+    }
+  }
+
+  @Builder
+  BlockPanelListPanel() {
+    Column({ space: Space.s3 }) {
+      // 分段：无序 / 有序 / 任务（需求 29.4-3，全块统一切换，混排时预选主导类型）
+      Row({ space: Space.s2 }) {
+        ForEach(this.listKindOptions(), (option: ListKindOption): void => {
+          Button(option.label, { type: ButtonType.Capsule })
+            .height(Size.buttonH)
+            .layoutWeight(1)
+            .fontSize(FontSize.body2)
+            .fontColor(option.kind === this.blockPanelListKind
+              ? $r('app.color.on_brand') : $r('app.color.text_primary'))
+            .backgroundColor(option.kind === this.blockPanelListKind
+              ? $r('app.color.brand') : $r('app.color.bg_secondary'))
+            .accessibilityText(`列表类型：${option.label}`)
+            .onClick((): void => { this.onListKindChange(option.kind); })
+        }, (option: ListKindOption): string => option.kind)
+      }
+      .width('100%')
+
+      // 逐项正文（需求 29.4-1，受控纯文本，行内标记原文可直接编辑）
+      ForEach(this.blockPanelListItems, (item: ListItemSourceModel, index: number): void => {
+        Column({ space: Space.s1 }) {
+          Row({ space: Space.s2 }) {
+            if (item.kind === 'task') {
+              Button({ type: ButtonType.Circle }) {
+                Icon('check', Space.s4, item.taskChecked
+                  ? $r('app.color.on_brand') : $r('app.color.text_tertiary'))
+              }
+              .width(Size.buttonH)
+              .height(Size.buttonH)
+              .padding(0)
+              .backgroundColor(item.taskChecked
+                ? $r('app.color.brand') : $r('app.color.bg_secondary'))
+              .borderRadius(Radius.full)
+              .accessibilityText(item.taskChecked ? `取消勾选第 ${index + 1} 项` : `勾选第 ${index + 1} 项`)
+              .onClick((): void => { this.onToggleListItemTask(index); })
+            }
+            TextInput({ text: item.body, placeholder: '输入这一项的内容' })
+              .height(Size.buttonH)
+              .fontSize(FontSize.body2)
+              .fontColor($r('app.color.text_primary'))
+              .placeholderColor($r('app.color.text_tertiary'))
+              .padding({ left: Space.s2, right: Space.s2 })
+              .backgroundColor($r('app.color.bg_secondary'))
+              .borderRadius(Radius.control)
+              .layoutWeight(1)
+              .onChange((value: string): void => { this.onListItemBodyChange(index, value); })
+              .accessibilityText(`第 ${index + 1} 项正文`)
+            Button({ type: ButtonType.Normal }) {
+              Icon('trash', Space.s4, $r('app.color.text_tertiary'))
+            }
+            .width(Size.buttonH)
+            .height(Size.buttonH)
+            .padding(0)
+            .backgroundColor($r('app.color.bg_card_transparent'))
+            .borderRadius(Radius.full)
+            .enabled(this.blockPanelListItems.length > 1)
+            .opacity(this.blockPanelListItems.length > 1 ? 1 : 0.4)
+            .accessibilityText(`删除第 ${index + 1} 项`)
+            .onClick((): void => { this.onRemoveListItem(index); })
+          }
+          .width('100%')
+
+          // 内联项芯片（需求 29.4-2）：仅未改动正文时可点，改动后旧绝对偏移失效
+          this.BlockPanelListInlineChips(index)
+        }
+        .width('100%')
+      }, (item: ListItemSourceModel): string =>
+        // v2.29（AO）：key 只用稳定身份 rowId，不能用 index 或 body——删除中间项后 index 整体
+        // 前移、打字时 body 每键变化，都会让 ForEach 复用错位/重建 TextInput 丢焦点。
+        // 重新打开面板时 parseList 会分配全新 rowId，组件整体重建，TextInput 初始文本正确绑定。
+        `list-row-${item.rowId}`)
+
+      Row({ space: Space.s2 }) {
+        Button({ type: ButtonType.Capsule }) {
+          Row({ space: Space.s1 }) {
+            Icon('plus', Space.s4, $r('app.color.brand'))
+            Text('添加一项')
+              .fontSize(FontSize.body2)
+              .fontColor($r('app.color.brand'))
+          }
+        }
+        .height(Size.buttonH)
+        .padding({ left: Space.s4, right: Space.s4 })
+        .backgroundColor($r('app.color.brand_bg'))
+        .accessibilityText('添加一项')
+        .onClick((): void => { this.onAddListItem(this.blockPanelListItems.length - 1); })
+        Button('应用', { type: ButtonType.Capsule })
+          .height(Size.buttonH)
+          .padding({ left: Space.s4, right: Space.s4 })
+          .fontSize(FontSize.body2)
+          .fontColor($r('app.color.on_brand'))
+          .backgroundColor($r('app.color.brand'))
+          .enabled(this.blockPanelListDirty && !this.blockPanelListSaving)
+          .opacity(this.blockPanelListDirty && !this.blockPanelListSaving ? 1 : 0.4)
+          .accessibilityText('应用列表修改')
+          .onClick((): void => { void this.saveBlockPanelList(); })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+    }
+    .width('100%')
+    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
+  }
+
+  @Builder
+  BlockPanelListInlineChips(itemIndex: number) {
+    if (!this.blockPanelListInlineStale && this.blockPanelInlineItems.length > 0) {
+      Row({ space: Space.s2 }) {
+        ForEach(this.inlineItemsForListRow(itemIndex), (inlineItem: PreviewBlockInlineItem): void => {
+          Button({ type: ButtonType.Capsule }) {
+            Text(this.blockPanelInlineItemLabel(inlineItem))
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.brand'))
+          }
+          .height(Size.buttonH)
+          .padding({ left: Space.s3, right: Space.s3 })
+          .backgroundColor($r('app.color.brand_bg'))
+          .accessibilityText(`编辑${this.blockPanelInlineItemLabel(inlineItem)}`)
+          .onClick((): void => { this.openBlockInlineItem(inlineItem); })
+        }, (inlineItem: PreviewBlockInlineItem): string =>
+          `${inlineItem.index}:${inlineItem.type}:${inlineItem.from}:${inlineItem.to}`)
+      }
+      .width('100%')
+      .padding({ left: Size.buttonH })
+    } else if (this.blockPanelListInlineStale && this.blockPanelInlineItems.length > 0) {
+      Text('正文已修改，内联项请用源码编辑或保存后重新打开')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Size.buttonH })
     }
   }
 
@@ -3502,4 +3924,10 @@ export interface PanelImageReplaceContext {
   parts: MarkdownImageParts;
   replaceInlineSource: (raw: string, replacement: string, failToast: string) => Promise<boolean>;
   onImageReplaced: (replacement: string) => void;
+}
+
+/** v2.29（AO）：列表类型分段控件选项。 */
+export interface ListKindOption {
+  kind: string;
+  label: string;
 }

@@ -68,6 +68,45 @@ export class FootnoteSourceModel {
   trailingLineEnding: string = '';
 }
 
+/**
+ * v2.29（AO）：单个列表项的源码模型。body 保留行内标记原文（反引号/链接括号等），
+ * 结构化面板只做受控纯文本编辑，不解析行内语法。
+ */
+export class ListItemSourceModel {
+  /** 行首前导空白（空格/制表符），决定嵌套层级，逐字保留。 */
+  indent: string = '';
+  /** 列表种类：'list' 无序（- + *）、'ordered' 有序（N.）、'task' 任务（- [ ] / - [x]）。 */
+  kind: string = 'list';
+  /** 有序列表原标记，如 '1.'；非有序为空串，切换/重编号时按层级重新生成。 */
+  orderedMarker: string = '';
+  /** 无序项原始符号（'-' / '+' / '*'），用于无操作时逐字还原。 */
+  bullet: string = '-';
+  /** 仅 task 有效：勾选态。 */
+  taskChecked: boolean = false;
+  /** 标记之后到行尾的正文原文（含行内 Markdown 标记）。 */
+  body: string = '';
+  /** 该行行尾换行（'\n' / '\r\n'），末行可为空串。 */
+  ending: string = '';
+  /**
+   * v2.29（AO）：仅用于 UI ForEach 稳定 key 的运行时身份，不参与 stringify/源码回映。
+   * parse / addListItem 时由 nextListRowId() 分配唯一值；clone 逐字沿用，删除中间项后
+   * 其余项 rowId 不变，ArkUI ForEach 才能按身份正确 diff，避免用 index 当 key 导致的复用错位。
+   */
+  rowId: number = -1;
+}
+
+/**
+ * v2.29（AO）：整个列表块的源码模型。parse 失败（含非列表行/空行/围栏代码）返回 null，
+ * 由 UI 降级为只读 + 源码抽屉，不做静默转换（设计文档 §6 安全不变式 3）。
+ */
+export class ListSourceModel {
+  items: ListItemSourceModel[] = [];
+  /** 块内统一换行符，来自首个换行（CRLF/LF）。 */
+  lineEnding: string = '\n';
+  /** 整块末尾的换行（可能为空串或与 lineEnding 相同），独立保留以保证区间外逐字不变。 */
+  trailingEnding: string = '';
+}
+
 class FrontmatterValueParts {
   token: string = '';
   suffix: string = '';
@@ -102,6 +141,14 @@ export class MarkdownComplexBlockEdit {
     'summary', 'tldr', 'hint', 'important', 'check', 'done', 'help',
     'faq', 'caution', 'attention', 'fail', 'missing', 'error', 'cite'
   ];
+
+  /** v2.29（AO）：列表项运行时身份计数器，仅用于 ForEach 稳定 key，不进源码。 */
+  private static listRowIdSeed: number = 0;
+
+  private static nextListRowId(): number {
+    MarkdownComplexBlockEdit.listRowIdSeed += 1;
+    return MarkdownComplexBlockEdit.listRowIdSeed;
+  }
 
   static calloutTypes(): string[] {
     return [...MarkdownComplexBlockEdit.CALLOUT_TYPES];
@@ -1054,5 +1101,251 @@ export class MarkdownComplexBlockEdit {
       output += model.lines[lineIndex].text + model.lines[lineIndex].ending;
     }
     return output;
+  }
+
+  // ---- v2.29（AO）：列表块结构化编辑 parse / stringify / 受控操作 ----
+
+  private static cloneListModel(source: ListSourceModel): ListSourceModel {
+    const model: ListSourceModel = new ListSourceModel();
+    model.lineEnding = source.lineEnding;
+    model.trailingEnding = source.trailingEnding;
+    for (let index = 0; index < source.items.length; index++) {
+      const old: ListItemSourceModel = source.items[index];
+      const item: ListItemSourceModel = new ListItemSourceModel();
+      item.indent = old.indent;
+      item.kind = old.kind;
+      item.orderedMarker = old.orderedMarker;
+      item.bullet = old.bullet;
+      item.taskChecked = old.taskChecked;
+      item.body = old.body;
+      item.ending = old.ending;
+      // 编辑走克隆时沿用运行时身份，保证 ForEach 稳定复用、不随数组下标变化。
+      item.rowId = old.rowId;
+      model.items.push(item);
+    }
+    return model;
+  }
+
+  /**
+   * 解析整块列表源码。每一行都必须是列表行（无序/有序/任务，允许混排与嵌套缩进），
+   * 任何空行、非列表行或围栏代码都会返回 null，由 UI 降级为只读 + 源码抽屉。
+   */
+  static parseList(source: string): ListSourceModel | null {
+    if (source.length === 0) {
+      return null;
+    }
+    const firstNewline: number = source.indexOf('\n');
+    const lineEnding: string = firstNewline > 0 && source[firstNewline - 1] === '\r' ? '\r\n' : '\n';
+    const model: ListSourceModel = new ListSourceModel();
+    model.lineEnding = lineEnding;
+    let work: string = source;
+    if (work.endsWith('\n')) {
+      model.trailingEnding = work.endsWith('\r\n') ? '\r\n' : '\n';
+      work = work.slice(0, work.length - model.trailingEnding.length);
+    }
+    if (work.length === 0) {
+      return null;
+    }
+    const rawLines: string[] = work.split('\n');
+    const lines: string[] = [];
+    for (let index = 0; index < rawLines.length; index++) {
+      let line: string = rawLines[index];
+      if (lineEnding === '\r\n' && line.endsWith('\r')) {
+        line = line.slice(0, line.length - 1);
+      }
+      lines.push(line);
+    }
+    const taskExpression: RegExp = /^(\s*)([-+*]|\d+\.)[ \t]+\[([ xX])\][ \t]+(.*)$/;
+    const orderedExpression: RegExp = /^(\s*)(\d+\.)[ \t]+(.*)$/;
+    const bulletExpression: RegExp = /^(\s*)([-+*])[ \t]+(.*)$/;
+    for (let index = 0; index < lines.length; index++) {
+      const line: string = lines[index];
+      let match: RegExpExecArray | null = taskExpression.exec(line);
+      const item: ListItemSourceModel = new ListItemSourceModel();
+      item.ending = index < lines.length - 1 ? lineEnding : '';
+      item.rowId = MarkdownComplexBlockEdit.nextListRowId();
+      if (match !== null) {
+        item.indent = match[1];
+        item.kind = 'task';
+        item.bullet = /^\d/.test(match[2]) ? '-' : match[2];
+        item.orderedMarker = '';
+        item.taskChecked = match[3] === 'x' || match[3] === 'X';
+        item.body = match[4];
+      } else {
+        match = orderedExpression.exec(line);
+        if (match !== null) {
+          item.indent = match[1];
+          item.kind = 'ordered';
+          item.orderedMarker = match[2];
+          item.bullet = '-';
+          item.body = match[3];
+        } else {
+          match = bulletExpression.exec(line);
+          if (match !== null) {
+            item.indent = match[1];
+            item.kind = 'list';
+            item.bullet = match[2];
+            item.orderedMarker = '';
+            item.body = match[3];
+          } else {
+            // 含空行 / 非列表行 / 围栏代码等：不静默转换，整体降级。
+            return null;
+          }
+        }
+      }
+      model.items.push(item);
+    }
+    return model;
+  }
+
+  /**
+   * 重组整块列表源码。无结构改动时逐字还原（无序符号、有序编号、任务符号、缩进与换行保留）；
+   * 有序编号仅在 withListKind/addListItem 显式结构操作后重排。
+   */
+  static stringifyList(model: ListSourceModel): string {
+    let output: string = '';
+    for (let index = 0; index < model.items.length; index++) {
+      const item: ListItemSourceModel = model.items[index];
+      let marker: string;
+      if (item.kind === 'task') {
+        const bullet: string = item.bullet.length > 0 ? item.bullet : '-';
+        marker = `${bullet} [${item.taskChecked ? 'x' : ' '}] `;
+      } else if (item.kind === 'ordered') {
+        marker = `${item.orderedMarker.length > 0 ? item.orderedMarker : '1.'} `;
+      } else {
+        const bullet: string = item.bullet.length > 0 ? item.bullet : '-';
+        marker = `${bullet} `;
+      }
+      output += item.indent + marker + item.body + item.ending;
+    }
+    return output + model.trailingEnding;
+  }
+
+  /** 全块统一切换列表种类；切到有序时按缩进层级从 1 重新编号。 */
+  static withListKind(source: ListSourceModel, kind: string): ListSourceModel {
+    if (kind !== 'list' && kind !== 'ordered' && kind !== 'task') {
+      return MarkdownComplexBlockEdit.cloneListModel(source);
+    }
+    const model: ListSourceModel = MarkdownComplexBlockEdit.cloneListModel(source);
+    const counters: Map<string, number> = new Map<string, number>();
+    for (let index = 0; index < model.items.length; index++) {
+      const item: ListItemSourceModel = model.items[index];
+      const oldKind: string = source.items[index].kind;
+      if (kind === 'ordered') {
+        const key: string = item.indent;
+        const next: number = counters.has(key) ? (counters.get(key) as number) + 1 : 1;
+        counters.set(key, next);
+        item.kind = 'ordered';
+        item.orderedMarker = `${next.toString()}.`;
+        item.bullet = '-';
+      } else if (kind === 'task') {
+        item.kind = 'task';
+        if (item.bullet.length === 0) {
+          item.bullet = '-';
+        }
+        if (oldKind !== 'task') {
+          item.taskChecked = false;
+        }
+        item.orderedMarker = '';
+      } else {
+        item.kind = 'list';
+        if (item.bullet.length === 0) {
+          item.bullet = '-';
+        }
+        item.orderedMarker = '';
+      }
+    }
+    return model;
+  }
+
+  /** 面板分段控件预选值：全块同类时返回该类，混排时回退无序。 */
+  static dominantListKind(model: ListSourceModel): string {
+    if (model.items.length === 0) {
+      return 'list';
+    }
+    const first: string = model.items[0].kind;
+    for (let index = 1; index < model.items.length; index++) {
+      if (model.items[index].kind !== first) {
+        return 'list';
+      }
+    }
+    return first;
+  }
+
+  /** 更新某一项正文（受控纯文本，行内标记原文由用户直接编辑）。 */
+  static setItemBody(source: ListSourceModel, index: number, body: string): ListSourceModel {
+    if (index < 0 || index >= source.items.length || body.includes('\n') || body.includes('\r')) {
+      return MarkdownComplexBlockEdit.cloneListModel(source);
+    }
+    const model: ListSourceModel = MarkdownComplexBlockEdit.cloneListModel(source);
+    model.items[index].body = body;
+    return model;
+  }
+
+  /** 切换任务项勾选态。 */
+  static toggleTaskChecked(source: ListSourceModel, index: number): ListSourceModel {
+    if (index < 0 || index >= source.items.length) {
+      return MarkdownComplexBlockEdit.cloneListModel(source);
+    }
+    const model: ListSourceModel = MarkdownComplexBlockEdit.cloneListModel(source);
+    model.items[index].taskChecked = !model.items[index].taskChecked;
+    return model;
+  }
+
+  /**
+   * 在 index 之后插入新项（index < 0 或越界时追加末尾），继承参照项缩进与种类；
+   * 有序新项按同缩进层级序号 +1。
+   */
+  static addListItem(source: ListSourceModel, index: number): ListSourceModel {
+    const model: ListSourceModel = MarkdownComplexBlockEdit.cloneListModel(source);
+    const insertAt: number = index < 0 || index >= model.items.length ? model.items.length : index + 1;
+    const reference: ListItemSourceModel | null = insertAt > 0 ? model.items[insertAt - 1] :
+      (model.items.length > 0 ? model.items[0] : null);
+    const item: ListItemSourceModel = new ListItemSourceModel();
+    if (reference !== null) {
+      item.indent = reference.indent;
+      item.kind = reference.kind;
+      item.bullet = reference.bullet.length > 0 ? reference.bullet : '-';
+      item.taskChecked = false;
+      if (reference.kind === 'ordered') {
+        let maxOrder: number = 0;
+        for (const existing of model.items) {
+          if (existing.kind === 'ordered' && existing.indent === item.indent) {
+            const digits: number = parseInt(existing.orderedMarker.replace('.', ''), 10);
+            if (!Number.isNaN(digits) && digits > maxOrder) {
+              maxOrder = digits;
+            }
+          }
+        }
+        item.orderedMarker = `${(maxOrder + 1).toString()}.`;
+      } else {
+        item.orderedMarker = '';
+      }
+    } else {
+      item.kind = 'list';
+      item.bullet = '-';
+    }
+    item.body = '';
+    item.ending = '';
+    item.rowId = MarkdownComplexBlockEdit.nextListRowId();
+    if (insertAt > 0 && insertAt === model.items.length && model.items.length > 0 &&
+      model.items[model.items.length - 1].ending.length === 0) {
+      model.items[model.items.length - 1].ending = model.lineEnding;
+    }
+    model.items.splice(insertAt, 0, item);
+    return model;
+  }
+
+  /** 删除某一项；UI 应在仅剩一项时停用删除，模型层允许空数组（stringify 仅输出块尾换行）。 */
+  static removeListItem(source: ListSourceModel, index: number): ListSourceModel {
+    if (index < 0 || index >= source.items.length) {
+      return MarkdownComplexBlockEdit.cloneListModel(source);
+    }
+    const model: ListSourceModel = MarkdownComplexBlockEdit.cloneListModel(source);
+    model.items.splice(index, 1);
+    if (model.items.length > 0 && model.items[model.items.length - 1].ending.length !== 0) {
+      model.items[model.items.length - 1].ending = '';
+    }
+    return model;
   }
 }

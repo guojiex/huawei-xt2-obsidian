@@ -1806,6 +1806,14 @@ SwipeEdgeEffect { None, Spring, FolderLockMode }
 - 实测（Huawei_TripleFold API26 x86_64，密度 2.877px/vp）：triple 态面板底 1969px 与齿轮顶 1991px 间为 22px≈8vp（Space.s2）画布背景间隙，像素探针确认间隙带为画布色 (233,236,241)；原被压的 `30_回顾` chip 左半点按命中 chip 而非按钮；齿轮自身开关正常；右下组右/底边距均恢复 46px≈16vp。single 态（1008px 宽）无图例卡、无缩略图，面板与按钮同样 8vp 间隙；详情卡两分支几何与设计值逐一吻合（单屏右下 16vp 边距、宽屏 top=320+84vp≈562px、宽 863px=300vp）。
 - 防回归：`tools/tests/test_knowledge_graph.mjs` 断言本页零 `.offset(`、四浮层 Edges 表达式存在且无 `.markAnchor(`、Edges 内无独立数字字面量（硬约束 17）。与 L-1 的关系：L-1 针对「溢出普通布局流的手搓弹层被兄弟节点盖 z-order」结论不变，要求弹层走 bindPopup/bindMenu；本条针对**父容器内常驻控件**的边距定位——这类不适合弹窗的常驻浮层用 Edges，不要再用 position+offset 组合。模拟器证据不外推 XT2 真机。
 
+### L-26 ✅ ForEach 的 key 不能含 index——删中间项导致 diff 错位、同 Column 末子节点消失；附 TextInput 参数式首帧同步触发 onChange（API26 x86_64 模拟器实测，2026-12-07，v2.29）
+
+- 现象（列表结构化编辑面板 BlockPanelListPanel）：ForEach 渲染列表项，删除中间一项后，剩余项只渲染出 2 个 TextInput（应还有 4 项），且**同一 Column 的末子节点——底部「添加一项/应用」按钮 Row 从组件树彻底消失**；uitest dumpLayout 实锤节点缺失，非视觉遮挡。
+- 根因：key 生成器写成 `(item, index) => \`${index}:${item.indent}:${item.kind}:${item.body}\``，**key 里带了 index**。删除中间项后，剩余项的 index 整体前移、所有 key 都变，ArkUI ForEach 按 key 做组件复用 diff 时无法把旧组件稳定映射到新数据项，复用错位并波及同容器末尾兄弟节点。ArkUI 要求 ForEach 的 key 在数据项生命周期内稳定且唯一，index 会随增删重排，不能进 key。
+- 修法：给数据模型加运行时稳定身份字段（`ListItemSourceModel.rowId: number`，私有静态 seed 自增；parseList 与 addListItem 分配新 id、cloneListModel 沿用旧 id、removeListItem 走 clone+splice 剩余 id 自然不变；该字段仅 UI 用、不参与 stringify、不进序列化），keyGen 改为只用身份 `(item) => \`list-row-${item.rowId}\``。附带好处：打字改 body 时 key 不变，TextInput 不重建、输入焦点不丢。防回归断言锁 keyGen 不含 `${...index...}` / `${...item.body...}`。
+- 同轮第二个坑（独立）：参数式 `TextInput({ text: item.body })` 在首帧绑定时会**同步触发一次 onChange**，回调值与当前 body 相同。面板的 onChange 会把「正文已修改」标记 InlineStale 置真，导致面板刚打开、用户还没输入就显示「正文已修改，内联项停用」。修法：onChange 入口加相等短路（新值 === 当前项 body 直接 return）。onClick 类手势事件无此首帧行为，不用加。
+- 边界：本条是 ArkUI 框架 diff/回调时序行为，非本仓业务逻辑；与 L-7（@Builder 按值传参是调用时快照）同属「ArkUI 首帧/复用不随状态直觉刷新」家族但机制不同——L-7 是 builder 实参快照，本条是 ForEach key 标识与 TextInput 首帧回调。模拟器证据不外推 XT2 真机；Node 层用 esbuild+vm 单测覆盖 rowId 身份语义（增删改后 id 不重排、stringify 不含 rowId）。
+
 ---
 
 
