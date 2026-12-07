@@ -685,3 +685,57 @@ test('源级：覆盖页「打开笔记」接线审计 —— 每条打开路径
   assert.ok(/else if \(this\.referenceOnly\) \{\s*\n\s*this\.onReferenceNote\(n\.relPath, this\.vaultId\);/.test(treeSource),
     'referenceOnly 树行点击应走 onReferenceNote（与 onSelectFile 互斥）');
 });
+
+test('源级：v2.28 图谱浮层禁止 position 与 offset 同用，四个浮层改 Edges 定位（AM-01）', () => {
+  // 背景：position 与 offset 同用时只有 position 生效、offset 被忽略（api_notes L 组），
+  // 曾导致齿轮按钮压住图例 chip、右下缩放组贴边。防回归：舞台浮层一律 Edges 定位，零 .offset(。
+  assert.ok(!pageSource.includes('.offset('),
+    'KnowledgeGraphPage 不得再使用 .offset()（与 position 同用会被忽略，普通布局流场景也已无残留）');
+
+  // 切出四个浮层构建器体（按 @Builder 边界切片），各自断言 Edges 表达式。
+  function builderBody(name, nextMarker) {
+    const start = pageSource.indexOf(name);
+    assert.ok(start >= 0, `构建器 ${name} 缺失`);
+    const end = nextMarker ? pageSource.indexOf(nextMarker, start) : pageSource.length;
+    assert.ok(end > start, `找不到 ${name} 的下一边界 ${nextMarker}`);
+    return pageSource.slice(start, end);
+  }
+
+  const optionsBody = builderBody('OptionsAndLegend() {', 'ToolsButton() {');
+  assert.ok(/\.position\(\{ left: Space\.s4, bottom: Space\.s4 \+ Graph\.floatBtn \+ Space\.s2 \}\)/.test(optionsBody),
+    '显示选项面板应 Edges 定位：left=s4，bottom=s4+floatBtn+s2（面板底高于按钮顶 s2，几何上不重叠）');
+  assert.ok(!/\.markAnchor\(/.test(optionsBody), '显示选项面板不得再用 markAnchor');
+
+  const toolsBody = builderBody('ToolsButton() {', '/* ---- 缩略图与缩放 ---- */');
+  assert.ok(/\.position\(\{ left: Space\.s4, bottom: Space\.s4 \}\)/.test(toolsBody),
+    '齿轮按钮应 Edges 定位：left/bottom 均为 s4');
+  assert.ok(!/\.markAnchor\(/.test(toolsBody), '齿轮按钮不得再用 markAnchor');
+
+  const minimapBody = builderBody('MinimapAndZoom() {', '/* ---- 详情卡');
+  assert.ok(/\.position\(\{ right: Space\.s4, bottom: Space\.s4 \}\)/.test(minimapBody),
+    '右下缩略图+缩放组应 Edges 定位：right/bottom 均为 s4');
+  assert.ok(!/\.markAnchor\(/.test(minimapBody), '右下控件组不得再用 markAnchor');
+
+  const detailStart = pageSource.indexOf('DetailCard() {');
+  assert.ok(detailStart >= 0, 'DetailCard 构建器缺失');
+  const detailBody = pageSource.slice(detailStart, pageSource.indexOf('build() {', detailStart));
+  // 单屏右下 / 宽屏右上（top=Graph.detailTop）两条分支，right 恒为 s4。
+  assert.ok(/\.position\(this\.singleScreen\s*\n?\s*\? \{ right: Space\.s4, bottom: Space\.s4 \}\s*\n?\s*: \{ right: Space\.s4, top: Graph\.detailTop \}\)/.test(detailBody),
+    '详情卡应 Edges 条件定位：单屏 right/bottom=s4，宽屏 right=s4/top=detailTop');
+  assert.ok(!/\.markAnchor\(/.test(detailBody), '详情卡不得再用 markAnchor');
+});
+
+test('源级：v2.28 Edges 定位只引用 token，不裸写边距数值（硬约束 17）', () => {
+  // 四条新 position 语句的 Edges 对象内只能出现 Space.* / Graph.* token 与关键字，不允许数字字面量。
+  const edgePositions = pageSource.match(/\.position\(\{[^}]*\}\)|\.position\(this\.singleScreen[\s\S]*?Graph\.detailTop \}\)/g) || [];
+  const edges = edgePositions.filter((line) => /left:|right:|top:|bottom:/.test(line));
+  assert.equal(edges.length, 4, `应恰好 4 条 Edges 定位（面板/按钮/右下组/详情卡），实际 ${edges.length}`);
+  for (const edge of edges) {
+    const inner = edge.slice(edge.indexOf('(') + 1);
+    // 数字只允许以 token 成员形式出现（点号之后，如 Space.s4 / Graph.floatBtn 不含数字；
+    // 独立数字字面量 = 数字前一个非空白字符不是点号）。
+    const bareNumbers = inner.match(/(?<![.\w])\d+/g);
+    assert.equal(bareNumbers, null,
+      `Edges 定位内不得出现裸数字字面量：${edge.trim()}（只能引用 Space/Graph token）`);
+  }
+});

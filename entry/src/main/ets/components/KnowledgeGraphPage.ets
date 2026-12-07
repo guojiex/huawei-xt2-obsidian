@@ -1618,9 +1618,9 @@ export struct KnowledgeGraphPage {
         }
       }
       .width(Graph.optionW)
-      .position({ x: Space.s4, y: '100%' })
-      .markAnchor({ x: 0, y: '100%' })
-      .offset({ y: -(Space.s4 + Graph.floatBtn + Space.s2) })
+      // v2.28：position 与 offset 同用时 offset 被忽略（api_notes L 组），改用 Edges 按底边距定位，
+      // 底边距 = 按钮区(s4+floatBtn) + s2 间隙，几何上保证面板与齿轮按钮永不重叠
+      .position({ left: Space.s4, bottom: Space.s4 + Graph.floatBtn + Space.s2 })
     }
   }
 
@@ -1637,9 +1637,8 @@ export struct KnowledgeGraphPage {
     .borderRadius(Radius.full)
     .backgroundColor(this.uiFloat())
     .border({ width: 1, color: this.uiLine() })
-    .position({ x: Space.s4, y: '100%' })
-    .markAnchor({ x: 0, y: '100%' })
-    .offset({ y: -Space.s4 })
+    // v2.28：Edges 定位（left/bottom 边距），不再用被 position 压制的 offset
+    .position({ left: Space.s4, bottom: Space.s4 })
     .onClick((): void => { this.toolsOpen = !this.toolsOpen; })
     .accessibilityText('图谱显示选项')
   }
@@ -1745,9 +1744,8 @@ export struct KnowledgeGraphPage {
         this.ZoomFitBtn()
       }
     }
-    .position({ x: '100%', y: '100%' })
-    .markAnchor({ x: '100%', y: '100%' })
-    .offset({ x: -Space.s4, y: -Space.s4 })
+    // v2.28：Edges 定位，恢复右下 s4 边距
+    .position({ right: Space.s4, bottom: Space.s4 })
   }
 
   /* ---- 详情卡（13.4 / 13.17：宽屏右上浮动，单屏底部最高 42%） ---- */
@@ -1926,9 +1924,10 @@ export struct KnowledgeGraphPage {
       .borderRadius(Radius.card)
       .border({ width: 1, color: this.uiLine() })
       .edgeEffect(EdgeEffect.None)
-      .position({ x: '100%', y: this.singleScreen ? '100%' : Graph.detailTop })
-      .markAnchor({ x: '100%', y: this.singleScreen ? '100%' : 0 })
-      .offset({ x: -Space.s4, y: this.singleScreen ? -Space.s4 : 0 })
+      // v2.28：Edges 定位——宽屏右上（top=detailTop），单屏右下；right 恒为 s4
+      .position(this.singleScreen
+        ? { right: Space.s4, bottom: Space.s4 }
+        : { right: Space.s4, top: Graph.detailTop })
     }
   }
 

@@ -1785,6 +1785,15 @@ SwipeEdgeEffect { None, Spring, FolderLockMode }
   无需也无从 `stopPropagation`；确需「子点击让父也响应」用命中透传 `.hitTestBehavior(HitTestMode.None)`
   （见 L-2）或 `onTouch` 自行分发。
 
+### L-25 ✅ `position()` 与 `offset()` 同用时 offset 被忽略——舞台浮层改 `position` 的 Edges 形态（API26 x86_64 模拟器实测，2026-12-07，v2.28）
+
+- 现象：知识图谱左下「显示选项」齿轮按钮（后声明、绘制在上层）压住展开面板的图例 chip 左半，chip 该区域点按被按钮吃掉；右下缩放组同时丢失 16vp 边距、贴到舞台右下边缘。
+- 根因：四个舞台浮层（选项面板 / 齿轮 / 右下缩放组 / 详情卡）都用 `.position({ x/y: 百分比 })` + `.markAnchor(...)` + `.offset(...)` 组合定位。**`position` 绝对定位与 `offset` 同用时只有 position 生效，offset 位移被整体忽略**（官方开发者问答同模式 FAB 案例佐证：https://developer.huawei.com/consumer/cn/forum/topic/0211127789185579102 ；位置属性文档：https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/ts-universal-attributes-location ）。`uitest dumpLayout` 的 `bounds` 与 `origBounds` 逐节点相同、且与像素连通块（白色浮层 r>240 近中性阈值）吻合，证明 dump bounds 即真实渲染框、位移确实未发生。判别探针：点按 offset 生效后才会到达的位置未命中目标控件。
+- 修法：浮层定位全部改为 `position` 的 **Edges 形态**（SDK `component/units.d.ts:2284` `interface Edges { top?; left?; bottom?; right?: Dimension }`，@since 12；`common.d.ts:20390` `position(value: Position | Edges | LocalizedEdges)`），删除全部 `.markAnchor()` / `.offset()`。Edges 直接按父容器四边距定位，无锚点叠加：
+  - 左下面板 `{ left: Space.s4, bottom: Space.s4 + Graph.floatBtn + Space.s2 }`（底距 64vp）；齿轮 `{ left: Space.s4, bottom: Space.s4 }`；右下缩放组 `{ right: Space.s4, bottom: Space.s4 }`；详情卡单屏 `{ right: s4, bottom: s4 }` / 宽屏 `{ right: s4, top: Graph.detailTop }`。
+- 实测（Huawei_TripleFold API26 x86_64，密度 2.877px/vp）：triple 态面板底 1969px 与齿轮顶 1991px 间为 22px≈8vp（Space.s2）画布背景间隙，像素探针确认间隙带为画布色 (233,236,241)；原被压的 `30_回顾` chip 左半点按命中 chip 而非按钮；齿轮自身开关正常；右下组右/底边距均恢复 46px≈16vp。single 态（1008px 宽）无图例卡、无缩略图，面板与按钮同样 8vp 间隙；详情卡两分支几何与设计值逐一吻合（单屏右下 16vp 边距、宽屏 top=320+84vp≈562px、宽 863px=300vp）。
+- 防回归：`tools/tests/test_knowledge_graph.mjs` 断言本页零 `.offset(`、四浮层 Edges 表达式存在且无 `.markAnchor(`、Edges 内无独立数字字面量（硬约束 17）。与 L-1 的关系：L-1 针对「溢出普通布局流的手搓弹层被兄弟节点盖 z-order」结论不变，要求弹层走 bindPopup/bindMenu；本条针对**父容器内常驻控件**的边距定位——这类不适合弹窗的常驻浮层用 Edges，不要再用 position+offset 组合。模拟器证据不外推 XT2 真机。
+
 ---
 
 
@@ -2500,7 +2509,7 @@ T1 / T2 / T3 / T5 / T6 / T7 / T8 均有设备实测支撑；T9 / T10 由本机�
 ### AA6 模拟器折叠形态切换命令 ✅（宿主侧 CLI）
 
 - `Emulator -instance {模拟器名称} -foldedState {open|half-open|close}`（模拟器命令行，非 hdc shell）。双折叠 / Pura X Max 支持 `open|half-open|close`。
-- **三折叠设备的取值未记载**（三折叠有 F/M/G 三形态，展开态对应 `FoldStatus.FOLD_STATUS_EXPANDED_WITH_SECOND_EXPANDED`）——形态矩阵自动化前先在本机三折叠模拟器实测 `open/half-open/close` 各对应什么形态再固化参数。
+- ~~**三折叠设备的取值未记载**~~ → **2026-12-07 本机实测（Huawei_TripleFold，API26）：三折叠取值为 `single|double|triple`**，`open/half-open/close/folded` 均报 `Scenario simulation failed: Incorrect folding state ..., device type: triplefold`。三态窗口物理分辨率实测：single 1008×2232、double 2048×2232、triple 3184×2232（与历史 v0.2 记录一致）。切换不杀进程，应用窗口随 `windowSizeChange` 重排（A4）。
 
 ### AA7 模拟器显示尺寸切换可致渲染状态损坏（窗口整屏均匀色）⚠️（2026-11-07 实测踩到）
 

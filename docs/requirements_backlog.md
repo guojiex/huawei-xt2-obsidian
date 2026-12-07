@@ -713,6 +713,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AL-07 | 运动曲线优先弹簧：Motion token 增加弹簧曲线档（`curves.springMotion()`，since 9），主导航抽屉 / 遮罩 / Agent 抽屉等组件动效由 `Curve.EaseInOut` / 贝塞尔 `navCurve` 切换到弹簧；弹簧忽略 duration 的语义（AU1）在 token 注释与用法中写明 | 分配 [v2.26](releases/v2.26/需求文档.md) |
 | AL-08 | 左右 / 上下位移切换的合规裁定：导航抽屉开合的横向位移是**组件运动**而非页面转场，保留位移但换弹簧曲线并在需求文档给出对照规则；弹窗（CustomDialogController / bindSheet）维持系统组件自带转场作为「系统转场」主张；窗口级 `loadContent`（备份恢复 / md 预览独立 Ability）无法加应用内转场，记录为平台边界；系统「减少动态效果」偏好仍未证实（U1），本版只沿用组件级 `reduceMotion` 入参 | 分配 [v2.26](releases/v2.26/需求文档.md) |
 
+## AM. 知识图谱浮层定位修复（2026-12-07）
+
+背景：用户反馈「知识图谱左下角的配置按钮，点之后，按钮和弹出来的菜单有互相覆盖的问题」。模拟器探针（API26 x86_64，uitest dump + 像素连通块双重取证）确认：`KnowledgeGraphPage` 舞台 Stack 内四个浮层（左下显示选项面板、左下齿轮按钮、右下缩略图+缩放组、详情卡）都用 `.position(百分比)` + `.markAnchor(百分比)` + `.offset(边距)` 组合定位，而 **position 与 offset 同用时只有 position 生效、offset 被忽略**（官方问答与位置属性文档佐证，见 api_notes L 组），导致浮层整体贴住舞台边缘：齿轮按钮压住图例卡底部 chip 的左半并吃掉该区域点击，右下缩放组也丢失 16vp 边距。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AM-01 | 四个图谱浮层改用不依赖 offset 的定位（`position` 的 Edges 形态，按父容器四边距定位，API12+），恢复设计稿边距：左下面板底距 = s4+floatBtn+s2（面板底高于按钮顶 s2）、齿轮按钮左下 s4、右下控件组右下 s4、详情卡宽屏右上（right s4 / top detailTop）与单屏右下（right/bottom s4）；浮层之间零重叠，图例 chip 全区域可点 | ✅ 已实现 · [v2.28](releases/v2.28/需求文档.md)（2026-12-07 模拟器两形态复验通过，XT2 真机验收待用户） |
+| AM-02 | 测试防线：`test_knowledge_graph.mjs` 新增断言，锁定图谱浮层禁止 `.position()` 与 `.offset()` 同用的模式回归；原型真源无需改（其 CSS 定位本来正确） | ✅ 已实现 · [v2.28](releases/v2.28/需求文档.md)（图谱测试 46/46，新增 2 test/3 断言） |
+| AM-03 | 模拟器复验（API26 x86_64，证据不外推真机）：展开/收起两态、含/无图例（singleScreen）情形下浮层无重叠、边距恢复；结论回填 api_notes L 组 | ✅ 已实现 · [v2.28](releases/v2.28/需求文档.md)（api_notes L-25 + AA6 回填，harmonyos/README 索引同步） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
