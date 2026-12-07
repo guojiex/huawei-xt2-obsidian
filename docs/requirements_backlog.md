@@ -723,6 +723,15 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AM-02 | 测试防线：`test_knowledge_graph.mjs` 新增断言，锁定图谱浮层禁止 `.position()` 与 `.offset()` 同用的模式回归；原型真源无需改（其 CSS 定位本来正确） | ✅ 已实现 · [v2.28](releases/v2.28/需求文档.md)（图谱测试 46/46，新增 2 test/3 断言） |
 | AM-03 | 模拟器复验（API26 x86_64，证据不外推真机）：展开/收起两态、含/无图例（singleScreen）情形下浮层无重叠、边距恢复；结论回填 api_notes L 组 | ✅ 已实现 · [v2.28](releases/v2.28/需求文档.md)（api_notes L-25 + AA6 回填，harmonyos/README 索引同步） |
 
+## AN. 知识图谱孤立笔记默认显示对齐（2026-12-07）
+
+背景：用户在知识图谱页发现「本篇视角 filter 有结果、全库视角没结果」。排查确认根因是孤立笔记（degree=0、无任何双链）默认隐藏——原生页 `KnowledgeGraphPage.ets:64` 的 `showOrphans` 默认 `false`，全库视角下所有孤立节点被 `KnowledgeGraphService.subsetOf` 剔除，库内双链稀疏时整图为空并显示「没有符合筛选的笔记」；本篇视角因中心笔记豁免（`node.path !== filter.centerPath`）仍有结果。该默认值与 v2.13 需求 13.6「孤立笔记开关（默认显示）」及原型（`index.html:2302` `graphShowOrphans=true`、`:1345` `aria-pressed="true"`）不一致，原生落码时偏离且无验收记录说明有意改动。用户 2026-12-07 拍板改回默认显示对齐 13.6。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AN-01 | 知识图谱「孤立笔记」开关默认值由关改开：`KnowledgeGraphPage` 的 `showOrphans` 初始值 `false → true`，使全库视角默认显示 degree=0 节点、不再因库内双链稀疏出现空图；开关交互、`subsetOf` 服务层语义（中心豁免、隐藏文件夹叠加）与本篇视角行为零变化 | 分配 [v2.29](releases/v2.29/需求文档.md) |
+| AN-02 | 测试防线：`test_knowledge_graph.mjs` 新增源级断言锁定页面默认值为 `true`，防止回归；既有 46 条测试（含 13.6 subsetOf 孤立开关行为断言）保持通过 | 分配 [v2.29](releases/v2.29/需求文档.md) |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。

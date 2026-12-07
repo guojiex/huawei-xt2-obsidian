@@ -61,7 +61,8 @@ export struct KnowledgeGraphPage {
   @State private viewFocus: string = 'global';
   @State private centerPath: string = '';
   @State private depth: number = 2;
-  @State private showOrphans: boolean = false;
+  /** v2.29：默认显示孤立笔记，对齐 v2.13 需求 13.6 与原型（graphShowOrphans=true）；此前默认 false 会让双链稀疏的库在全库视角默认空图。 */
+  @State private showOrphans: boolean = true;
   @State private allLabels: boolean = false;
   /** v2.13 验收反馈（2026-12-05）：默认外观跟随系统主题——深色→星图，浅色→简洁；「星图」开关仍可手动切换。 */
   @State private cosmos: boolean = AppStorage.get<string>('appTheme') === 'dark';

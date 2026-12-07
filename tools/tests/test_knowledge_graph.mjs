@@ -739,3 +739,12 @@ test('源级：v2.28 Edges 定位只引用 token，不裸写边距数值（硬�
       `Edges 定位内不得出现裸数字字面量：${edge.trim()}（只能引用 Space/Graph token）`);
   }
 });
+
+test('源级：v2.29 孤立笔记开关默认显示，对齐 13.6 / 原型（AN-01）', () => {
+  // 背景：原生首版把 showOrphans 初值写成 false，全库视角默认剔除全部 degree=0 节点，
+  // 双链稀疏的库默认空图（本篇视角因中心豁免仍有结果）。13.6 与原型默认值都是显示。
+  assert.ok(pageSource.includes('@State private showOrphans: boolean = true;'),
+    'showOrphans 初值必须为 true（默认显示孤立笔记，对齐 v2.13 需求 13.6 与原型 graphShowOrphans）');
+  assert.ok(!pageSource.includes('@State private showOrphans: boolean = false;'),
+    'showOrphans 不得保留 false 初值（v2.29 已改回默认显示）');
+});
