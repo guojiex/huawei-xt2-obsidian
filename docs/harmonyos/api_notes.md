@@ -1588,6 +1588,18 @@ this.PaneHead({ title: ... })   // @Builder PaneHead($$: PaneHeadParam)
 修法：`Icons.ets` 导出 `iconCommands()`，`FileTreeView` 树行图标内联 `Path`，
 `.stroke()` 直接绑 `currentFilePath`。
 
+**2026-12-07 第三次踩中（v2.30，知识图谱三个显示选项开关状态不刷新，用户报障「点了没反应」）**：
+`KnowledgeGraphPage.OptionRow(label, key, on: boolean)` 把布尔 `on` 按值传入 @Builder，
+真机 `uitest dumpLayout` 取证——点击后功能全部生效（星图外观根容器背景 `#FFE9EDF2 → #FF070A18`
+立即变化），但 builder 内 `Text(on?'开':'关')` 与 `uiChipBg(on)` 冻结在首帧，连续 4 次采样
+跨 2.8 秒不变；同面板 DepthChip/LegendChip 因 builder 体内直读 `this.depth`/`this.hiddenFolders`
+而正常，反证根因。判别要点：**直接绑 `this.xxx` 的属性照常刷新，只有吃按值实参的控件纹丝不动**。
+修法（不造 `$$` interface 的更简方案）：删掉按值形参，builder 内加 `optionStateOf(key)` 按 key
+直读组件自身 `@State`（showOrphans/allLabels/cosmos），并把「开/关」文字换成
+`Toggle({ type: ToggleType.Switch, isOn: this.optionStateOf(key) })`、点击统一走 Toggle.onChange
+（Row 不挂 onClick，避免双触发）。教训：组件自身 `@State` 优先「builder 体内直读」，
+`$$`+命名 interface 更适合状态在外部对象、需要按引用透传的场景。
+
 ### L-8 模拟器环境限制清单（2026-10-18 定案）⚠️
 
 模拟器（API 24 x86）上一批接口/能力**确定性不可用**，别再在模拟器上验证这些项：

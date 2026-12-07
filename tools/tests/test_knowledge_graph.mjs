@@ -748,3 +748,45 @@ test('源级：v2.29 孤立笔记开关默认显示，对齐 13.6 / 原型（AN-
   assert.ok(!pageSource.includes('@State private showOrphans: boolean = false;'),
     'showOrphans 不得保留 false 初值（v2.29 已改回默认显示）');
 });
+
+test('源级：v2.30 OptionRow 去按值布尔参数，builder 内直读 @State 避开 L-7 快照（AP-01）', () => {
+  // 背景：@Builder 按值实参是调用时快照（api_notes L-7），旧 OptionRow(label,key,on:boolean)
+  // 导致三个开关点击后功能生效但「开/关」文字与底色冻结。防回归：不得再出现按值布尔形参/实参。
+  assert.ok(pageSource.includes('OptionRow(label: string, key: string)'),
+    'OptionRow 签名只能是 (label, key)，不得带按值布尔 on 参数（L-7 快照缺陷根因）');
+  assert.ok(!pageSource.includes('OptionRow(label: string, key: string, on: boolean)'),
+    '不得恢复旧的按值布尔形参 on: boolean');
+  for (const call of [
+    "this.OptionRow('孤立笔记', 'orphans')",
+    "this.OptionRow('全部标题', 'labels')",
+    "this.OptionRow('星图外观', 'cosmos')",
+  ]) {
+    assert.ok(pageSource.includes(call), `调用点应为两参数形态：${call}`);
+  }
+  assert.ok(!/this\.OptionRow\([^)]*this\.(showOrphans|allLabels|cosmos)\)/.test(pageSource),
+    '调用点不得再把 @State 布尔作为第三个实参按值传入');
+  // 状态读取收口到 optionStateOf，builder 内直读三个 @State。
+  assert.ok(/private optionStateOf\(key: string\): boolean/.test(pageSource),
+    '应提供 optionStateOf(key) 按 key 直读 @State');
+  const stateOfBody = pageSource.slice(pageSource.indexOf('optionStateOf(key: string)'));
+  for (const state of ['this.showOrphans', 'this.allLabels', 'this.cosmos']) {
+    assert.ok(stateOfBody.includes(state), `optionStateOf 必须直读 ${state}`);
+  }
+});
+
+test('源级：v2.30 三个显示选项开关整改为系统 Switch 且 onChange 走 flipOption（AP-01）', () => {
+  // 切出 OptionRow builder 体（到 optionStateOf 定义前），断言 Switch 接线与无 Row 级 onClick。
+  const start = pageSource.indexOf('OptionRow(label: string, key: string)');
+  assert.ok(start >= 0, 'OptionRow builder 缺失');
+  const body = pageSource.slice(start, pageSource.indexOf('optionStateOf(key: string)', start));
+  assert.ok(body.includes('Toggle({ type: ToggleType.Switch, isOn: this.optionStateOf(key) })'),
+    '右侧控件应为 ToggleType.Switch，isOn 直读 optionStateOf(key) 随 @State 重渲染');
+  assert.ok(!/Text\(on \? '开' : '关'\)/.test(body),
+    '旧的「开/关」文字开关应移除，状态改由 Switch 表达');
+  assert.ok(/\.onChange\(\(\): void => \{ this\.flipOption\(key\); \}\)/.test(body),
+    'Switch 的 onChange 必须走既有 flipOption(key)，功能链路不变');
+  assert.ok(!/\.onClick\(/.test(body),
+    'OptionRow 行容器不得挂 onClick（点击统一由 Toggle.onChange 承载，避免一次点击双重翻转）');
+  assert.ok(!/uiChipBg\(on\)/.test(body),
+    '旧的按值 on 驱动的 chip 底色应移除（开关状态完全由 Switch 自身表达）');
+});

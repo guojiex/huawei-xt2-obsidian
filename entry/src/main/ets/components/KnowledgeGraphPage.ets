@@ -1494,24 +1494,37 @@ export struct KnowledgeGraphPage {
       })
   }
 
+  // v2.30（AP-01）：不接收按值布尔参数——@Builder 按值实参是调用时快照（api_notes L-7），
+  // 状态翻转后开关不刷新。改为 builder 体内按 key 直读 @State，与 DepthChip/LegendChip 同机制。
   @Builder
-  OptionRow(label: string, key: string, on: boolean) {
+  OptionRow(label: string, key: string) {
     Row() {
       Text(label)
         .fontSize(FontSize.body2)
         .fontColor(this.uiInk())
         .layoutWeight(1)
-      Text(on ? '开' : '关')
-        .fontSize(FontSize.caption)
-        .fontColor(on ? this.uiAccent() : this.uiMuted())
+      // v2.30：「开/关」文字整改为系统 Switch，isOn 直读 @State 随状态重渲染；
+      // 点击统一走 Toggle.onChange，Row 不再挂 onClick，避免一次点击双重翻转。
+      Toggle({ type: ToggleType.Switch, isOn: this.optionStateOf(key) })
+        .accessibilityText(label)
+        .onChange((): void => { this.flipOption(key); })
     }
     .width('100%')
     .height(Graph.controlH)
     .padding({ left: Space.s3, right: Space.s3 })
     .borderRadius(Radius.chip)
-    .backgroundColor(this.uiChipBg(on))
-    .onClick((): void => { this.flipOption(key); })
-    .accessibilityText(label + '，当前' + (on ? '开' : '关'))
+    .accessibilityText(label + '，当前' + (this.optionStateOf(key) ? '开' : '关'))
+  }
+
+  /** v2.30：按 key 读取显示选项开关的当前 @State，供 OptionRow 直读避免按值快照。 */
+  private optionStateOf(key: string): boolean {
+    if (key === 'orphans') {
+      return this.showOrphans;
+    }
+    if (key === 'labels') {
+      return this.allLabels;
+    }
+    return this.cosmos;
   }
 
   /** 13.15 生长回放入口（显示选项面板内）：清空选中并按时间序逐篇重放入场。 */
@@ -1588,9 +1601,9 @@ export struct KnowledgeGraphPage {
             .height(Graph.controlH)
             .alignItems(VerticalAlign.Center)
           }
-          this.OptionRow('孤立笔记', 'orphans', this.showOrphans)
-          this.OptionRow('全部标题', 'labels', this.allLabels)
-          this.OptionRow('星图外观', 'cosmos', this.cosmos)
+          this.OptionRow('孤立笔记', 'orphans')
+          this.OptionRow('全部标题', 'labels')
+          this.OptionRow('星图外观', 'cosmos')
           this.ReplayRow()
         }
         .width('100%')

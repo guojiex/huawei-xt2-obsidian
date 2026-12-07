@@ -732,6 +732,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AN-01 | 知识图谱「孤立笔记」开关默认值由关改开：`KnowledgeGraphPage` 的 `showOrphans` 初始值 `false → true`，使全库视角默认显示 degree=0 节点、不再因库内双链稀疏出现空图；开关交互、`subsetOf` 服务层语义（中心豁免、隐藏文件夹叠加）与本篇视角行为零变化 | 分配 [v2.29](releases/v2.29/需求文档.md) |
 | AN-02 | 测试防线：`test_knowledge_graph.mjs` 新增源级断言锁定页面默认值为 `true`，防止回归；既有 46 条测试（含 13.6 subsetOf 孤立开关行为断言）保持通过 | 分配 [v2.29](releases/v2.29/需求文档.md) |
 
+## AP. 知识图谱显示选项开关状态不刷新并整改为 Switch（2026-12-07）
+
+背景：用户在 XT2 真机（LAP-AL10，含 v2.28/v2.29 的新包，竖屏横屏均复现）反馈知识图谱左下「显示选项」面板里「孤立笔记 / 全部标题 / 星图外观」三个开关「点了没反应、看不出点没点成功」。真机 `uitest dumpLayout` 取证：点击其实**功能全部生效**（星图外观点击后 `graph-page` 背景立即由 `#FFE9EDF2` 变 `#FF070A18` 深空色、孤立笔记筛选与全部标题画布标签均真的切换），但行右侧「开/关」文字与 chip 底色**冻结在面板首帧状态不刷新**（星图外观连续 4 次采样跨 2.8s 恒显「关」）。根因是本仓库已记录、此前已踩过两次的 [api_notes L-7](harmonyos/api_notes.md)：`@Builder OptionRow(label, key, on: boolean)` 把布尔当**按值参数**传入，ArkUI 按值实参是调用时快照，`this.showOrphans/allLabels/cosmos` 变化后 builder 内 `Text(on?'开':'关')` 与 `uiChipBg(on)` 不重算；同面板的 `DepthChip`、`LegendChip` 因在 builder 体内直接读 `this.depth/this.hiddenFolders` 而无此问题。用户 2026-12-07 拍板：修复刷新的同时把三个开关由「开/关」文字整改为系统 Switch 样式，独立开 v2.30（不混入在途 v2.29 的 AO 列表块弹窗）。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AP-01 | `KnowledgeGraphPage.ets` 的 `OptionRow` 去掉按值布尔参数 `on`，改为 builder 体内按 `key` 直读 `@State`（`showOrphans/allLabels/cosmos`，与健康的 DepthChip/LegendChip 同机制，绕开 L-7 按值快照）；右侧「开/关」`Text` 替换为 `Toggle({ type: ToggleType.Switch, isOn })` 直接绑状态、`onChange` 走既有 `flipOption(key)`，沿用系统默认 Switch 配色（不引散写色值，守硬约束 17）；`flipOption`/服务层 `subsetOf`/面板定位与 v2.28 Edges 布局零改动 | 分配 [v2.30](releases/v2.30/需求文档.md) |
+| AP-02 | 测试防线：`test_knowledge_graph.mjs` 加源级断言锁定 OptionRow 不再有按值布尔 `on` 参数、三行改用 `ToggleType.Switch` 且 `isOn` 直读对应 `@State`、`onChange` 仍调 `flipOption`；既有 47 条测试保持通过 | 分配 [v2.30](releases/v2.30/需求文档.md) |
+| AP-03 | XT2 真机复验（模拟器证据不外推）：三个开关点击后 Switch 滑块位置随状态实时翻转、功能（孤立筛选/标题显隐/星图外观主题）同步生效；竖屏 MD 与横屏宽屏两形态、深色星图外观下均正常；面板与齿轮/详情卡无重叠（承接 v2.28） | ✅ 已实测 · [v2.30](releases/v2.30/需求文档.md)（2026-12-07 XT2 dumpLayout 全绿，用户目视验收待反馈） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
