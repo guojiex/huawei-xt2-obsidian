@@ -1706,6 +1706,7 @@ export struct KnowledgeGraphPage {
 
   /* ---- 缩略图与缩放 ---- */
 
+  /** v2.31：轨道容器独占底色 / 边框 / 全圆角；四个控件统一 40vp 方形、透明底（对齐设计稿 §2.2）。 */
   @Builder
   ZoomInBtn() {
     Row() {
@@ -1717,8 +1718,6 @@ export struct KnowledgeGraphPage {
     .height(Graph.floatBtn)
     .justifyContent(FlexAlign.Center)
     .borderRadius(Radius.full)
-    .backgroundColor(this.uiFloat())
-    .border({ width: 1, color: this.uiLine() })
     .onClick((): void => { this.zoomStep(Graph.zoomStepIn); })
     .accessibilityText('放大')
   }
@@ -1734,8 +1733,6 @@ export struct KnowledgeGraphPage {
     .height(Graph.floatBtn)
     .justifyContent(FlexAlign.Center)
     .borderRadius(Radius.full)
-    .backgroundColor(this.uiFloat())
-    .border({ width: 1, color: this.uiLine() })
     .onClick((): void => { this.zoomStep(Graph.zoomStepOut); })
     .accessibilityText('缩小')
   }
@@ -1751,34 +1748,24 @@ export struct KnowledgeGraphPage {
     .height(Graph.floatBtn)
     .justifyContent(FlexAlign.Center)
     .borderRadius(Radius.full)
-    .backgroundColor(this.uiFloat())
-    .border({ width: 1, color: this.uiLine() })
     .onClick((): void => { this.resetView(); })
     .accessibilityText('重置视图')
   }
 
-  /** v2.24 缩放百分比读数（AK-01 / AK-02）：透明容器补足 40vp 触控热区，内嵌小号等宽胶囊。 */
+  /** v2.24 缩放百分比读数（AK-01 / AK-02）：40vp 热区内的等宽小字，点按经中心锚点归 100%。v2.31 去嵌套胶囊，轨道即容器。 */
   @Builder
   ZoomLabel() {
-    Row() {
-      Text(this.zoomLabel)
-        .fontSize(FontSize.caption)
-        .fontFamily('monospace')
-        .fontColor($r('app.color.text_secondary'))
-        .textAlign(TextAlign.Center)
-        .constraintSize({ minWidth: Space.s8 })
-        .height(Space.s8)
-        .padding({ left: Space.s1, right: Space.s1 })
-        .borderRadius(Radius.full)
-        .backgroundColor(this.uiFloat())
-        .border({ width: 1, color: this.uiLine() })
-    }
-    .width(Graph.floatBtn)
-    .height(Graph.floatBtn)
-    .justifyContent(FlexAlign.Center)
-    .onClick((): void => { this.zoomStep(1 / this.zoom); })
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .accessibilityText('缩放 ' + this.zoomLabel + '，点按回到 100%')
+    Text(this.zoomLabel)
+      .fontSize(FontSize.caption)
+      .fontFamily('monospace')
+      .fontColor($r('app.color.text_secondary'))
+      .textAlign(TextAlign.Center)
+      .width(Graph.floatBtn)
+      .height(Graph.floatBtn)
+      .maxLines(1)
+      .onClick((): void => { this.zoomStep(1 / this.zoom); })
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
+      .accessibilityText('缩放 ' + this.zoomLabel + '，点按回到 100%')
   }
 
   @Builder
@@ -1798,12 +1785,18 @@ export struct KnowledgeGraphPage {
           .onClick((event: ClickEvent): void => { this.onMinimapClick(event); })
           .accessibilityText('图谱缩略图')
       }
-      Column({ space: Space.s2 }) {
+      // v2.31 缩放轨道：uiFloat 底 + uiLine 边 + Radius.full 收口到容器，
+      // 内部 s1 间距、四控件同轴同尺寸（AQ-01 / AQ-02，对齐设计稿 §2.2）。
+      Column({ space: Space.s1 }) {
         this.ZoomInBtn()
         this.ZoomOutBtn()
         this.ZoomLabel()
         this.ZoomFitBtn()
       }
+      .padding(Space.s1)
+      .borderRadius(Radius.full)
+      .backgroundColor(this.uiFloat())
+      .border({ width: 1, color: this.uiLine() })
     }
     // v2.28：Edges 定位，恢复右下 s4 边距
     .position({ right: Space.s4, bottom: Space.s4 })

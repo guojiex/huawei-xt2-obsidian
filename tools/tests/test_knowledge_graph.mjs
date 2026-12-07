@@ -667,14 +667,17 @@ test('源级：v2.24 读数状态与统一写入口 applyZoom —— zoom 只在
   assert.ok(pageSource.includes('this.applyZoom(target);'), 'zoomAt / movePinch 钳制结果走 applyZoom');
 });
 
-test('源级：v2.24 ZoomLabel 读数胶囊 —— token 化、等宽、点按经中心锚点归 100%、读屏可达', () => {
+test('源级：v2.24 ZoomLabel 读数 —— token 化、等宽、点按经中心锚点归 100%、读屏可达（v2.31 去嵌套胶囊）', () => {
   assert.ok(pageSource.includes('ZoomLabel()'), 'ZoomLabel 构建器缺失');
   // 读数绑定响应式状态，等宽小字 + token 视觉（硬约束 17：不散写色值 / 字号）。
   assert.ok(/Text\(this\.zoomLabel\)[\s\S]*?\.fontSize\(FontSize\.caption\)[\s\S]*?\.fontFamily\('monospace'\)[\s\S]*?\.fontColor\(\$r\('app\.color\.text_secondary'\)\)/.test(pageSource),
     '读数应是 caption 等宽 text_secondary 文本');
-  assert.ok(/Text\(this\.zoomLabel\)[\s\S]*?\.backgroundColor\(this\.uiFloat\(\)\)[\s\S]*?\.border\(\{ width: 1, color: this\.uiLine\(\) \}\)[\s\S]*?\.borderRadius\(Radius\.full\)/.test(pageSource),
-    '读数胶囊应复用浮层语言（uiFloat 底 / uiLine 边 / Radius.full）');
-  // 触控热区不小于按钮（Graph.floatBtn 40vp），视觉胶囊在内。
+  // v2.31：读数不自带底色 / 边框（轨道容器独占浮层语言），防旧的嵌套胶囊回归。
+  const labelBody = pageSource.slice(pageSource.indexOf('ZoomLabel() {'),
+    pageSource.indexOf('MinimapAndZoom() {'));
+  assert.ok(!/\.backgroundColor\(/.test(labelBody) && !/\.border\(/.test(labelBody),
+    '读数不得自带底色 / 边框（v2.31 轨道容器独占，AQ-02）');
+  // 触控热区与按钮同尺寸（Graph.floatBtn 40vp），读数即热区。
   assert.ok(/ZoomLabel[\s\S]*?\.width\(Graph\.floatBtn\)[\s\S]*?\.height\(Graph\.floatBtn\)/.test(pageSource),
     '读数点击热区应与浮动按钮同尺寸');
   // 点按以舞台中心为锚点归 100%（复用 zoomStep → zoomAt 中心锚点，非直接赋值）。
@@ -837,4 +840,35 @@ test('源级：v2.30 三个显示选项开关整改为系统 Switch 且 onChange
     'OptionRow 行容器不得挂 onClick（点击统一由 Toggle.onChange 承载，避免一次点击双重翻转）');
   assert.ok(!/uiChipBg\(on\)/.test(body),
     '旧的按值 on 驱动的 chip 底色应移除（开关状态完全由 Switch 自身表达）');
+});
+
+test('源级：v2.31 缩放轨道统一对齐 —— 轨道容器独占底色边框，四控件同轴同尺寸（AQ-01 / AQ-02）', () => {
+  // 切出 MinimapAndZoom 构建器体（到详情卡注释前）。
+  const start = pageSource.indexOf('MinimapAndZoom() {');
+  assert.ok(start >= 0, 'MinimapAndZoom 构建器缺失');
+  const body = pageSource.slice(start, pageSource.indexOf('/* ---- 详情卡', start));
+  // 轨道容器：uiFloat 底 + uiLine 边 + Radius.full + Space.s1 内距与间距收口到 Column。
+  assert.ok(/Column\(\{ space: Space\.s1 \}\)[\s\S]*?this\.ZoomInBtn\(\)[\s\S]*?this\.ZoomFitBtn\(\)[\s\S]*?\.padding\(Space\.s1\)[\s\S]*?\.borderRadius\(Radius\.full\)[\s\S]*?\.backgroundColor\(this\.uiFloat\(\)\)[\s\S]*?\.border\(\{ width: 1, color: this\.uiLine\(\) \}\)/.test(body),
+    '缩放轨道容器应独占浮层语言：uiFloat 底 / uiLine 边 / Radius.full / Space.s1（设计稿 §2.2）');
+  // 三个图标按钮（放大 / 缩小 / 适应）：统一 Graph.floatBtn 尺寸，不带各自底色边框。
+  const iconBtns = [
+    ['ZoomInBtn() {', 'ZoomOutBtn() {'],
+    ['ZoomOutBtn() {', 'ZoomFitBtn() {'],
+    ['ZoomFitBtn() {', 'ZoomLabel() {'],
+  ].map(([name, next]) => {
+    const s = pageSource.indexOf(name);
+    assert.ok(s >= 0, `构建器 ${name} 缺失`);
+    const e = pageSource.indexOf(next, s);
+    assert.ok(e > s, `找不到 ${name} 的下一边界 ${next}`);
+    return pageSource.slice(s, e);
+  });
+  for (const [i, btn] of iconBtns.entries()) {
+    assert.ok(/\.width\(Graph\.floatBtn\)[\s\S]*?\.height\(Graph\.floatBtn\)/.test(btn),
+      `图标按钮 ${i} 应统一 Graph.floatBtn(40vp) 方形`);
+    assert.ok(!/\.border\(/.test(btn), '图标按钮不得自带边框（轨道容器独占，v2.31 去独立圆钮）');
+    assert.ok(!/\.backgroundColor\(/.test(btn), '图标按钮不得自带底色（轨道容器独占）');
+  }
+  // 缩略图仍在轨道外左侧（v2.28 Edges 定位不回归）。
+  assert.ok(/\.position\(\{ right: Space\.s4, bottom: Space\.s4 \}\)/.test(body),
+    '右下缩略图+缩放组应保持 Edges 定位：right/bottom 均为 s4');
 });

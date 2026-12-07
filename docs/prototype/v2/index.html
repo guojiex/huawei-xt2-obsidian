@@ -325,9 +325,10 @@
 .graph-float{position:absolute;z-index:2;display:flex;align-items:center;gap:var(--s1);padding:var(--s1);border-radius:var(--r);background:var(--float);border:var(--stroke) solid var(--line);box-shadow:var(--float-shadow);backdrop-filter:blur(8px)}
 .graph-filters{top:var(--s3);left:var(--s3)}
 .graph-legend{left:var(--s3);bottom:var(--s3);flex-wrap:wrap;max-width:calc(100% - var(--s16) * 2.4)}
-.graph-zoom{right:var(--s3);bottom:var(--s3);flex-direction:column}
-.graph-zoom .icon{width:var(--s10);height:var(--s10)}
-.graph-zoom-label{min-width:var(--s12);height:var(--s8);padding:0 var(--s2);display:flex;align-items:center;justify-content:center;border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--float);color:var(--muted);font-family:var(--mono);font-size:var(--caption);line-height:1;cursor:pointer}
+.graph-zoom{right:var(--s3);bottom:var(--s3);flex-direction:column;align-items:center;padding:var(--s1);gap:var(--s1);border-radius:var(--pill)}
+.graph-zoom .icon{width:var(--s10);height:var(--s10);padding:0;border-radius:var(--pill)}
+/* v2.31 缩放轨道统一对齐：放大/缩小/读数/适应四控件同轴同尺寸（s10 方形），轨道容器独占底色边框与 pill 圆角，读数不再嵌套胶囊。 */
+.graph-zoom-label{width:var(--s10);height:var(--s10);padding:0;display:flex;align-items:center;justify-content:center;border:0;border-radius:var(--pill);background:transparent;color:var(--muted);font-family:var(--mono);font-size:var(--caption);line-height:1;cursor:pointer;white-space:nowrap}
 .graph-zoom-label:hover{background:var(--nav);color:var(--ink)}
 .graph-chip,.graph-depth button,.graph-folder{min-height:var(--s8);padding:0 var(--s3);border-radius:var(--pill);background:transparent;color:var(--muted);font-size:var(--caption)}
 .graph-chip[aria-pressed=true],.graph-depth button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue);font-weight:500}
@@ -468,8 +469,7 @@
 .cosmos.tools-open .graph-legend{display:flex;left:var(--s4);bottom:calc(var(--s4) + var(--s10) * 2 + var(--s4))}
 .cosmos.tools-open .graph-minimap{display:block;right:calc(var(--s4) + var(--s10) + var(--s4));bottom:var(--s4)}
 .cosmos .graph-float{border-color:#ffffff1a;border-radius:var(--pill)}
-.cosmos .graph-zoom{right:var(--s4);bottom:var(--s4);border-radius:var(--r);padding:2px}
-.cosmos .graph-zoom .icon{width:var(--s8);height:var(--s8)}
+.cosmos .graph-zoom{right:var(--s4);bottom:var(--s4)}
 .cosmos .graph-minimap{border-radius:var(--small-r)}
 .cosmos .graph-inspector{top:84px;max-height:calc(100% - 84px - var(--s16) * 2.2);right:var(--s4);border-color:#ffffff1a;box-shadow:0 20px 60px #0008}
 .cosmos:not(.has-sel) .graph-inspector{display:none}

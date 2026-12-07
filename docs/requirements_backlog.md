@@ -753,6 +753,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AP-02 | 测试防线：`test_knowledge_graph.mjs` 加源级断言锁定 OptionRow 不再有按值布尔 `on` 参数、三行改用 `ToggleType.Switch` 且 `isOn` 直读对应 `@State`、`onChange` 仍调 `flipOption`；既有 47 条测试保持通过 | 分配 [v2.30](releases/v2.30/需求文档.md) |
 | AP-03 | XT2 真机复验（模拟器证据不外推）：三个开关点击后 Switch 滑块位置随状态实时翻转、功能（孤立筛选/标题显隐/星图外观主题）同步生效；竖屏 MD 与横屏宽屏两形态、深色星图外观下均正常；面板与齿轮/详情卡无重叠（承接 v2.28） | ✅ 已实测 · [v2.30](releases/v2.30/需求文档.md)（2026-12-07 XT2 dumpLayout 全绿，用户目视验收待反馈） |
 
+## AQ. 知识图谱右下缩放控件对齐修复（2026-12-07）
+
+背景：用户在 XT2 真机反馈知识图谱右下角缩放控件「比例尺那几个按钮很奇怪」，并指出**设计稿本身就没对齐**（`docs/prototype/v2/index.html` 的 `.graph-zoom` 轨道），要求先把设计稿改好、再照稿实现。设计稿病灶：读数胶囊 `.graph-zoom-label` 宽 `--s12`(48px) 比图标宽、高 `--s8`(32px) 比默认模式图标 `--s10`(40px) 矮，且自带边框 + 底色，嵌在同样带边框底色的 `.graph-float` 容器里形成「胶囊套胶囊」；星图模式 `.cosmos .graph-zoom .icon` 又改成 32px、容器 padding 2px / 圆角 16px，与非星图 40px / padding 4px 两套尺寸并存，放大、缩小、读数、适应四个控件宽高参差。原生 `KnowledgeGraphPage.ets` 照抄了同样的「四颗独立圆钮 + 嵌套读数胶囊」形态。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AQ-01 | 设计稿：`index.html` 缩放轨道统一为**单条竖向胶囊轨道**——容器 `padding:var(--s1)`、`gap:var(--s1)`、`border-radius:var(--pill)`；放大 / 缩小 / 读数 / 适应四个控件统一 `--s10`(40px) 方形、`border-radius:var(--pill)`、透明底；读数去掉自带边框与底色（轨道即容器），保留 `--mono`/`--caption`/`--muted` 与 hover 反馈；删除星图模式的 32px 图标与 2px padding / 16px 圆角覆盖，两种外观共用同一套轨道尺寸 | 分配 [v2.31](releases/v2.31/需求文档.md) |
+| AQ-02 | 原生：`KnowledgeGraphPage.ets` 的 `MinimapAndZoom` 缩放组从「四颗独立带边框圆钮 + Column 间距」改为同设计稿的单条轨道容器（`uiFloat` 底 + `uiLine` 边 + `Radius.full` + `Space.s1` 内距与间距），放大 / 缩小 / 适应按钮与读数统一 `Graph.floatBtn`(40vp) 方形、去各自边框底色；读数保留等宽 caption / text_secondary / 点按归 100% / 读屏文案，交互语义（zoomStep 中心锚点、resetView 全归零）零变化 | 分配 [v2.31](releases/v2.31/需求文档.md) |
+| AQ-03 | 测试防线：`test_knowledge_graph.mjs` 更新 v2.24 读数断言（读数不再自带底色边框）并新增源级断言锁定轨道容器与四控件统一尺寸；`test_prototype_graph.mjs` 既有断言保持通过；既有图谱测试全部保持通过 | 分配 [v2.31](releases/v2.31/需求文档.md) |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
