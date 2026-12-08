@@ -3544,3 +3544,42 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - AR2 已载：系统会屏蔽部分自定义转场（router 路线全屏蔽；navigation 主页↔二级页跳转屏蔽）。本工程无 router 页面跳转（`SyncPage.ets` 是未注册死代码，见 AR3），真实整页装载走 `windowStage.loadContent`（`EntryAbility.ets:181/249`、`MarkdownViewAbility.ets:69`），窗口级加载层无法做应用内转场。
 - 因此 v2.26 的「淡入淡出」整改面限定在**单页内组件级转场**：① `Index.ets` 顶层 `topView` 条件渲染的单帧硬切换改 opacity TransitionEffect；② 抽屉 / 遮罩等组件动效曲线由 `Curve.EaseInOut` / 贝塞尔 `navCurve` 换弹簧（保留位移还是改纯淡入，按需求文档取舍——抽屉开合是组件运动非页面转场）；③ 弹窗体系（CustomDialogController / bindSheet）走系统组件自带转场，主张为「系统转场」不自定义。
 - ⚠️ 弹簧曲线真机观感（过冲幅度、响应速度、与 `reduceMotion` 组件入参的配合）无文档承诺，XT2 目视验收；系统「减少动态效果」偏好仍按 U1 保持 ❓ 未核实，本版不接入系统偏好，只沿用组件级 `reduceMotion` 入参。
+
+## AV 组：系统栏显隐与顶部状态栏融合（2026-12-08，v2.33 沉浸阅读前置核实，本机 API 26 SDK 声明核对）
+
+> 背景：v2.33 沉浸阅读 / 场景级沉浸要「隐藏或融合状态栏与小白条」。AE 组只覆盖底部手势条（TYPE_NAVIGATION_INDICATOR）与 `expandSafeArea`，顶部状态栏内容色与整屏显隐接口未核实。来源为本机 DevEco Studio SDK `26.0.0.105`（apiVersion 26）的 `sdk/default/openharmony/ets/api/@ohos.window.d.ts` 声明，非官方 Agent 问答；全部接口 `@since ≤ 12`，满足 API 26 兼容下限。运行时行为（尤其分屏 / 悬浮窗 / 三折叠三形态）未验证，XT2 真机随 v2.33 验收。主窗口已全屏，见 AE1 hidumper 实测。
+
+### AV1 ✅ 系统栏显隐：setWindowSystemBarEnable（@since 9）
+
+- 签名（window.d.ts:4609 / 4631）：`setWindowSystemBarEnable(names: Array<'status' | 'navigation'>): Promise<void>`，另有 callback 重载。
+  - `names` 为**要保留显示**的系统栏集合：传 `[]` 同时隐藏状态栏（status）与导航条（navigation）；传 `['status']` 只显状态栏、隐导航条；传 `['status','navigation']` 全显（恢复）。
+  - 沉浸阅读隐藏两栏 = `setWindowSystemBarEnable([])`；退出恢复 = `setWindowSystemBarEnable(['status','navigation'])`。
+- 这是显隐系统栏的**首选接口**。`setImmersiveModeEnabledState(enabled: boolean): void`（:8398，@since 12）是另一条整屏沉浸开关，但 d.ts 注释把它与 `setWindowLayoutFullScreen` 并列描述、语义更粗；本工程主窗口本就全屏（AE1），无需用它做布局，显隐精确控制走 `setWindowSystemBarEnable`。
+
+### AV2 ✅ 状态栏内容色（深浅图标）：setWindowSystemBarProperties（@since 9 方法 / 字段更早）
+
+- `SystemBarProperties`（window.d.ts:440 起）状态栏三字段：
+  - `statusBarColor?: string`（@since 6）状态栏背景色，hex RGB/ARGB。
+  - `isStatusBarLightIcon?: boolean`（@since 7）图标是否高亮（浅色），默认 false。
+  - `statusBarContentColor?: string`（@since 8）状态栏**文字 / 图标内容色**，hex；d.ts 明写「设置后 `isStatusBarLightIcon` 失效」。v2.33「图标深浅跟随所在表面（默认 --ink、星图 --graph-ink）」用此字段。
+- 方法 `setWindowSystemBarProperties(props: SystemBarProperties): Promise<void>`（:4713，@since 9；旧名 `setSystemBarProperties` 已 deprecated since 9，useinstead 之，新代码禁用旧名）。
+- 导航条对应字段（AE2 已载）：`navigationBarColor`（@since 6）/ `isNavigationBarLightIcon`（@since 7）/ `navigationBarContentColor`（@since 8）。
+- ⚠️ **仅全屏主窗口生效**：AE2 已载分屏 / 悬浮窗 / 自由多窗不立即生效、2in1 不生效，XT2 待实测；状态栏字段同组同源，预期同样限制，落地时按实际窗口形态降级（非全屏主窗口不强改内容色）。
+
+### AV3 ✅ 状态栏高度取避让区，不写死，无独立状态栏枚举
+
+- `AvoidAreaType`（window.d.ts:153 起）**没有独立的「状态栏」枚举**：
+  - `TYPE_SYSTEM = 0`（@since 7）：系统默认区，d.ts 注释「包含状态栏与三键导航栏」——顶部状态栏高度取它的 `topRect`。
+  - `TYPE_CUTOUT = 1`（@since 7）：刘海 / 挖孔区。
+  - `TYPE_NAVIGATION_INDICATOR = 4`（@since 11）：底部小白条（AE2 已用，OpenHarmony 设备不支持三键导航语义）。
+  - `TYPE_FLOAT_NAVIGATION = 5`（@since **26**）：浮动导航区，本版不用，仅记录存在。
+- 取数：`getWindowAvoidArea(type: AvoidAreaType): AvoidArea`（:4323，@since 9，同步）；`AvoidArea`（:797）含 `topRect / bottomRect / leftRect / rightRect: Rect`（@since 7），状态栏高度 = `getWindowAvoidArea(TYPE_SYSTEM).topRect.height`（px，`px2vp` 换算）。
+- 动态更新：`on('avoidAreaChange', Callback<AvoidAreaOptions>)`（:5444，@since 9）/ `off`（:5466）；EntryAbility 现有 TYPE_NAVIGATION_INDICATOR 分支（AE3 末条）同链路加 TYPE_SYSTEM 分支即可。三折叠各形态状态栏高度❓未记载，严禁硬编码原型的 28px，以回调实测为准。
+- 另有 `getWindowAvoidAreaIgnoringVisibility(type)`（:4277）可在系统栏隐藏时仍取其几何，需要「隐藏后预留 / 还原高度」时评估。
+
+### AV4 ✅ 工程边界与待实测
+
+- 顶部状态栏融合**不需要新窗口接口**：主窗口已全屏（AE1），做法同 AE3——各页面根容器 / 滚动容器 `expandSafeArea([SafeAreaType.SYSTEM],[SafeAreaEdge.TOP])` 让表面底色延伸到状态栏后方，交互控件仍按 `TYPE_SYSTEM.topRect` 避让；注意宿主 `clip(true)` 会阻断延伸（AE3 已载底部同源坑）。
+- 隐藏系统栏后，ArkWeb 预览（沉浸正文）的网页内边距要随显隐同步，避免首行被复出的状态栏遮挡（设计 §5）。
+- ❓ **无独立的系统栏显隐变化事件**：d.ts 无 `on('systemBar…')`，显隐由 App 自身调用驱动，状态在应用内维护；系统侧手势临时唤出系统栏时只能靠 `avoidAreaChange` 间接感知。
+- ❓ 待 XT2 / API26 真机：`setWindowSystemBarEnable([])` 在三折叠 single/double/triple 三形态的实际效果与动画、复出手势、分屏 / 悬浮窗降级、`statusBarContentColor` 在深浅色与星图表面的实际呈现。模拟器可验调用不报错，证据不外推真机。

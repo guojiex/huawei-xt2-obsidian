@@ -179,9 +179,10 @@ test('renderGraph renders nodes, edges, current and orphan states', () => {
   assert.ok(out.includes('data-graph-note="b"'));
   assert.ok(out.includes('data-graph-note="c"'));
   assert.ok(!out.includes('data-graph-note="d"'), 'other-vault note excluded');
-  assert.ok(out.includes('class="graph-node current labeled"'), 'current note highlighted and labeled');
-  assert.ok(out.includes('class="graph-node labeled"'), 'linked note labeled');
-  assert.ok(out.includes('class="graph-node orphan"'), 'orphan note marked');
+  // v2.32 星座稿：小库（≤40）星图外观下节点全显标题，主标题 hub / 次标题 minor 两级。
+  assert.ok(out.includes('class="graph-node current labeled hub"'), 'current note highlighted and labeled as a hub');
+  assert.ok(out.includes('class="graph-node labeled hub"'), 'linked note labeled as a hub');
+  assert.match(out, /class="graph-node labeled minor orphan"[^>]* data-graph-note="c"/, 'orphan note keeps the orphan mark while gaining a minor title');
   assert.ok(out.includes('class="graph-core"'), 'cosmos node core rendered');
   assert.equal((out.match(/class="graph-edge/g) || []).length, 1, 'one edge rendered');
 });
@@ -221,7 +222,7 @@ test('renderGraph shows empty state when the vault has no notes', () => {
   assert.ok(f.get('graphCanvas').innerHTML.includes('当前库暂无笔记'));
 });
 
-test('title tiering labels only the top ~35% most-linked nodes', () => {
+test('v2.32 small vaults (≤40 nodes) label every node, splitting hubs and minor titles', () => {
   const f = fixture({
     notes: [
       { id: 'a', vault: 'local', folder: '', title: '笔记甲', text: '[[笔记乙]] [[笔记丙]] [[笔记丁]]', deleted: false },
@@ -234,14 +235,19 @@ test('title tiering labels only the top ~35% most-linked nodes', () => {
   f.run('renderGraph()');
   const out = f.get('graphCanvas').innerHTML;
   const cls = (id) => out.match(new RegExp(`<g class="([^"]*)"[^>]* data-graph-note="${id}"`))[1];
-  assert.match(cls('a'), /labeled/, 'hub a is labeled');
-  assert.match(cls('b'), /labeled/, 'b is labeled');
-  assert.match(cls('c'), /labeled/, 'c is labeled');
-  assert.equal(cls('d'), 'graph-node', 'low-degree d carries no label');
-  assert.equal(cls('e'), 'graph-node orphan', 'orphan e carries no label');
+  // 星图外观 + 节点数 ≤40：v2.32 取消「只有前 35% 显标题」，全部节点 labeled；
+  // 度数达到 labelCut 的为 hub 主标题，其余为 minor 次标题（孤立节点仍保留 orphan 标记）。
+  assert.match(cls('a'), /labeled hub/, 'hub a keeps the primary title');
+  assert.match(cls('b'), /labeled hub/, 'b keeps the primary title');
+  assert.match(cls('c'), /labeled hub/, 'c reaches the degree cutoff and is a hub');
+  assert.equal(cls('d'), 'graph-node labeled minor', 'low-degree d now shows a minor title');
+  assert.equal(cls('e'), 'graph-node labeled minor orphan', 'orphan e shows a minor title and keeps the orphan mark');
+  // 大库（>40）仍走 labelCut 前 35% 分级：阈值公式与全显上限保留在源码守卫中。
+  assert.match(html, /GRAPH_ALL_TITLES_MAX=40/);
+  assert.match(html, /labelCut=degs\[Math\.min\(degs\.length-1,Math\.max\(2,Math\.floor\(degs\.length\*0\.35\)\)\)\]\|\|0/);
 });
 
-test('folder tones are assigned in sorted folder order and only cycle after 6 folders', () => {
+test('v2.32 folder tones use the 7-tone palette in sorted folder order and only cycle after 7 folders', () => {
   const f = fixture({
     notes: ['a', 'b', 'c'].map((id, i) => ({ id, vault: 'local', folder: ['', '项目', '日记'][i], title: `笔记${id}`, text: '', deleted: false })),
   });
@@ -258,8 +264,8 @@ test('folder tones are assigned in sorted folder order and only cycle after 6 fo
   many.run('renderGraph()');
   tones = many.run('new Map(graphToneMap)');
   assert.equal(tones.size, 8);
-  assert.equal(new Set([...tones.values()].slice(0, 6)).size, 6, 'first six folders get six different tones');
-  assert.equal(tones.get('f7'), tones.get('f1'), 'the 7th folder wraps around to the first tone');
+  assert.equal(new Set([...tones.values()].slice(0, 7)).size, 7, 'first seven folders get seven different tones');
+  assert.equal(tones.get('f8'), tones.get('f1'), 'the 8th folder wraps around to the first tone');
 });
 
 test('search dims non-matching nodes, Enter selects the first match', () => {
@@ -311,8 +317,8 @@ test('graph interaction wiring and constants stay guarded in the source', () => 
   assert.match(html, /paint-order:stroke/, 'node labels carve a paper halo so edges pass underneath text');
   assert.match(html, /function graphRadii\(/, 'radius table shared by layout and rendering');
   assert.match(html, /const min=rad\.get\(nodes\[i\]\.id\)\+rad\.get\(nodes\[j\]\.id\)\+20/, 'collision keeps node clearance');
-  // v2.13 三稿守卫
-  assert.match(html, /const GRAPH_TONES=\['var\(--cb-note\)','var\(--cb-tip\)','var\(--cb-warn\)','var\(--cb-purple\)','var\(--cb-danger\)','var\(--cb-gray\)'\]/, 'folder palette is the callout 6-color set in fixed order');
+  // v2.32 星座稿守卫：色序在第 5 位插入 note/tip 青色混色，danger 后移到第 6 位（小库不再出现红色）。
+  assert.match(html, /const GRAPH_TONES=\['var\(--cb-note\)','var\(--cb-tip\)','var\(--cb-warn\)','var\(--cb-purple\)','color-mix\(in srgb,var\(--cb-note\) 50%,var\(--cb-tip\)\)','var\(--cb-danger\)','var\(--cb-gray\)'\]/, 'folder palette is the v2.32 seven-tone set with cyan inserted before danger');
   assert.match(html, /function graphSelect\(id\)/, 'single click selects without leaving');
   assert.match(html, /function graphFlyTo\(id\)/);
   assert.match(html, /Math\.max\(1\.15,Math\.min\(1\.45,s\.view\.scale\)\)/, 'fly-to zoom stays within 1.15–1.45');
