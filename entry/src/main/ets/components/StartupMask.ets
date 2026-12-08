@@ -395,7 +395,8 @@ export struct StartupMask {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    // v2.34 34.1：启动遮罩 / 屏保背景双向铺满（含状态栏），内容本身居中不受影响。
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .opacity(this.maskOpacity)
     .visibility(this.maskGone ? Visibility.None : Visibility.Visible)
     .accessibilityLevel('no')

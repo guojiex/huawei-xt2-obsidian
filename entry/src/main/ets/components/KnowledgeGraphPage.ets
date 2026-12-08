@@ -48,6 +48,9 @@ export struct KnowledgeGraphPage {
   @Prop entryCenterPath: string = '';
   /** 13.13：系统「减少动态效果」（宿主传入；读取口未核实 api_notes U1，默认关）。 */
   @Prop reduceMotion: boolean = false;
+
+  /** v2.34 34.1：顶部状态栏避让高度（px，TYPE_SYSTEM 动态发布，三形态高度未记载禁硬编码）。 */
+  @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
   loadGraphData: () => Promise<GraphData | null> = (): Promise<GraphData | null> => {
     return Promise.resolve(null);
   };
@@ -217,6 +220,11 @@ export struct KnowledgeGraphPage {
   }
 
   /* ---- 取值 ---- */
+
+  /** v2.34 34.1：状态栏避让（vp），顶栏 padding.top 叠加此值，控件不被状态栏图标压住。 */
+  private statusBarClearanceVp(): number {
+    return px2vp(Math.max(0, this.statusBarHeightPx));
+  }
 
   private detailNode(): GraphNode | null {
     const node: GraphNode | undefined = this.pathToNode.get(this.selectedPath);
@@ -1465,7 +1473,13 @@ export struct KnowledgeGraphPage {
     // position:absolute; inset:0 0 auto（顶部通栏），这里显式贴顶对齐。
     .position({ x: 0, y: 0 })
     .markAnchor({ x: 0, y: 0 })
-    .padding({ left: Space.s3, right: Space.s4, top: Space.s3, bottom: Space.s6 })
+    // v2.34 34.1：top 叠加状态栏让位；渐变背景延伸进状态栏后方（根 Column TOP 铺色）。
+    .padding({
+      left: Space.s3,
+      right: Space.s4,
+      top: Space.s3 + this.statusBarClearanceVp(),
+      bottom: Space.s6
+    })
     .linearGradient({
       angle: 180,
       colors: [[$r('app.color.graph_space_3'), 0], [Color.Transparent, 1]]
@@ -1486,7 +1500,13 @@ export struct KnowledgeGraphPage {
       }
     }
     .width('100%')
-    .padding({ left: Space.s3, right: Space.s4, top: Space.s3, bottom: Space.s3 })
+    // v2.34 34.1：top 叠加状态栏让位，实底表面延伸进状态栏后方。
+    .padding({
+      left: Space.s3,
+      right: Space.s4,
+      top: Space.s3 + this.statusBarClearanceVp(),
+      bottom: Space.s3
+    })
     .border({ width: { bottom: 1 }, color: $r('app.color.line') })
     .backgroundColor($r('app.color.bg_card'))
   }
@@ -2022,5 +2042,7 @@ export struct KnowledgeGraphPage {
     .height('100%')
     .backgroundColor(this.cosmos ? $r('app.color.graph_space_3') : $r('app.color.bg_page'))
     .id('graph-page')
+    // v2.34 34.1：图谱表面（深空 / 纸面）顶部延伸进状态栏后方铺底色，控件由顶栏 padding 避让。
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

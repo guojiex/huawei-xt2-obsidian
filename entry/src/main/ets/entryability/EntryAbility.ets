@@ -19,6 +19,8 @@ import { createSearchStore } from '../model/SearchStoreDevice';
 import { ShareIngestPayload, ShareIngestService } from '../model/ShareIngestService';
 import { LaunchShortcutPayload, LaunchShortcutService } from '../model/LaunchShortcutService';
 import { ApplicationBackupService } from '../model/ApplicationBackupService';
+import { SystemBarController } from '../model/SystemBarController';
+import { DeviceSystemBarPort } from '../model/SystemBarDevice';
 
 const DOMAIN = 0x0000;
 const TAG = 'EntryAbility';
@@ -55,6 +57,12 @@ export default class EntryAbility extends UIAbility {
     // 三折叠各形态高度未记载，禁止硬编码，页面侧 px2vp 消费）
     if (options.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
       this.publishNavIndicatorInset(options.area);
+      return;
+    }
+    // v2.34 34.1：状态栏避让高度（TYPE_SYSTEM 的 topRect，含状态栏；api_notes AV3）。
+    // 三折叠三形态高度未记载，一律动态值，禁止硬编码原型 28px。
+    if (options.type === window.AvoidAreaType.TYPE_SYSTEM) {
+      this.publishStatusBarInset(options.area);
     }
   };
   private readonly colorModeObserver: ColorModeObserver = {
@@ -235,6 +243,10 @@ export default class EntryAbility extends UIAbility {
       this.mainWindow.on('avoidAreaChange', this.keyboardAvoidAreaListener);
       this.publishKeyboardInset(this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_KEYBOARD));
       this.publishNavIndicatorInset(this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR));
+      // v2.34 34.1：loadContent 前补发初始状态栏高度，页面首帧即可正确避让。
+      this.publishStatusBarInset(this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM));
+      // v2.34：系统栏显隐 / 内容色唯一收口，注入主窗口端口（全应用共用此句柄，不新建窗口服务）。
+      SystemBarController.get().initialize(new DeviceSystemBarPort(this.mainWindow));
     } catch (error) {
       const err = error as BusinessError;
       hilog.error(DOMAIN, TAG, '断点监听注册失败 code=%{public}d', err.code);
@@ -262,6 +274,8 @@ export default class EntryAbility extends UIAbility {
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageDestroy');
     try {
       if (this.mainWindow !== null) {
+        // v2.34 34.6：窗口销毁前兜底恢复全显，防异常路径把系统栏遗留为隐藏。
+        SystemBarController.get().restoreAll();
         this.mainWindow.off('windowSizeChange');
         this.mainWindow.off('avoidAreaChange', this.keyboardAvoidAreaListener);
         this.mainWindow = null;
@@ -295,6 +309,8 @@ export default class EntryAbility extends UIAbility {
     // 退出激活态、回前台 onActive()，降低 ArkWeb 主线程动态帧率决策的暴露面。
     // 详见 docs/harmonyos/api_notes.md（AppFreeze：ArkWeb 输入时间查询阻塞）。
     AppStorage.setOrCreate('appInForeground', true);
+    // v2.34 34.6：回前台后系统栏可能被系统重置，按控制器账本重新断言当前沉浸诉求。
+    SystemBarController.get().reassert();
     void this.restoreExternalVaultPermissions();
   }
 
@@ -353,6 +369,11 @@ export default class EntryAbility extends UIAbility {
   /** v1.57 57.2：底部导航条避让高度（px），存 px 页面侧换算（同 keyboardInsetPx / creasePx 口径）。 */
   private publishNavIndicatorInset(area: window.AvoidArea): void {
     AppStorage.setOrCreate('navIndicatorHeightPx', Math.max(0, area.bottomRect.height));
+  }
+
+  /** v2.34 34.1：顶部状态栏避让高度（px），存 px 页面侧 px2vp 换算（api_notes AV3，禁止硬编码）。 */
+  private publishStatusBarInset(area: window.AvoidArea): void {
+    AppStorage.setOrCreate('statusBarHeightPx', Math.max(0, area.topRect.height));
   }
 
   private publishAppTheme(colorMode: ConfigurationConstant.ColorMode | undefined): void {

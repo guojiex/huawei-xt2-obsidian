@@ -357,6 +357,11 @@ struct Index {
   @StorageProp('launchShortcut') @Watch('onLaunchShortcutChanged') launchShortcutJson: string = '';
   /** 57.7：底部导航条避让高度（px，EntryAbility 随 avoidAreaChange 动态发布）；状态条 offset 进条带用。 */
   @StorageProp('navIndicatorHeightPx') navIndicatorHeightPx: number = 0;
+  /**
+   * v2.34 34.1：顶部状态栏避让高度（px，EntryAbility 随 TYPE_SYSTEM avoidAreaChange 动态发布）。
+   * 三折叠三形态高度未记载，一律动态值页面侧 px2vp，禁止硬编码（api_notes AV3，Size.statusbarH 仅设计参考）。
+   */
+  @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
   /** 库列表（单一数据源 VaultRegistry；CRUD 后 refreshFromRegistry） */
   @State vaults: VaultEntry[] = [];
   @State vaultManagerShareSummaries: VaultManagerShareSummary[] = [];
@@ -8412,6 +8417,8 @@ struct Index {
         .width('100%')
         .height('100%')
         .backgroundColor($r('app.color.bg_page'))
+        // v2.34 34.1：次级页表面延伸进状态栏铺色；顶部由 Appbar 的 statusBarClearanceVp 避让。
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
         // v2.26 AL-06/AL-07：次级页 if/else 增删，纯淡入淡出 + 弹簧，无平移/位移。
         .transition(Motion.fadeTransition)
       }
@@ -8466,8 +8473,9 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
-    // 页面底色延伸到系统底部手势安全区；交互控件仍按原窗口安全区排版。
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    // 页面底色双向延伸到系统安全区：v1.57 底部手势条；v2.34 34.1 顶部状态栏融合。
+    // 仅延伸渲染边界铺底色，交互控件由各表面按 statusBarClearanceVp / navClearanceVp 显式避让。
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.recordFormatWindowArea(newArea);
     })
@@ -9186,6 +9194,11 @@ struct Index {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
   }
 
+  /** v2.34 34.1：顶部状态栏避让高度（vp）；顶栏 / 侧栏头部据此下让出状态栏几何区。 */
+  private statusBarClearanceVp(): number {
+    return px2vp(Math.max(0, this.statusBarHeightPx));
+  }
+
   @Builder
   NoteWorkspaceContent() {
     // 57.7：根改 Bottom Stack——内容列（Appbar+正文）铺满布局区（底=安全区下沿 2152），
@@ -9208,7 +9221,8 @@ struct Index {
     .layoutWeight(1)
     .height('100%')
     .backgroundColor($r('app.color.bg_card'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    // v2.34 34.1：工作区表面双向延伸（含状态栏）；Appbar 已按 statusBarClearanceVp 把内容下让。
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -9222,7 +9236,8 @@ struct Index {
           .width(this.drawerNavigationWidth())
           .height('100%')
           .backgroundColor($r('app.color.bg_navigation'))
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          // v2.34 34.1：侧栏抽屉表面双向延伸（含状态栏），内部 VaultSidebar 已做顶部内容避让。
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .translate({ x: -this.drawerNavigationWidth() *
             (1 - (this.breakpoint === Breakpoint.SM ? this.drawerProgress : this.noteNavigationProgress())) })
           .enabled(this.breakpoint === Breakpoint.SM ? this.drawerOpen : !this.sidebarCollapsed)
@@ -9245,7 +9260,8 @@ struct Index {
               .translate({ x: this.drawerNavigationWidth() *
                 (this.breakpoint === Breakpoint.SM ? this.drawerProgress : this.noteNavigationProgress()) })
               .backgroundColor($r('app.color.mask'))
-              .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+              // v2.34 34.1：侧栏遮罩双向铺满（含状态栏区域），避免顶部透出未遮挡内容。
+              .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
               .opacity(this.singleScreenNavigationOpen() ? 1 : 0)
               .hitTestBehavior(this.singleScreenNavigationOpen() ? HitTestMode.Block : HitTestMode.None)
               .focusable(false)
@@ -9269,7 +9285,8 @@ struct Index {
           .width(this.noteNavigationWidth())
           .height('100%')
           .backgroundColor($r('app.color.bg_navigation'))
-          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+          // v2.34 34.1：常驻侧栏表面双向延伸（含状态栏），内部 VaultSidebar 已做顶部内容避让。
+          .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
           .margin({ left: -this.noteNavigationWidth() * (1 - this.noteNavigationProgress()) })
           .enabled(this.focused ? this.focusNavigationOpen : !this.sidebarCollapsed)
           .opacity(this.navCollapseArmed ? 0.4 : 1)
@@ -9341,7 +9358,8 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_page'))
-    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
+    // v2.34 34.1：工作区外壳双向延伸（含状态栏）；顶部内容由 Appbar / VaultSidebar 显式避让。
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   @Builder
@@ -9520,8 +9538,14 @@ struct Index {
       }
     }
     .width('100%')
-    .height(this.appbarHeightVp())
-    .padding({ left: this.workspaceGutter(), right: this.workspaceGutter() })
+    // v2.34 34.1：顶栏表面延伸进状态栏后方（根 Stack TOP expandSafeArea 铺色），
+    // 控件整体下让出状态栏几何区；视觉行高仍是 appbarHeightVp，顶部多出 statusBarClearance。
+    .height(this.appbarHeightVp() + this.statusBarClearanceVp())
+    .padding({
+      left: this.workspaceGutter(),
+      right: this.workspaceGutter(),
+      top: this.statusBarClearanceVp()
+    })
     .alignItems(VerticalAlign.Center)
     .border({ width: { bottom: 1 }, color: $r('app.color.line') })
     .backgroundColor($r('app.color.bg_card'))

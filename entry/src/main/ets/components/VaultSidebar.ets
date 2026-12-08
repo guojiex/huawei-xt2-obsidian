@@ -81,6 +81,8 @@ export struct VaultSidebar {
   @State sidebarW: number = 0;
   /** 57.7：导航条避让高度（px，EntryAbility 发布）；底部固定内容 offset 进条带用。 */
   @StorageProp('navIndicatorHeightPx') navIndicatorHeightPx: number = 0;
+  /** v2.34 34.1：顶部状态栏避让高度（px，EntryAbility 随 TYPE_SYSTEM 动态发布，禁止硬编码）。 */
+  @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
   /** 切库回调（点下拉菜单中的库项） */
   onSwitchVault: (id: string) => void = (id: string) => {};
   /** 「管理库」回调（父级切换到库管理视图） */
@@ -626,6 +628,11 @@ export struct VaultSidebar {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
   }
 
+  /** v2.34 34.1：顶部状态栏避让高度（vp），侧栏表面延伸进状态栏后方、内容下让。 */
+  private statusBarClearanceVp(): number {
+    return px2vp(Math.max(0, this.statusBarHeightPx));
+  }
+
   /** 57.7：传给 FileTreeView 的钉底簇下移量（vp）；笔记侧栏不再有覆盖底部的连写条。 */
   private fileTreeClusterOffsetVp(): number {
     if (this.referenceOnly) {
@@ -673,7 +680,8 @@ export struct VaultSidebar {
         .width('100%')
         .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
         .margin({
-          top: this.compact ? Space.s2 : Space.s3,
+          // v2.34 34.1：顶部 margin 叠加状态栏让位（动态值），库名行不被状态栏图标压住。
+          top: (this.compact ? Space.s2 : Space.s3) + this.statusBarClearanceVp(),
           bottom: Space.s2
         })
         .borderRadius(Radius.control)
@@ -1015,6 +1023,8 @@ export struct VaultSidebar {
       .width('100%')
       .height('100%')
       .backgroundColor($r('app.color.bg_navigation'))
+      // v2.34 34.1：侧栏导航表面顶部延伸进状态栏后方铺色（底部延伸为 v1.57 既有能力）。
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
 
     }
     .width('100%')

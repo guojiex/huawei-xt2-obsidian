@@ -91,18 +91,23 @@ test('工作区底部表面延伸不被宿主裁剪（57.6，Y-02）', () => {
     'pages/Index.ets 工作区分支宿主不得带 .clip(true)（裁掉底部安全区延伸，v1.57 57.6）；确需局部裁剪须改为不覆盖条带的形式并同步更新本测试');
   // 底部三个表面的「背景色 + expandSafeArea」配对必须保持：
   // 导航侧栏 ×2（单屏抽屉 / 多屏侧栏）、内容列 ×1、单屏遮罩 ×1。
+  // v2.34 34.1 起这些表面统一升级为 TOP+BOTTOM 双向延伸（BOTTOM 是其超集，底部条带语义不变），
+  // 因此边缘数组接受「仅 BOTTOM」或「TOP, BOTTOM」两种写法，但 BOTTOM 必须在列。
   const pairs = [
     ['bg_navigation', 2],
     ['bg_card', 1],
     ['mask', 1],
   ];
+  const edgePattern = '\\[(?:SafeAreaEdge\\.TOP,\\s*)?SafeAreaEdge\\.BOTTOM\\]';
+  // v2.34 34.1：背景色与延伸之间允许夹注释（双向延伸改造时加了说明注释），间隙 = 空白 / // 行注释 的任意组合。
+  const gapPattern = '(?:\\s|//[^\\n]*\\n)*';
   for (const [color, minCount] of pairs) {
     const re = new RegExp(
-      `\\.backgroundColor\\(\\$r\\('app\\.color\\.${color}'\\)\\)\\s*` +
-      `\\.expandSafeArea\\(\\[SafeAreaType\\.SYSTEM\\], \\[SafeAreaEdge\\.BOTTOM\\]\\)`, 'g');
+      `\\.backgroundColor\\(\\$r\\('app\\.color\\.${color}'\\)\\)${gapPattern}` +
+      `\\.expandSafeArea\\(\\[SafeAreaType\\.SYSTEM\\], ${edgePattern}\\)`, 'g');
     const count = (src.match(re) || []).length;
     assert.ok(count >= minCount,
-      `pages/Index.ets 底部表面 ${color} 应有 ≥${minCount} 处「背景色 + expandSafeArea(BOTTOM)」配对，实际 ${count}（v1.57 57.6 误删即回归）`);
+      `pages/Index.ets 底部表面 ${color} 应有 ≥${minCount} 处「背景色 + expandSafeArea(含 BOTTOM)」配对，实际 ${count}（v1.57 57.6 误删即回归）`);
   }
 });
 
