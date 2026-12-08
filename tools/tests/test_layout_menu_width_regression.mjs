@@ -8,9 +8,23 @@ import { readSourceFile } from './lib/source.mjs';
 
 const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 
-test('pane headers no longer render a second more menu', () => {
-  assert.doesNotMatch(index, /PaneMoreMenu\(pane: string\)/);
-  assert.doesNotMatch(index, /PaneMoreButton\(pane: string\)/);
+// v2.34 34.2：双栏栏头重新引入「⋯」菜单（v1.32 的防回归前提已随需求变更取消）。
+// 新菜单必须沿用同一套定宽约束（faqs-arkui-95），并把「沉浸阅读」置于「在图谱中查看」之后。
+test('pane header more menu exists with fixed width and immersive entry order (v2.34 34.2)', () => {
+  assert.match(index, /PaneMoreButton\(pane: string\)/);
+  const menuStart = index.indexOf('PaneMoreMenu(pane: string) {');
+  assert.ok(menuStart > 0, 'could not find PaneMoreMenu');
+  const menuEnd = index.indexOf('}\n\n', menuStart);
+  const menu = index.substring(menuStart, menuEnd > 0 ? menuEnd : menuStart + 3000);
+  // 定宽 272，与单屏 MoreMenu 同源，规避 constraintSize 百分比子项撑屏。
+  assert.match(menu, /\.width\(Space\.s16\s*\*\s*4\.25\)/);
+  const noComments = menu.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(noComments, /constraintSize/, 'pane more menu must not use constraintSize in code');
+  // 沉浸阅读项必须在「在图谱中查看」项之后。
+  const graphIdx = menu.indexOf("'graphFromNote'");
+  const immersiveIdx = menu.indexOf("'immersive'");
+  assert.ok(graphIdx >= 0 && immersiveIdx > graphIdx,
+    'immersive entry must follow the graph entry in pane more menu');
 });
 
 test('single-screen more menu uses fixed width token (s16 × 4.25 = 272)', () => {

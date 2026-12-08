@@ -63,14 +63,15 @@ test('dock only shows while source editing; floating toolbar is gone', () => {
   const rightPaneStart = index.indexOf('  RightWorkspacePane() {');
   const rightPaneEnd = index.indexOf('\n  @Builder\n', rightPaneStart + 1);
   const rightPane = index.slice(rightPaneStart, rightPaneEnd);
+  // v2.34 34.3：沉浸阅读该栏时隐藏专业停靠栏（条件尾部追加 immersivePane !== 'right'）。
   assert.match(rightPane,
-    /if \(this\.experienceMode === 'professional' && this\.rightEditing &&[\s\S]*?this\.rightFilePath\.length > 0\) \{\s*\n\s*this\.ProfFormatDock\('right'\)/);
+    /if \(this\.experienceMode === 'professional' && this\.rightEditing &&[\s\S]*?this\.rightFilePath\.length > 0 && this\.immersivePane !== 'right'\) \{\s*\n\s*this\.ProfFormatDock\('right'\)/);
   // 左栏：仅专业模式 + smMode 'edit' + 有笔记
   const editorPaneStart = index.indexOf('  EditorPane(showHingeWarning: boolean) {');
   const editorPaneEnd = index.indexOf('\n  @Builder\n', editorPaneStart + 1);
   const editorPane = index.slice(editorPaneStart, editorPaneEnd);
   assert.match(editorPane,
-    /if \(this\.experienceMode === 'professional' && this\.smMode === 'edit' &&[\s\S]*?this\.currentFilePath\.length > 0\) \{\s*\n\s*this\.ProfFormatDock\('left'\)/);
+    /if \(this\.experienceMode === 'professional' && this\.smMode === 'edit' &&[\s\S]*?this\.currentFilePath\.length > 0 && this\.immersivePane !== 'left'\) \{\s*\n\s*this\.ProfFormatDock\('left'\)/);
   // v1.46 46.9：停靠栏在内容 Stack（layoutWeight 收缩）之前 —— 栏顶停靠，源码首行不被遮挡
   assert.match(editorPane,
     /this\.ProfFormatDock\('left'\)[\s\S]*?\.layoutWeight\(1\)/);

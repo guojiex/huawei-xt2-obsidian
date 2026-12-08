@@ -300,7 +300,8 @@ test('Index wires the armed state, dock mount, and pull pipeline into the worksp
   assert.match(indexSource, /\.markAnchor\(\{ y: Size\.navDockH \/ 2 \}\)/);
   assert.match(indexSource, /\.opacity\(this\.navPulling \? 0 : 1\)/);
   assert.match(indexSource, /\.id\('nav-dock-handle'\)/);
-  assert.match(indexSource, /if \(this\.navDockHandleVisible\(\)\) \{/);
+  // v2.34 34.3：沉浸阅读时不挂载导航停靠把手，条件追加 immersivePane.length === 0。
+  assert.match(indexSource, /if \(this\.navDockHandleVisible\(\) && this\.immersivePane\.length === 0\) \{/);
 });
 
 test('single-screen drawer closes on blank-area taps through the scrim chain (20.6)', () => {

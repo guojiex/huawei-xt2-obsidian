@@ -317,6 +317,29 @@ const html = `<!doctype html>
     outline: var(--stroke) solid var(--blue); outline-offset: var(--stroke);
   }
 
+  /* v2.34 34.5 沉浸阅读只读态：不进入编辑、不放光标、隐藏编辑高亮与简单模式提示。
+     长按选字是系统 selection 行为，不受 user:none 影响（只关掉 contenteditable 的编辑手势）。 */
+  #content.immersive-reading [contenteditable] {
+    caret-color: transparent;
+  }
+  #content.immersive-reading [contenteditable]:focus {
+    outline: none;
+  }
+  #content.immersive-reading .preview-source-block.simple-block-active > * {
+    outline: none;
+  }
+  #content.immersive-reading [data-simple-mode-hint]::after {
+    display: none;
+  }
+  /* 屏蔽元素（标签 chip / 属性入口 / 提示块标题 / 公式）沉浸中不响应，给出默认光标。 */
+  #content.immersive-reading .note-tag,
+  #content.immersive-reading .md-props-entry,
+  #content.immersive-reading .callout-title,
+  #content.immersive-reading .katex,
+  #content.immersive-reading .math-error {
+    cursor: default;
+  }
+
   /* v1.94 94.2：打印媒体适配（ArkWeb 官方 createPdf 引擎）。
      Chromium print 管线按纸宽（A4 = 8.27in = 793.92 CSS px）重新布局整篇文档，
      因此必须解除视口应用布局的约束：body 锁 height:100% + overflow:hidden，

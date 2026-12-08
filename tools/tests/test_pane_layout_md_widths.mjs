@@ -142,7 +142,8 @@ test('双屏也有正文分隔条：md 下能拖动，“恢复等分栏宽”�
   const handle = sliceBetween('private contentHandleVisible()', 'private notePaneWidth(');
   assert.match(handle, /this\.breakpoint === Breakpoint\.LG \|\| this\.breakpoint === Breakpoint\.MD/);
   const body = sliceBetween('@Builder\n  NoteBody()', '@Builder\n  NoteWorkspaceContent');
-  assert.match(body, /\.enabled\(this\.contentHandleVisible\(\)\)/);
+  // v2.34 34.3：沉浸阅读时禁用正文分隔条，条件追加 immersivePane.length === 0。
+  assert.match(body, /\.enabled\(this\.contentHandleVisible\(\) && this\.immersivePane\.length === 0\)/);
 });
 
 test('重置分栏给出可见反馈，避免“点了没反应”与“点了没生效”混淆', () => {

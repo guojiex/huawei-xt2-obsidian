@@ -55,7 +55,9 @@ declare global {
       readAsset?: (relB64: string) => string
       onImageViewerChange?: (state: string) => void
       onShareCaptureResult?: (payload: string) => void
-      onWorkspaceScroll?: (top: number) => void
+      onWorkspaceScroll?: (top: number, progressPercent?: number) => void
+      /** v2.34 34.4/34.5：沉浸阅读中轻点正文非交互位 → 原生切换浮动工具显隐（与系统长按选字按时长区分，不拦 pointerdown）。 */
+      onImmersiveChromeToggle?: () => void
       onEditableContentChange?: (contentB64: string) => void
       onEditableContent?: (id: number, contentB64: string) => void
       onCompositionChange?: (state: string) => void
@@ -92,7 +94,11 @@ interface MdPreviewApi {
   isEditable(): boolean
   isLockedTapActivation(): boolean
   setEditable(editable: boolean): void
+  /** v2.34 34.5：沉浸阅读只读模式开关（不改变 editable，仅叠加只读拦截与任务框可用）。 */
+  setImmersiveReading(active: boolean): void
   finishSimpleEditing(): void
+  /** v2.34 34.4：沉浸阅读「编辑」退出 —— 聚焦首个可编辑块 */
+  focusFirstEditableBlock(): void
 
   /** 弹出格式面板前隐藏系统选区 UI（手柄/胶囊菜单）：只清 DOM 选区，savedEditableSelection 原样保留 */
   suppressSelectionUI(): void
@@ -195,6 +201,8 @@ let noteDir = ''
 let sourceText = ''
 let sourceEdits: Array<{ displayStart: number; displayEnd: number; sourceStart: number; sourceEnd: number }> = []
 let editable = false
+/** v2.34 34.5：沉浸阅读只读标记。与 editable 独立——沉浸期禁止编辑/光标，但保留任务框写回与长按选字。 */
+let immersive = false
 let editableChangeTimer: number | undefined
 let editableComposing = false
 let savedEditableSelection: Range | null = null
@@ -1019,7 +1027,10 @@ contentElement.addEventListener('scroll', (): void => {
     workspaceScrollTimer = undefined
     const arkts = window.__arkts
     if (arkts && typeof arkts.onWorkspaceScroll === 'function') {
-      arkts.onWorkspaceScroll(Math.max(0, contentElement.scrollTop))
+      // v2.34 34.4：顺带上报 0–100 阅读进度（第二可选参数，旧消费方可忽略）。
+      const maxScroll: number = Math.max(1, contentElement.scrollHeight - contentElement.clientHeight)
+      const percent: number = Math.round(Math.min(1, Math.max(0, contentElement.scrollTop / maxScroll)) * 100)
+      arkts.onWorkspaceScroll(Math.max(0, contentElement.scrollTop), percent)
     }
   }, 200)
 }, { passive: true })
@@ -1120,7 +1131,9 @@ function nextRenderedFrame(): Promise<void> {
 }
 
 function notifyEditableContentChange(): void {
-  if (!editable || editableComposing) return
+  // v2.34 34.5：沉浸期 editable=false，任务框勾选写回仍需上报原生落盘，故加 immersive 放行；
+  // 合成态依旧抑制，避免半成品文本回写。
+  if ((!editable && !immersive) || editableComposing) return
   if (editableChangeTimer !== undefined) window.clearTimeout(editableChangeTimer)
   editableChangeTimer = window.setTimeout(() => {
     editableChangeTimer = undefined
@@ -2241,6 +2254,33 @@ function focusLockedBlock(from: number, to: number): void {
   }
 }
 
+// v2.34 34.4：沉浸阅读「编辑」退出时聚焦首个可编辑块。跳过隐藏 / 未渲染的候选，
+// 只认简单模式已挂 contenteditable 的元素（正文块 / 提示块正文 / 代码块），表格
+// 结构复杂不作为「首个块」目标。聚焦后光标置于块首并滚动到可视区。
+function focusFirstEditableBlock(): void {
+  if (!editable) return
+  const candidates = contentElement.querySelectorAll(
+    '[contenteditable="true"], [contenteditable="plaintext-only"]'
+  )
+  for (let index = 0; index < candidates.length; index++) {
+    const target = candidates[index] as HTMLElement
+    if (!target.isConnected || target.hidden || target.getClientRects().length === 0) continue
+    if (target.closest('[data-simple-table-cell="true"]')) continue
+    target.focus({ preventScroll: true })
+    const selection = window.getSelection()
+    if (selection) {
+      const range = document.createRange()
+      range.selectNodeContents(target)
+      range.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      savedEditableSelection = range.cloneRange()
+    }
+    target.scrollIntoView({ block: 'start' })
+    return
+  }
+}
+
 function focusTableCellAtSource(from: number, rowIndex: number, columnIndex: number): void {
   if (!Number.isInteger(from) || !Number.isInteger(rowIndex) || !Number.isInteger(columnIndex)) return
   const blocks = contentElement.querySelectorAll('.preview-source-block[data-source-type="table"]')
@@ -2481,6 +2521,62 @@ function configureEditableBlocks(root: HTMLElement, bodyOffset: number): void {
     delete empty.dataset.sourceFrom
     delete empty.dataset.sourceTo
     delete empty.dataset.sourceType
+  }
+}
+
+/**
+ * v2.34 34.5：应用 / 解除沉浸阅读只读态。
+ * - #content.immersive-reading：CSS 屏蔽编辑光标/高亮/简单模式提示（见 build.mjs）。
+ * - 任务框：沉浸中保持可点（设计 §3.4「勾选照常写回」）；非沉浸还原成仅可编辑块可点。
+ * configureEditableBlocks 重跑后也会调用本函数，保证两套状态叠加不互相覆盖。
+ */
+function applyImmersiveState(): void {
+  contentElement.classList.toggle('immersive-reading', immersive)
+  const taskBoxes = contentElement.querySelectorAll('input[type="checkbox"]')
+  for (let index = 0; index < taskBoxes.length; index++) {
+    const box = taskBoxes[index] as HTMLInputElement
+    const inEditableBlock = box.closest('[data-simple-editable="true"]') !== null
+    box.disabled = immersive ? false : !inEditableBlock
+  }
+}
+
+/** 沉浸中不响应点击的元素：标签 chip / 属性入口 / 提示块标题 / 公式（设计 §3.4）。 */
+function isImmersiveSuppressedTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.closest('.note-tag, .md-props-entry, .callout-title, .katex, .math-error') !== null
+}
+
+/**
+ * v2.34 34.5：沉浸阅读点击分发（捕获阶段，注册早于编辑/链接监听）。
+ * 返回 true 表示已在沉浸态处理（调用方 stopPropagation），后续监听不再收到事件。
+ * 任务框、图片、wiki/外链放行给各自既有监听；屏蔽元素直接吞掉；
+ * 其余正文轻点通知原生切换浮动工具（长按选字不产生 click，系统选字保留）。
+ */
+function handleImmersiveClick(event: MouseEvent): void {
+  if (!immersive || event.button !== 0) return
+  const target = event.target
+  if (target instanceof HTMLInputElement && target.type === 'checkbox') return
+  if (target instanceof HTMLElement && target.closest('img')) return
+  if (target instanceof HTMLElement && target.closest('a')) {
+    // 屏蔽元素内嵌链接不存在实际场景；wiki/外链/vault 链接一律放行（双链本栏跳转由原生保证）。
+    if (isImmersiveSuppressedTarget(target)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    return
+  }
+  if (isImmersiveSuppressedTarget(target)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  // 非交互正文轻点：唤出/收起浮动工具。
+  event.preventDefault()
+  event.stopPropagation()
+  const arkts = window.__arkts
+  if (arkts && typeof arkts.onImmersiveChromeToggle === 'function') {
+    arkts.onImmersiveChromeToggle()
   }
 }
 
@@ -2891,7 +2987,8 @@ document.addEventListener('selectionchange', (): void => {
  *  所以在捕获阶段接管 pointerdown：preventDefault 拿走焦点与原生激活，自己翻 checked
  *  并把该块按 DOM 重新序列化回源码，行为与格式栏按钮完全一致。 */
 function handleTaskCheckboxPointerDown(event: PointerEvent): void {
-  if (!editable || event.button !== 0) {
+  // v2.34 34.5：沉浸阅读只读但任务框照常勾选写回（设计 §3.4）——放宽 editable 前置。
+  if ((!editable && !immersive) || event.button !== 0) {
     return
   }
   const target = event.target
@@ -2909,10 +3006,13 @@ function handleTaskCheckboxPointerDown(event: PointerEvent): void {
   replaceSourceBlock(block)
 }
 
+// v2.34 34.5：沉浸只读点击分发必须最先注册（捕获阶段同一目标按注册序派发），
+// 早于下方任务框与编辑态点击监听，才能在非交互轻点时拦住后续编辑逻辑。
+contentElement.addEventListener('click', handleImmersiveClick, true)
 contentElement.addEventListener('pointerdown', handleTaskCheckboxPointerDown, true)
 // 兜底：若平台仍派发了原生 click 激活（会把刚刚翻好的状态再翻回去），撤销它的默认行为。
 contentElement.addEventListener('click', (event: MouseEvent): void => {
-  if (!editable || !(event.target instanceof HTMLInputElement)) {
+  if ((!editable && !immersive) || !(event.target instanceof HTMLInputElement)) {
     return
   }
   if (event.target.type !== 'checkbox') {
@@ -3081,6 +3181,7 @@ const api: MdPreviewApi = {
       sourceBlockGeometry = []
       observeSourceBlocks()
       configureEditableBlocks(el, bodyOffset)
+      applyImmersiveState()
       updateImageBounds()
       console.log('[mdpreview] setContent: empty')
       return
@@ -3097,6 +3198,7 @@ const api: MdPreviewApi = {
     }
     observeSourceBlocks()
     configureEditableBlocks(el, bodyOffset)
+    applyImmersiveState()
     const headings = el.querySelectorAll('h1,h2,h3,h4,h5,h6')
     for (let i = 0; i < headings.length; i++) {
       headings[i].setAttribute('data-chapter-index', String(i))
@@ -3128,6 +3230,25 @@ const api: MdPreviewApi = {
     const split = splitFrontmatter(sourceText)
     const bodyOffset = sourceText.length - split.body.length
     configureEditableBlocks(contentElement, bodyOffset)
+    applyImmersiveState()
+  },
+
+  // v2.34 34.5：沉浸阅读只读模式。不重跑 configureEditableBlocks（避免整块重配），
+  // 只叠加 #content.immersive-reading 类并切换任务框可用性；退出时还原。
+  setImmersiveReading(active: boolean): void {
+    immersive = active
+    if (active) {
+      // 沉浸中任何编辑焦点立即撤掉（不进入编辑、不留光标/格式栏）。
+      if (document.activeElement instanceof HTMLElement &&
+        contentElement.contains(document.activeElement)) {
+        document.activeElement.blur()
+      }
+      contentElement.classList.remove('caret-reading-zone')
+      notifySimpleTextFocus(false)
+      const selection = window.getSelection()
+      if (selection) selection.removeAllRanges()
+    }
+    applyImmersiveState()
   },
 
   // v1.30 30.4：完成编辑 —— 收起软键盘（blur 当前可编辑块）、通知失焦，由原生收起停靠格式栏。
@@ -3137,6 +3258,11 @@ const api: MdPreviewApi = {
       active.blur()
     }
     notifySimpleTextFocus(false)
+  },
+
+  // v2.34 34.4：沉浸阅读「编辑」退出 —— 聚焦首个可编辑块（简单模式由预览侧承接）。
+  focusFirstEditableBlock(): void {
+    focusFirstEditableBlock()
   },
 
   // Aa 面板避让系统选区 UI（faqs-arkui-669 思路）：开面板时只清 DOM 选区（隐藏手柄/胶囊菜单），

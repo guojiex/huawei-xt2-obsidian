@@ -92,7 +92,7 @@ import { StartupMask } from '../components/StartupMask';
 import { VaultImagePaneView } from '../components/VaultImagePaneView';
 import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
-import { FontSize, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
+import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
 import { VaultStatsPreferenceStore } from '../model/VaultStatsPreferenceStore';
@@ -163,6 +163,8 @@ import { blockPanelTitleFor, BlockPropertyPanel, PanelImageReplaceContext } from
 import { ShareFlowApi, ShareFlowPanel } from '../components/ShareFlowPanel';
 import { FormatDockPanel } from '../components/FormatDockPanel';
 import { BlockToolbarAction, PreviewBlockToolbarAnchor } from '../components/PreviewBlockToolbarAnchor';
+import { ImmersiveTicket, SystemBarAppearance, SystemBarColors, SystemBarController } from
+  '../model/SystemBarController';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'Index';
@@ -412,6 +414,10 @@ struct Index {
   @State agentHamburgerSeq: number = 0;
   @State agentRenameSeq: number = 0;
   @State moreMenuOpen: boolean = false;
+  /** v2.34 34.2：左 / 右栏标题行「⋯」菜单当前打开的栏（'' = 全关）。 */
+  @State paneMoreMenuPane: string = '';
+  /** v2.34 34.2：栏「⋯」菜单当前悬停项（菜单 id，用于 hover 高亮）。 */
+  @State paneMoreHoveredAction: string = '';
   /** v1.65 65.2：屏保 / 台历覆盖层开关；false 时不挂载，工作区状态完全不变。 */
   @State screenSaverOpen: boolean = false;
   @State focusMoreMenuOnAppear: boolean = false;
@@ -571,6 +577,41 @@ struct Index {
   @State @Watch('onFormatContextChanged') focused: boolean = false;
   /** 专注模式下临时展开的文件导航（汉堡切换）；退出专注即重置，不进会话快照 */
   @State focusNavigationOpen: boolean = false;
+  /**
+   * v2.34 34.2/34.3 沉浸阅读：沉浸栏（'left' | 'right'），空串 = 未进入。
+   * 不持久化、不进会话快照（需求文档 §4）；进入前布局（导航 / 分栏 / 专注）一律不改，
+   * 退出只清本状态，布局自然恢复。
+   */
+  @State immersivePane: string = '';
+  /** 进入沉浸时的激活栏，用于退出后焦点回到对应栏标题（34.2）。 */
+  private immersiveEnteredActivePane: string = '';
+  /** 进入沉浸时若为专业模式源码编辑，记录已代切预览，「编辑」退出时据此切回编辑。 */
+  private immersiveSwitchedToPreview: boolean = false;
+  /** 系统栏沉浸票：进入取票、退出精确回收（SystemBarController 引用计数，34.3/34.6 护栏）。 */
+  private immersiveBarTicket: ImmersiveTicket | null = null;
+  /** 34.6：知识图谱整页场景票（深空表面，内容色 light），与沉浸阅读票独立记账。 */
+  private graphBarTicket: ImmersiveTicket | null = null;
+  /** 34.6：图片查看器场景票（任一预览 Web 打开即取票，全部关闭才回收，防多查看器交错串票）。 */
+  private imageViewerBarTicket: ImmersiveTicket | null = null;
+  /**
+   * v2.34 34.4：浮动工具显隐。进入沉浸时 false（只出底部 2.4s 提示），
+   * 轻点正文非交互位置切换；显示时状态栏一并出现，3.5s 无操作自动隐藏（焦点在工具内不隐藏）。
+   */
+  @State immersiveChromeVisible: boolean = false;
+  /** 底部「轻点屏幕显示工具」进入提示，2.4s 后自动消失（34.3）。 */
+  @State immersiveHintVisible: boolean = false;
+  /** 工具自动隐藏计时器（3.5s）与进入提示计时器（2.4s），-1 = 无。 */
+  private immersiveChromeTimer: number = -1;
+  private immersiveHintTimer: number = -1;
+  /** 沉浸阅读缩放百分比（50–200，步进复用该栏预览缩放，34.4 底部 A−/A+）。 */
+  @State immersiveZoomPercent: number = 100;
+  /** 沉浸阅读滚动进度（0–100，由预览 Web 滚动回调第二参上报，34.4 底部进度条）。 */
+  @State immersiveProgressPercent: number = 0;
+  /**
+   * 34.4 沉浸内浅/深色切换：空串 = 跟随 appTheme；'light'/'dark' 时覆盖沉浸栏预览 Web 主题。
+   * 只作用于沉浸会话，退出即清空，不写设置项 / 存储键（需求 §4 明确不做）。
+   */
+  @State immersiveThemeOverride: string = '';
   @State leftPaneWidthVp: number = 0;
   @State rightPaneWidthVp: number = 0;
   @State leftComposing: boolean = false;
@@ -853,6 +894,11 @@ struct Index {
       clearTimeout(this.workspaceWebMountTimer);
       this.workspaceWebMountTimer = -1;
     }
+    // v2.34 34.3/34.6 护栏：页面销毁无条件回收沉浸票，避免系统栏被遗留隐藏。
+    this.releaseImmersiveSystemBars();
+    this.releaseGraphSystemBars();
+    this.handleImageViewerBars(false);
+    this.immersivePane = '';
   }
 
   private async loadAgentKitSlot(): Promise<void> {
@@ -2237,9 +2283,14 @@ struct Index {
   /**
    * 97.2「⋯」菜单收藏切换：作用于激活栏笔记，写 FavoriteStore 后重扫文件树，
    * 星标与收藏区随之同步（树行键 `|fav` + 收藏区 reload）。toast 同左滑入口。
+   * v2.34 34.2：栏「⋯」菜单可对指定栏笔记收藏，抽出 relPath 入参版本。
    */
   private toggleFavoriteActiveNote(): void {
-    const relPath: string = this.activeFilePath();
+    this.toggleFavoriteNote(this.activeFilePath());
+  }
+
+  /** 34.2：对指定相对路径（栏当前笔记）切换收藏；空路径 / 未选库静默。 */
+  private toggleFavoriteNote(relPath: string): void {
     if (this.currentVaultId.length === 0 || relPath.length === 0) {
       return;
     }
@@ -2799,6 +2850,7 @@ struct Index {
   /** 档位变化：抽屉语义只在 sm；切到 md/lg 强制收抽屉，防止回 sm 时意外打开 */
   private onBreakpointChanged(): void {
     this.moreMenuOpen = false;
+    this.paneMoreMenuPane = '';
     this.closeFormatMenu();
     this.closeBlockPropertyPanel(false);
     this.blockToolbarOpen = false;
@@ -2836,8 +2888,22 @@ struct Index {
    * ⑥ 链接跳转返回历史（v2.9）；都不是则返 false 走系统默认（退出应用）。
    */
   onBackPress(): boolean {
+    // v2.34 34.2：沉浸阅读消费系统返回键，置于消费链最前置。
+    // 设计 §3.1 两级：浮动工具可见时先收工具，再按才退出沉浸。
+    if (this.immersivePane.length > 0) {
+      if (this.immersiveChromeVisible) {
+        this.hideImmersiveChrome();
+        return true;
+      }
+      this.exitImmersiveReading(false);
+      return true;
+    }
     if (this.moreMenuOpen) {
       this.moreMenuOpen = false;
+      return true;
+    }
+    if (this.paneMoreMenuPane.length > 0) {
+      this.paneMoreMenuPane = '';
       return true;
     }
     if (this.quickSwitchOpen) {
@@ -3025,13 +3091,52 @@ struct Index {
     this.graphReturnView = this.topView === 'note' ? 'note' : this.topView;
     this.graphEntryCenterPath = centerPath;
     this.topView = 'graph';
+    this.requestGraphSystemBars();
     this.scheduleWorkspaceSessionSave();
   }
 
   /** v2.13：退出知识图谱页，回到进入前的视图。 */
   private returnFromGraph(): void {
+    this.releaseGraphSystemBars();
     this.topView = this.graphReturnView;
     this.scheduleWorkspaceSessionSave();
+  }
+
+  /** 34.6：知识图谱整页隐藏系统栏，深空表面内容色用 light；先回收旧票防重入。 */
+  private requestGraphSystemBars(): void {
+    this.releaseGraphSystemBars();
+    const appearance: SystemBarAppearance = {
+      contentStyle: 'light',
+      statusBarColor: SystemBarColors.transparent
+    };
+    this.graphBarTicket = SystemBarController.get().enter('hidden', appearance);
+  }
+
+  /** 34.6：图谱关闭成对回收，异常路径（onSelectFile 退出 / 返回键）都过这里。 */
+  private releaseGraphSystemBars(): void {
+    if (this.graphBarTicket !== null) {
+      SystemBarController.get().exit(this.graphBarTicket);
+      this.graphBarTicket = null;
+    }
+  }
+
+  /**
+   * 34.6：预览 Web 图片查看器开合 → 系统栏成对显隐。
+   * 两个预览 Web 共用一个票：任一打开即取票隐藏，全部关闭（或沉浸阅读接管）才回收。
+   */
+  private handleImageViewerBars(open: boolean): void {
+    if (open) {
+      if (this.imageViewerBarTicket === null) {
+        const appearance: SystemBarAppearance = {
+          contentStyle: 'default',
+          statusBarColor: SystemBarColors.transparent
+        };
+        this.imageViewerBarTicket = SystemBarController.get().enter('hidden', appearance);
+      }
+    } else if (this.imageViewerBarTicket !== null) {
+      SystemBarController.get().exit(this.imageViewerBarTicket);
+      this.imageViewerBarTicket = null;
+    }
   }
 
   /**
@@ -3929,6 +4034,266 @@ struct Index {
     }
     this.scheduleWorkspaceSessionSave();
     this.moreMenuOpen = false;
+  }
+
+  /**
+   * v2.34 34.2/34.3：进入沉浸阅读。
+   * - 目标栏非法（非 left/right）回落到激活栏；该栏无打开笔记则拒绝（原型同行为 toast）。
+   * - 不改导航 / 分栏 / 专注任何布局，只记状态 + 隐藏系统栏；专业模式源码编辑先代切预览（34.5）。
+   * - 系统栏走票据：同一时间只允许一张沉浸阅读票，重复进入先回收旧票。
+   * - 进入即显示 2.4 秒提示，浮动工具默认隐藏（首次轻点正文才出现，34.4）。
+   */
+  enterImmersiveReading(rawPane: string): void {
+    if (this.topView !== 'note') {
+      return;
+    }
+    const pane: string = rawPane === 'right' ? 'right' : (rawPane === 'left' ? 'left' : this.activeNotePane());
+    if (this.paneFilePath(pane).length === 0) {
+      promptAction.showToast({ message: '请先打开一篇笔记' });
+      return;
+    }
+    this.moreMenuOpen = false;
+    this.paneMoreMenuPane = '';
+    this.setActivePane(pane, true);
+    this.immersiveEnteredActivePane = pane;
+
+    // 34.5：专业模式源码编辑进入沉浸先切到预览；简单模式预览即正文，无需切换。
+    this.immersiveSwitchedToPreview = false;
+    if (this.experienceMode === 'professional') {
+      if (pane === 'right') {
+        if (this.rightEditing) {
+          this.rightEditing = false;
+          this.immersiveSwitchedToPreview = true;
+          void this.syncRightContentToLeft();
+        }
+      } else if (this.smMode === 'edit') {
+        this.smMode = 'preview';
+        this.immersiveSwitchedToPreview = true;
+        void this.updatePreviewFromEditor();
+      }
+    }
+
+    // 34.4：缩放起点沿用该栏当前预览缩放；浮工具默认隐藏，提示胶囊先亮。
+    this.immersiveZoomPercent = this.previewBridgeForPane(pane).currentPreviewZoomPercent();
+    this.immersiveProgressPercent = 0;
+    this.immersiveThemeOverride = '';
+    this.immersiveChromeVisible = false;
+    this.immersivePane = pane;
+    // 34.5：Web 侧进入沉浸只读（禁编辑放光标，保留任务框写回与长按选字）。
+    this.previewBridgeForPane(pane).setImmersiveReading(true);
+    this.requestImmersiveSystemBars();
+    this.showImmersiveHint();
+  }
+
+  /** 34.2：退出沉浸阅读。enterEdit=true 时「编辑」退出并进入编辑态（34.4 顶部胶囊）。 */
+  exitImmersiveReading(enterEdit: boolean = false): void {
+    const pane: string = this.immersivePane.length > 0 ? this.immersivePane : this.immersiveEnteredActivePane;
+    if (pane.length === 0) {
+      return;
+    }
+    this.clearImmersiveTimers();
+    this.immersiveHintVisible = false;
+    this.immersiveChromeVisible = false;
+    this.immersiveThemeOverride = '';
+    this.releaseImmersiveSystemBars();
+    // 34.5：退出沉浸，Web 侧恢复 editable 决定的可编辑性（bind 重放也以 immersive=false 为准）。
+    this.previewBridgeForPane(pane).setImmersiveReading(false);
+    this.immersivePane = '';
+    this.setActivePane(pane, true);
+
+    if (enterEdit) {
+      if (this.experienceMode === 'professional') {
+        if (pane === 'right') {
+          this.rightEditing = true;
+          void this.syncLeftContentToRight();
+        } else {
+          this.smMode = 'edit';
+        }
+      } else {
+        // 简单模式：聚焦首个可编辑块（34.4），由预览 Web 侧承接。
+        this.previewBridgeForPane(pane).focusFirstEditableBlock();
+      }
+    }
+    this.immersiveSwitchedToPreview = false;
+
+    // 34.2：焦点回到该栏标题；pane-title-* 可能未挂载（栏被关闭），走安全收焦。
+    setTimeout((): void => {
+      FocusRequest.safely(this.getUIContext(), 'pane-title-' + pane);
+    }, 0);
+  }
+
+  /** 34.4：轻点正文非交互位——工具显示中则收起，否则唤出并启动 3.5 秒自动隐藏计时。 */
+  toggleImmersiveChrome(): void {
+    if (this.immersivePane.length === 0) {
+      return;
+    }
+    if (this.immersiveChromeVisible) {
+      this.hideImmersiveChrome();
+    } else {
+      this.showImmersiveChrome();
+    }
+  }
+
+  /** 34.4：唤出浮动工具 + 状态栏（导航条仍隐），并重置自动隐藏计时。 */
+  private showImmersiveChrome(): void {
+    if (this.immersivePane.length === 0) {
+      return;
+    }
+    this.immersiveChromeVisible = true;
+    this.applyImmersiveChromeBars(true);
+    this.armImmersiveChromeTimer();
+  }
+
+  /** 34.4：收起浮动工具，系统栏回到全隐；取消自动隐藏计时。 */
+  private hideImmersiveChrome(): void {
+    this.cancelImmersiveChromeTimer();
+    if (!this.immersiveChromeVisible) {
+      return;
+    }
+    this.immersiveChromeVisible = false;
+    this.applyImmersiveChromeBars(false);
+  }
+
+  /**
+   * 34.4：手指/焦点停在浮工具内时暂停自动隐藏；离开后重新计时。
+   * ArkUI 无原生 hover 保留语义，由胶囊 onTouch DOWN/UP 与 onHover 共同驱动。
+   */
+  keepImmersiveChrome(): void {
+    this.cancelImmersiveChromeTimer();
+  }
+
+  /** 34.4：浮工具失焦/松手后重新计时。 */
+  resumeImmersiveChromeTimer(): void {
+    if (this.immersiveChromeVisible) {
+      this.armImmersiveChromeTimer();
+    }
+  }
+
+  private armImmersiveChromeTimer(): void {
+    this.cancelImmersiveChromeTimer();
+    this.immersiveChromeTimer = setTimeout((): void => {
+      this.immersiveChromeTimer = -1;
+      this.hideImmersiveChrome();
+    }, ImmersiveReading.chromeAutoHideMs);
+  }
+
+  private cancelImmersiveChromeTimer(): void {
+    if (this.immersiveChromeTimer >= 0) {
+      clearTimeout(this.immersiveChromeTimer);
+      this.immersiveChromeTimer = -1;
+    }
+  }
+
+  /** 34.3：进入提示胶囊，2.4 秒后自动消失（设计 §3.2）。 */
+  private showImmersiveHint(): void {
+    if (this.immersiveHintTimer >= 0) {
+      clearTimeout(this.immersiveHintTimer);
+      this.immersiveHintTimer = -1;
+    }
+    this.immersiveHintVisible = true;
+    this.immersiveHintTimer = setTimeout((): void => {
+      this.immersiveHintTimer = -1;
+      this.immersiveHintVisible = false;
+    }, ImmersiveReading.hintDurationMs);
+  }
+
+  private clearImmersiveTimers(): void {
+    this.cancelImmersiveChromeTimer();
+    if (this.immersiveHintTimer >= 0) {
+      clearTimeout(this.immersiveHintTimer);
+      this.immersiveHintTimer = -1;
+    }
+  }
+
+  /** 34.4：A−/A+ 步进（50%–200%，每档 25%），直接作用于沉浸栏的预览桥。 */
+  stepImmersiveZoom(delta: number): void {
+    const pane: string = this.immersivePane;
+    if (pane.length === 0) {
+      return;
+    }
+    const next: number = Math.max(ImmersiveReading.zoomMin,
+      Math.min(ImmersiveReading.zoomMax, this.immersiveZoomPercent + delta));
+    if (next === this.immersiveZoomPercent) {
+      return;
+    }
+    this.immersiveZoomPercent = next;
+    this.previewBridgeForPane(pane).setPreviewZoomPercent(next);
+    this.armImmersiveChromeTimer();
+  }
+
+  /** 34.4：沉浸顶部胶囊字数（非空白字符）；仅本地 UI 展示，不进埋点/日志（硬约束 16）。 */
+  private immersiveWordCount(): number {
+    const pane: string = this.immersivePane;
+    if (pane.length === 0) {
+      return 0;
+    }
+    const session: EditorNoteSession | null = pane === 'right' ? this.rightSession : this.leftSession;
+    if (session !== null && session.isFor(this.currentVaultId, this.paneFilePath(pane))) {
+      return countNonWhitespace(session.baseline);
+    }
+    const text: string = NoteService.readNote(VaultRegistry.get(), this.currentVaultId, this.paneFilePath(pane));
+    return countNonWhitespace(text);
+  }
+
+  /** 34.4：预计阅读分钟数，按 400 字/分钟向上取整；0 字时返回 0。 */
+  private immersiveReadingMinutes(): number {
+    const words: number = this.immersiveWordCount();
+    if (words <= 0) {
+      return 0;
+    }
+    return Math.max(1, Math.ceil(words / ImmersiveReading.wordsPerMinute));
+  }
+
+  /** 34.4：只在沉浸栏匹配时接收预览 Web 上报的阅读进度（0–100），非沉浸会话忽略。 */
+  private handleImmersiveScrollProgress(pane: string, progressPercent?: number): void {
+    if (this.immersivePane !== pane || progressPercent === undefined || !Number.isFinite(progressPercent)) {
+      return;
+    }
+    this.immersiveProgressPercent = Math.max(0, Math.min(100, Math.round(progressPercent)));
+  }
+
+  /** 34.4：沉浸内浅/深色切换；不写设置项，退出沉浸即还原（需求 §4）。 */
+  toggleImmersiveTheme(): void {
+    const base: string = AppStorage.get<string>('appTheme') === 'dark' ? 'dark' : 'light';
+    const current: string = this.immersiveThemeOverride.length > 0 ? this.immersiveThemeOverride : base;
+    this.immersiveThemeOverride = current === 'dark' ? 'light' : 'dark';
+    this.armImmersiveChromeTimer();
+  }
+
+  /** 沉浸栏预览 Web 的主题覆盖值（空串回落到组件自身 appTheme 跟随逻辑）。 */
+  private immersiveThemeForPane(pane: string): string {
+    return this.immersivePane === pane ? this.immersiveThemeOverride : '';
+  }
+
+  /** 34.3：沉浸阅读期间系统栏全隐；外观沿用默认（工具胶囊显示时由 34.4 再切 statusOnly）。 */
+  private requestImmersiveSystemBars(): void {
+    this.releaseImmersiveSystemBars();
+    const appearance: SystemBarAppearance = {
+      contentStyle: 'default',
+      statusBarColor: SystemBarColors.transparent
+    };
+    this.immersiveBarTicket = SystemBarController.get().enter('hidden', appearance);
+  }
+
+  private releaseImmersiveSystemBars(): void {
+    if (this.immersiveBarTicket !== null) {
+      SystemBarController.get().exit(this.immersiveBarTicket);
+      this.immersiveBarTicket = null;
+    }
+  }
+
+  /** 34.4：浮动工具显隐联动系统栏——工具显示时状态栏一并出现（导航条仍隐藏）。 */
+  private applyImmersiveChromeBars(chromeVisible: boolean): void {
+    if (this.immersiveBarTicket === null) {
+      return;
+    }
+    const controller: SystemBarController = SystemBarController.get();
+    controller.exit(this.immersiveBarTicket);
+    const appearance: SystemBarAppearance = {
+      contentStyle: 'default',
+      statusBarColor: SystemBarColors.transparent
+    };
+    this.immersiveBarTicket = controller.enter(chromeVisible ? 'statusOnly' : 'hidden', appearance);
   }
 
   private previewActiveNoteInOtherPane(pane: string): void {
@@ -5372,8 +5737,10 @@ struct Index {
     this.previewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushPreview(displayText, true);
     if (!this.workspaceSessionRestoring) {
-      this.editorBridge.restoreScrollTop(this.leftEditorScrollTop);
-      this.previewBridge.restoreScrollTop(this.leftPreviewScrollTop);
+      // 34.5：沉浸阅读中双链本栏跳转按设计「回到顶部」，不复用离开旧笔记时的滚动位置。
+      const resetToTop: boolean = this.immersivePane === 'left';
+      this.editorBridge.restoreScrollTop(resetToTop ? 0 : this.leftEditorScrollTop);
+      this.previewBridge.restoreScrollTop(resetToTop ? 0 : this.leftPreviewScrollTop);
     }
     // v1.88：右栏为空时不再把左栏笔记自动镜像过去（用户反馈双栏空态点击后两栏同开），
     // 文件名点击只在激活栏打开（原型 selectNote）；仅保留同篇双栏的右栏基线同步。
@@ -5469,8 +5836,10 @@ struct Index {
     this.rightPreviewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushRightPreview(displayText, true);
     if (!this.workspaceSessionRestoring) {
-      this.rightEditorBridge.restoreScrollTop(this.rightEditorScrollTop);
-      this.rightPreviewBridge.restoreScrollTop(this.rightPreviewScrollTop);
+      // 34.5：沉浸阅读中双链本栏跳转按设计「回到顶部」，不复用离开旧笔记时的滚动位置。
+      const resetToTop: boolean = this.immersivePane === 'right';
+      this.rightEditorBridge.restoreScrollTop(resetToTop ? 0 : this.rightEditorScrollTop);
+      this.rightPreviewBridge.restoreScrollTop(resetToTop ? 0 : this.rightPreviewScrollTop);
     }
     if (this.activePane === 'right') {
       this.updateChapterEntries(displayText, relPath);
@@ -8992,23 +9361,29 @@ struct Index {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         Row() {
-          Icon('close', Space.s5, $r('app.color.text_secondary'))
+          // v2.34 34.2：栏「⋯」菜单（双栏时对该栏生效，含沉浸阅读等栏级动作）。
+          this.PaneMoreButton($$.pane)
+          Row() {
+            Icon('close', Space.s5, $r('app.color.text_secondary'))
+          }
+          .width(Size.paneClose)
+          .height(Size.paneClose)
+          .justifyContent(FlexAlign.Center)
+          .borderRadius(Radius.full)
+          .backgroundColor(this.paneCloseHovered === $$.pane
+            ? ($$.pane === 'right' ? $r('app.color.bg_tertiary') : $r('app.color.bg_secondary'))
+            : Color.Transparent)
+          .focusable(true)
+          .enabled($$.pane === 'right' ? this.rightCloseRequestId === 0 : this.leftCloseRequestId === 0)
+          .id('pane-close-' + $$.pane)
+          .onHover((isHover: boolean): void => {
+            this.paneCloseHovered = isHover ? $$.pane : '';
+          })
+          .onClick((): void => { void this.closePaneNote($$.pane); })
+          .accessibilityText('关闭笔记：' + this.noteTitleForPath(this.paneFilePath($$.pane)))
         }
-        .width(Size.paneClose)
         .height(Size.paneClose)
-        .justifyContent(FlexAlign.Center)
-        .borderRadius(Radius.full)
-        .backgroundColor(this.paneCloseHovered === $$.pane
-          ? ($$.pane === 'right' ? $r('app.color.bg_tertiary') : $r('app.color.bg_secondary'))
-          : Color.Transparent)
-        .focusable(true)
-        .enabled($$.pane === 'right' ? this.rightCloseRequestId === 0 : this.leftCloseRequestId === 0)
-        .id('pane-close-' + $$.pane)
-        .onHover((isHover: boolean): void => {
-          this.paneCloseHovered = isHover ? $$.pane : '';
-        })
-        .onClick((): void => { void this.closePaneNote($$.pane); })
-        .accessibilityText('关闭笔记：' + this.noteTitleForPath(this.paneFilePath($$.pane)))
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .height(Size.touch)
@@ -9025,6 +9400,124 @@ struct Index {
       .border({ width: { bottom: 1 }, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
     }
+  }
+
+  /**
+   * v2.34 34.2：栏标题行「⋯」按钮（双栏时对指定栏生效）。原型 #rightMore：
+   * docs/prototype/v2/index.html 1305 行 details.pane-more；单屏入口仍走顶栏 MoreMenu。
+   */
+  @Builder
+  PaneMoreButton(pane: string) {
+    Row() {
+      Icon('more', Space.s5, $r('app.color.text_secondary'))
+    }
+    .width(Size.touch)
+    .height(Size.touch)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(Radius.icon)
+    .focusable(true)
+    .id('pane-more-' + pane)
+    .onClick((): void => {
+      this.paneMoreMenuPane = this.paneMoreMenuPane === pane ? '' : pane;
+    })
+    .accessibilityText((pane === 'right' ? '右栏' : '左栏') + '更多菜单')
+    .accessibilityTextHint(this.paneMoreMenuPane === pane ? '收起菜单' : '展开菜单')
+    .bindPopup(this.paneMoreMenuPane === pane, {
+      builder: this.PaneMoreMenu(pane),
+      placement: Placement.BottomRight,
+      enableArrow: false,
+      offset: { x: 0, y: Space.s1 },
+      mask: false,
+      autoCancel: true,
+      popupColor: Color.Transparent,
+      onWillDismiss: (action: DismissPopupAction): void => {
+        action.dismiss();
+        this.paneMoreMenuPane = '';
+        FocusRequest.safely(this.getUIContext(), 'pane-more-' + pane);
+      }
+    })
+  }
+
+  /** 34.2：栏「⋯」菜单内容——顺序对齐原型 pane-more-menu（沉浸阅读在「在图谱中查看」之后）。 */
+  @Builder
+  PaneMoreMenu(pane: string) {
+    Column() {
+      if (this.shouldShowPreviewFollowToggle(pane)) {
+        this.PaneMoreMenuItem(pane, 'follow', 'follow',
+          '跟随编辑：' + (this.followPreviewEnabled ? '开' : '关'), (): void => {
+            this.setPreviewFollowEnabled(!this.followPreviewEnabled);
+          })
+      }
+      if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
+        this.paneFilePath(pane).length > 0) {
+        this.PaneMoreMenuItem(pane, 'preview', 'fileReference', '在另一栏预览', (): void => {
+          this.previewActiveNoteInOtherPane(pane);
+        })
+      }
+      this.PaneMoreMenuItem(pane, 'favorite', 'star',
+        this.isFavoriteNote(this.paneFilePath(pane)) ? '取消收藏此笔记' : '收藏此笔记', (): void => {
+          this.toggleFavoriteNote(this.paneFilePath(pane));
+        })
+      this.PaneMoreMenuItem(pane, 'backlinks', 'link',
+        this.backlinksExpanded && this.backlinksPane === pane ? '隐藏反链' : '查看反链', (): void => {
+          this.toggleBacklinks(pane);
+        })
+      if (this.vaultHasWikiLinks) {
+        this.PaneMoreMenuItem(pane, 'graphFromNote', 'link', '在图谱中查看', (): void => {
+          void this.openKnowledgeGraph(this.paneFilePath(pane));
+        })
+      }
+      // v2.34 34.2：沉浸阅读对该栏生效（需求：位于「在图谱中查看」之后）。
+      this.PaneMoreMenuItem(pane, 'immersive', 'focus', '沉浸阅读', (): void => {
+        this.enterImmersiveReading(pane);
+      })
+      this.PaneMoreMenuItem(pane, 'noteHistory', 'archive', '版本历史', (): void => {
+        this.openNoteHistoryDialog(pane);
+      })
+    }
+    .width(Space.s16 * 4.25)
+    .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
+    .borderRadius(Radius.menu)
+    .backgroundColor($r('app.color.bg_card'))
+    .border({ width: 1, color: $r('app.color.line') })
+    .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 8 })
+    .onKeyEvent((event: KeyEvent): boolean => {
+      if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
+        this.paneMoreMenuPane = '';
+        FocusRequest.safely(this.getUIContext(), 'pane-more-' + pane);
+        return true;
+      }
+      return false;
+    })
+  }
+
+  /** 34.2：栏菜单项——视觉与 MobileMoreMenuItem 同源（48 行高、hover 底色、禁用 40% 沿用 token）。 */
+  @Builder
+  PaneMoreMenuItem(pane: string, action: string, icon: string, label: string, onTap: () => void) {
+    Row({ space: Space.s3 }) {
+      Icon(icon, Space.s5, $r('app.color.text_secondary'))
+      Text(label)
+        .fontSize(FontSize.body1)
+        .fontColor($r('app.color.text_primary'))
+        .layoutWeight(1)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .height(Size.touch)
+    .padding({ left: Space.s3, right: Space.s3 })
+    .borderRadius(Radius.control)
+    .backgroundColor(this.paneMoreHoveredAction === pane + '|' + action
+      ? $r('app.color.bg_secondary') : Color.Transparent)
+    .focusable(true)
+    .onHover((isHover: boolean): void => {
+      this.paneMoreHoveredAction = isHover ? pane + '|' + action : '';
+    })
+    .onClick((): void => {
+      this.paneMoreMenuPane = '';
+      onTap();
+    })
+    .accessibilityText(label)
   }
 
   @Builder
@@ -9206,7 +9699,11 @@ struct Index {
     // 上边界线与文字落到物理下沿；NoteBody 相应多吃一个避让高度。
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
-        this.Appbar()
+        // v2.34 34.3：沉浸阅读时隐藏原生顶栏，页面上推铺满；浮工具由沉浸层自绘。
+        Column() {
+          this.Appbar()
+        }
+        .visibility(this.immersivePane.length === 0 ? Visibility.Visible : Visibility.Hidden)
         Stack({ alignContent: Alignment.BottomStart }) {
           this.NoteBody()
         }
@@ -9216,7 +9713,11 @@ struct Index {
       .width('100%')
       .height('100%')
 
-      this.Statusbar()
+      // 34.3：沉浸期隐藏底部状态条，避免与沉浸进度条并存。
+      Column() {
+        this.Statusbar()
+      }
+      .visibility(this.immersivePane.length === 0 ? Visibility.Visible : Visibility.Hidden)
     }
     .layoutWeight(1)
     .height('100%')
@@ -9320,7 +9821,8 @@ struct Index {
               right: -Space.s2 * this.noteNavigationProgress() })
             .zIndex(4)
             .enabled(this.focused ? this.focusNavigationOpen : !this.sidebarCollapsed)
-            .visibility(this.noteNavigationProgress() > 0 ? Visibility.Visible : Visibility.Hidden)
+            .visibility(this.noteNavigationProgress() > 0 && this.immersivePane.length === 0
+              ? Visibility.Visible : Visibility.Hidden)
             .id('nav-split-handle')
             .animation(this.workspaceMotionParams())
 
@@ -9335,7 +9837,7 @@ struct Index {
         .height('100%')
       }
 
-      if (this.navDockHandleVisible()) {
+      if (this.navDockHandleVisible() && this.immersivePane.length === 0) {
         NavDockHandle({
           expandRequested: (): void => { this.expandNavFromDock(); },
           pullStarted: (): void => { this.startNavPullOut(); },
@@ -9351,8 +9853,13 @@ struct Index {
           .id('nav-dock-handle')
       }
 
-      if (this.undoVisible) {
+      if (this.undoVisible && this.immersivePane.length === 0) {
         this.UndoBar()
+      }
+
+      // v2.34 34.3/34.4：沉浸阅读浮层（提示胶囊 + 轻点出现的浮动工具）。
+      if (this.immersivePane.length > 0) {
+        this.ImmersiveReadingOverlay()
       }
     }
     .width('100%')
@@ -9360,6 +9867,187 @@ struct Index {
     .backgroundColor($r('app.color.bg_page'))
     // v2.34 34.1：工作区外壳双向延伸（含状态栏）；顶部内容由 Appbar / VaultSidebar 显式避让。
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+
+  /**
+   * v2.34 34.3/34.4：沉浸阅读浮层。挂载于 NoteWorkspaceShell 根 Stack 末位，
+   * 只在沉浸会话存在；自身不铺底色（正文保持可见），仅承载提示胶囊与轻点出现的浮动工具。
+   * 正文轻点切换工具的完整拦截由 34.5 在 ArkWeb 侧实现，本层先提供空白处点击通道。
+   */
+  @Builder
+  ImmersiveReadingOverlay() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 34.5：正文轻点（非交互位）由 ArkWeb 内捕获 click → onImmersiveChromeToggle 上抛，
+      // 本浮层根节点 HitTestMode.Transparent 不截获触摸，只承载上下胶囊，避免与 Web 双触发切换。
+      // 顶部浮动胶囊：退出 · 标题/字数/分钟 · 编辑；随 chrome 显隐。
+      Column() {
+        Row({ space: Space.s2 }) {
+          this.ImmersiveIconButton('back', '退出沉浸阅读', (): void => {
+            this.exitImmersiveReading(false);
+          })
+          Column() {
+            Text(this.noteTitleForPath(this.paneFilePath(this.immersivePane)))
+              .fontSize(FontSize.body2)
+              .fontWeight(Weight.medium)
+              .fontColor($r('app.color.snack_text'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+            Text(`${this.immersiveWordCount()} 字 · 约 ${this.immersiveReadingMinutes()} 分钟`)
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.snack_text'))
+              .opacity(0.72)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          .margin({ left: Space.s2, right: Space.s2 })
+          Text('编辑')
+            .fontSize(FontSize.body2)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .height(ImmersiveReading.chromeButton)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .borderRadius(Radius.control)
+            .textAlign(TextAlign.Center)
+            .onClick((): void => {
+              this.exitImmersiveReading(true);
+            })
+            .accessibilityText('退出沉浸并进入编辑')
+        }
+        .padding({ left: Space.s2, right: Space.s3, top: Space.s1, bottom: Space.s1 })
+        .borderRadius(Radius.full)
+        .backgroundColor($r('app.color.snack_bg'))
+        .margin({ top: this.statusBarClearanceVp() + Space.s2 })
+        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
+          offsetX: 0, offsetY: 0 })
+        .onTouch((event: TouchEvent): void => {
+          // 手指落在工具内期间暂停自动隐藏，抬起后重新计时（设计 §3.3）。
+          if (event.type === TouchType.Down) {
+            this.keepImmersiveChrome();
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.resumeImmersiveChromeTimer();
+          }
+        })
+      }
+      .width('100%')
+      .padding({ left: Space.s4, right: Space.s4 })
+      .opacity(this.immersiveChromeVisible ? 1 : 0)
+      .hitTestBehavior(this.immersiveChromeVisible ? HitTestMode.Default : HitTestMode.None)
+      .animation({ duration: Motion.durBase, curve: Motion.navCurve })
+
+      // 底部：进入提示胶囊（2.4s）与浮动工具胶囊（A−/进度/A+/主题），互不同时争抢注意。
+      Column() {
+        if (this.immersiveHintVisible) {
+          Text('轻点屏幕显示工具 · Esc 退出')
+            .fontSize(FontSize.body2)
+            .fontColor($r('app.color.snack_text'))
+            .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+            .borderRadius(Radius.full)
+            .backgroundColor($r('app.color.snack_bg'))
+            .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
+              offsetX: 0, offsetY: 0 })
+        }
+        Row({ space: Space.s3 }) {
+          this.ImmersiveZoomButton('A−', '缩小字号', (): void => {
+            this.stepImmersiveZoom(-ImmersiveReading.zoomStep);
+          })
+          Row({ space: Space.s2 }) {
+            Stack({ alignContent: Alignment.Start }) {
+              Column()
+                .width(ImmersiveReading.progressTrack)
+                .height(Space.s1)
+                .borderRadius(Radius.full)
+                .backgroundColor($r('app.color.snack_text'))
+                .opacity(0.28)
+              Column()
+                .width(ImmersiveReading.progressTrack * this.immersiveProgressPercent / 100)
+                .height(Space.s1)
+                .borderRadius(Radius.full)
+                .backgroundColor($r('app.color.snack_text'))
+            }
+            Text(`${this.immersiveProgressPercent}%`)
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.snack_text'))
+              .width(Space.s10)
+              .textAlign(TextAlign.Center)
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          this.ImmersiveZoomButton('A+', '放大字号', (): void => {
+            this.stepImmersiveZoom(ImmersiveReading.zoomStep);
+          })
+          this.ImmersiveIconButton('theme', '切换浅色或深色', (): void => {
+            this.toggleImmersiveTheme();
+          })
+        }
+        .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
+        .borderRadius(Radius.full)
+        .backgroundColor($r('app.color.snack_bg'))
+        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
+          offsetX: 0, offsetY: 0 })
+        .margin({ bottom: this.navClearanceVp() + Space.s4 })
+        .opacity(this.immersiveChromeVisible ? 1 : 0)
+        .hitTestBehavior(this.immersiveChromeVisible ? HitTestMode.Default : HitTestMode.None)
+        .animation({ duration: Motion.durBase, curve: Motion.navCurve })
+        .onTouch((event: TouchEvent): void => {
+          // 手指落在工具内期间暂停自动隐藏，抬起后重新计时（设计 §3.3）。
+          if (event.type === TouchType.Down) {
+            this.keepImmersiveChrome();
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.resumeImmersiveChromeTimer();
+          }
+        })
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: Space.s4, right: Space.s4 })
+      .justifyContent(FlexAlign.End)
+      .hitTestBehavior(HitTestMode.Transparent)
+    }
+    .width('100%')
+    .height('100%')
+    // 浮层只在沉浸期挂载；透明层不拦截长按选字（ArkWeb 自身手势优先级，34.5 复核）。
+    .hitTestBehavior(HitTestMode.Transparent)
+  }
+
+  /** 34.4 浮层图标按钮：深底胶囊内的 40vp 圆形点击区。 */
+  @Builder
+  ImmersiveIconButton(icon: string, label: string, onTap: () => void) {
+    Column() {
+      Icon(icon, ImmersiveReading.chromeIcon, $r('app.color.snack_text'))
+    }
+    .width(ImmersiveReading.chromeButton)
+    .height(ImmersiveReading.chromeButton)
+    .borderRadius(Radius.full)
+    .justifyContent(FlexAlign.Center)
+    .onClick((): void => {
+      onTap();
+      this.armImmersiveChromeTimer();
+    })
+    .accessibilityText(label)
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+  }
+
+  /** 34.4 浮层字号按钮：A−/A+ 文案按钮。 */
+  @Builder
+  ImmersiveZoomButton(label: string, tip: string, onTap: () => void) {
+    Text(label)
+      .fontSize(FontSize.body1)
+      .fontWeight(Weight.medium)
+      .fontColor($r('app.color.snack_text'))
+      .width(ImmersiveReading.chromeButton)
+      .height(ImmersiveReading.chromeButton)
+      .borderRadius(Radius.full)
+      .textAlign(TextAlign.Center)
+      .onClick((): void => {
+        onTap();
+        this.armImmersiveChromeTimer();
+      })
+      .accessibilityText(tip)
+      .accessibilityRole(AccessibilityRoleType.BUTTON)
   }
 
   @Builder
@@ -9370,7 +10058,9 @@ struct Index {
       }
       .width(this.notePaneWidth('left'))
       .height('100%')
-      .visibility(this.notePaneVisible('left') ? Visibility.Visible : Visibility.Hidden)
+      // v2.34 34.3：右栏沉浸时整列隐藏，宽度计算保持原状（退出即还原）。
+      .visibility(this.notePaneVisible('left') && this.immersivePane !== 'right'
+        ? Visibility.Visible : Visibility.Hidden)
 
       SplitHandle({
         enhanced: true,
@@ -9393,11 +10083,13 @@ struct Index {
         dragCancelled: (): void => { this.cancelContentDrag(); },
         resetRequested: (): void => { this.resetSplitLayout(); }
       })
-        .width(this.contentHandleVisible() ? Space.s4 : 0)
-        .margin(this.contentHandleVisible() ? { left: -Space.s2, right: -Space.s2 } : { left: 0, right: 0 })
+        .width(this.contentHandleVisible() && this.immersivePane.length === 0 ? Space.s4 : 0)
+        .margin(this.contentHandleVisible() && this.immersivePane.length === 0
+          ? { left: -Space.s2, right: -Space.s2 } : { left: 0, right: 0 })
         .zIndex(4)
-        .enabled(this.contentHandleVisible())
-        .visibility(this.contentHandleVisible() ? Visibility.Visible : Visibility.Hidden)
+        .enabled(this.contentHandleVisible() && this.immersivePane.length === 0)
+        .visibility(this.contentHandleVisible() && this.immersivePane.length === 0
+          ? Visibility.Visible : Visibility.Hidden)
         .id('content-split-handle')
 
       Column() {
@@ -9406,7 +10098,9 @@ struct Index {
       .width(this.notePaneWidth('right'))
       .height('100%')
       .enabled(this.notePaneWidth('right') !== 0)
-      .visibility(this.notePaneVisible('right') ? Visibility.Visible : Visibility.Hidden)
+      // v2.34 34.3：左栏沉浸时右列整列隐藏。
+      .visibility(this.notePaneVisible('right') && this.immersivePane !== 'left'
+        ? Visibility.Visible : Visibility.Hidden)
     }
     .width('100%')
     .height('100%')
@@ -9662,6 +10356,11 @@ struct Index {
             void this.openKnowledgeGraph(this.activeFilePath());
           })
       }
+      // v2.34 34.2：沉浸阅读入口（顶栏「⋯」当前笔记组，对激活栏生效）。
+      this.MobileMoreMenuItem('immersive', 'focus', '沉浸阅读',
+        this.activeFilePath().length > 0, (): void => {
+          this.enterImmersiveReading(this.activeNotePane());
+        })
       // v2.17 17.3：版本历史入口（「⋯」菜单，跟随激活栏，桌面 / 移动共用本菜单）。
       this.MobileMoreMenuItem('noteHistory', 'archive', '版本历史',
         this.activeFilePath().length > 0, (): void => {
@@ -10312,22 +11011,26 @@ struct Index {
           .backgroundColor($r('app.color.brand'))
           .hitTestBehavior(HitTestMode.None)
       }
-      if (this.experienceMode === 'professional' && this.rightFilePath.length > 0) {
+      // v2.34 34.3：沉浸阅读期间统一隐藏栏头/栏标题/反链/格式栏，浮工具由沉浸层承载。
+      if (this.experienceMode === 'professional' && this.rightFilePath.length > 0 &&
+        this.immersivePane !== 'right') {
         this.PaneHead({ pane: 'right' })
       }
-      this.PaneTitle({ pane: 'right' })
+      if (this.immersivePane !== 'right') {
+        this.PaneTitle({ pane: 'right' })
+      }
       if (this.rightFilePath.length > 0 && !this.rightEditing &&
-        this.backlinksExpanded && this.backlinksPane === 'right') {
+        this.backlinksExpanded && this.backlinksPane === 'right' && this.immersivePane !== 'right') {
         this.BacklinkPanel()
       }
       // v1.46 46.9：格式栏停靠内容区顶部 —— OFFSET_WITH_CARET 只保证光标可见，栏底停靠会被键盘盖住
       if (this.experienceMode === 'simple' && this.rightFilePath.length > 0 &&
-        this.simpleFormatBarVisible('right')) {
+        this.simpleFormatBarVisible('right') && this.immersivePane !== 'right') {
         this.SimpleFormatDock('right')
       }
       // v1.32 32.2：专业模式停靠格式栏 —— 仅源码编辑时出现，预览时隐藏
       if (this.experienceMode === 'professional' && this.rightEditing &&
-        this.rightFilePath.length > 0) {
+        this.rightFilePath.length > 0 && this.immersivePane !== 'right') {
         this.ProfFormatDock('right')
       }
       Stack({ alignContent: Alignment.Bottom }) {
@@ -10395,13 +11098,21 @@ struct Index {
           PreviewWebView({
             bridge: this.rightPreviewBridge,
             editable: this.simplePreviewEditable('right'),
-            // v1.30 30.5：该栏编辑聚焦时隐藏缩放控件，结束编辑恢复
-            zoomControlsVisible: this.rightFilePath.length > 0 &&
+            // v1.30 30.5：该栏编辑聚焦时隐藏缩放控件，结束编辑恢复；34.3 沉浸期统一隐藏
+            zoomControlsVisible: this.immersivePane !== 'right' && this.rightFilePath.length > 0 &&
               (this.experienceMode === 'simple' ? !this.rightSimpleTextFocus : !this.rightEditing),
+            themeOverride: this.immersiveThemeForPane('right'),
             componentId: 'note-right-preview-web',
             onReadAsset: (relPath: string): string => { return this.readVaultAsset(relPath); },
-            onScrollPositionChange: (top: number): void => {
+            onScrollPositionChange: (top: number, progressPercent?: number): void => {
               this.updateWorkspaceScroll('right', 'preview', top);
+              this.handleImmersiveScrollProgress('right', progressPercent);
+            },
+            onImageViewerStateChange: (open: boolean): void => {
+              this.handleImageViewerBars(open);
+            },
+            onImmersiveChromeToggle: (): void => {
+              this.toggleImmersiveChrome();
             },
             onReady: (): void => {
               if (!this.workspaceSessionRestoreStarted) {
@@ -10542,13 +11253,17 @@ struct Index {
   @Builder
   EditorPane(showHingeWarning: boolean) {
     Column() {
-      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0) {
+      // v2.34 34.3：沉浸入口已强制切预览，此栏沉浸时不可见，门控与预览栏保持一致。
+      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
+        this.immersivePane !== 'left') {
         this.PaneHead({ pane: 'left' })
       }
-      this.PaneTitle({ pane: 'left' })
+      if (this.immersivePane !== 'left') {
+        this.PaneTitle({ pane: 'left' })
+      }
       // v1.32 32.2 / v1.46 46.9：专业模式停靠格式栏 —— 仅源码编辑时出现，停靠内容区顶部
       if (this.experienceMode === 'professional' && this.smMode === 'edit' &&
-        this.currentFilePath.length > 0) {
+        this.currentFilePath.length > 0 && this.immersivePane !== 'left') {
         this.ProfFormatDock('left')
       }
 
@@ -10664,16 +11379,21 @@ struct Index {
   @Builder
   PreviewPane() {
     Column() {
-      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0) {
+      // v2.34 34.3：沉浸阅读期隐藏栏头/栏标题/反链/格式栏。
+      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
+        this.immersivePane !== 'left') {
         this.PaneHead({ pane: 'left' })
       }
-      this.PaneTitle({ pane: 'left' })
-      if (this.currentFilePath.length > 0 && this.backlinksExpanded && this.backlinksPane === 'left') {
+      if (this.immersivePane !== 'left') {
+        this.PaneTitle({ pane: 'left' })
+      }
+      if (this.currentFilePath.length > 0 && this.backlinksExpanded && this.backlinksPane === 'left' &&
+        this.immersivePane !== 'left') {
         this.BacklinkPanel()
       }
       // v1.30 30.1/30.2 / v1.46 46.9：简单模式停靠格式栏 —— 仅编辑聚焦时出现，停靠内容区顶部
       if (this.experienceMode === 'simple' && this.currentFilePath.length > 0 &&
-        this.simpleFormatBarVisible('left')) {
+        this.simpleFormatBarVisible('left') && this.immersivePane !== 'left') {
         this.SimpleFormatDock('left')
       }
       Stack() {
@@ -10681,15 +11401,23 @@ struct Index {
         PreviewWebView({
           bridge: this.previewBridge,
           editable: this.simplePreviewEditable('left'),
-          // v1.30 30.5：该栏编辑聚焦时隐藏缩放控件，结束编辑恢复
-          zoomControlsVisible: this.currentFilePath.length > 0 &&
+          // v1.30 30.5：该栏编辑聚焦时隐藏缩放控件，结束编辑恢复；34.3 沉浸期统一隐藏
+          zoomControlsVisible: this.immersivePane !== 'left' && this.currentFilePath.length > 0 &&
             (this.experienceMode === 'simple' ? !this.leftSimpleTextFocus : this.smMode === 'preview'),
+          themeOverride: this.immersiveThemeForPane('left'),
           componentId: 'note-left-preview-web',
           onReadAsset: (relPath: string): string => {
             return this.readVaultAsset(relPath);
           },
-          onScrollPositionChange: (top: number): void => {
+          onScrollPositionChange: (top: number, progressPercent?: number): void => {
             this.updateWorkspaceScroll('left', 'preview', top);
+            this.handleImmersiveScrollProgress('left', progressPercent);
+          },
+          onImageViewerStateChange: (open: boolean): void => {
+            this.handleImageViewerBars(open);
+          },
+          onImmersiveChromeToggle: (): void => {
+            this.toggleImmersiveChrome();
           },
           onReady: (): void => {
             if (!this.workspaceSessionRestoreStarted) {

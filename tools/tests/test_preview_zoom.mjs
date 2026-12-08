@@ -63,8 +63,9 @@ test('zoom controls fade during scrolling, remain visible while focused, and can
   assert.match(previewSource, /setPreviewZoomControlsVisible\(visible: boolean\): void/)
   // v1.30 30.5：缩放控件在“有文件打开”前提下按模式分支——
   // 简单模式编辑聚焦（simpleTextFocus）时隐藏、结束编辑恢复；专业模式维持编辑期隐藏。
-  assert.match(indexSource, /zoomControlsVisible: this\.rightFilePath\.length > 0 &&\s*\(this\.experienceMode === 'simple' \? !this\.rightSimpleTextFocus : !this\.rightEditing\)/)
-  assert.match(indexSource, /zoomControlsVisible: this\.currentFilePath\.length > 0 &&\s*\(this\.experienceMode === 'simple' \? !this\.leftSimpleTextFocus : this\.smMode === 'preview'\)/)
+  // v2.34 34.3：沉浸阅读期该栏缩放控件统一隐藏（前置 immersivePane !== pane）。
+  assert.match(indexSource, /zoomControlsVisible: this\.immersivePane !== 'right' && this\.rightFilePath\.length > 0 &&\s*\(this\.experienceMode === 'simple' \? !this\.rightSimpleTextFocus : !this\.rightEditing\)/)
+  assert.match(indexSource, /zoomControlsVisible: this\.immersivePane !== 'left' && this\.currentFilePath\.length > 0 &&\s*\(this\.experienceMode === 'simple' \? !this\.leftSimpleTextFocus : this\.smMode === 'preview'\)/)
 })
 
 test('left and right preview bridges retain independent zoom values across WebView rebinding', async () => {

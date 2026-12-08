@@ -93,6 +93,10 @@ function createHarness(overrides = {}) {
     activePane: 'left',
     referenceVisible: true,
     moreMenuOpen: true,
+    // v2.34 34.2：onBackPress 最前置沉浸消费与栏「⋯」菜单需要这两个字段。
+    immersivePane: '',
+    immersiveChromeVisible: false,
+    paneMoreMenuPane: '',
     agentHamburgerSeq: 0,
     activePaneChanges: [],
     singleLandscape: false,

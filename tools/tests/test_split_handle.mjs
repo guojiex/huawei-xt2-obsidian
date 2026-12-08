@@ -22,7 +22,8 @@ test('expanded touch and mouse regions do not change note or Agent layout widths
   assert.match(tokens, /splitTouchHitW: number = 36/);
   assert.match(tokens, /splitMouseHitW: number = 24/);
   assert.match(index, /\.width\(Space\.s4 \* this\.noteNavigationProgress\(\)\)/);
-  assert.match(index, /\.width\(this\.contentHandleVisible\(\) \? Space\.s4 : 0\)/);
+  // v2.34 34.3：沉浸阅读时分隔把手一并隐藏，条件追加 immersivePane.length === 0。
+  assert.match(index, /\.width\(this\.contentHandleVisible\(\) && this\.immersivePane\.length === 0 \? Space\.s4 : 0\)/);
 
   const agentCalls = agent.match(/SplitHandle\(\{[\s\S]*?\}\)/g) ?? [];
   assert.equal(agentCalls.length, 2);
@@ -43,8 +44,8 @@ test('zero-width handles clip their grip so a collapsed sidebar hides the nav ha
   assert.match(splitHandle, /\.clip\(true\)/);
   // 外部 .width(0) 只作用于包装节点，内部根 Stack 固定 16vp 会溢出绘制，
   // clip 裁不到——显隐必须走 visibility（递归隐藏子树，2026-11-07 双屏实测）。
-  assert.match(index, /\.visibility\(this\.noteNavigationProgress\(\) > 0 \? Visibility\.Visible : Visibility\.Hidden\)/);
-  assert.match(index, /\.visibility\(this\.contentHandleVisible\(\) \? Visibility\.Visible : Visibility\.Hidden\)/);
+  assert.match(index, /\.visibility\(this\.noteNavigationProgress\(\) > 0 && this\.immersivePane\.length === 0\s*\n\s*\? Visibility\.Visible : Visibility\.Hidden\)/);
+  assert.match(index, /\.visibility\(this\.contentHandleVisible\(\) && this\.immersivePane\.length === 0\s*\n\s*\? Visibility\.Visible : Visibility\.Hidden\)/);
   assert.match(index, /\.width\(Space\.s4 \* this\.noteNavigationProgress\(\)\)/);
   // 仪器化 UI 回归（UiLaunch.split_handle_hidden_when_sidebar_collapsed）按 id 定位
   assert.match(index, /\.id\('nav-split-handle'\)/);

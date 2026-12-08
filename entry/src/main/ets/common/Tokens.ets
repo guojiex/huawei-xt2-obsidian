@@ -237,6 +237,32 @@ export class Motion {
   static readonly snack: number = 5000;
 }
 
+/**
+ * v2.34 沉浸阅读（34.2–34.5）：时长 / 缩放 / 阅读速率常量。
+ * 数值真源：docs/prototype/v2/沉浸阅读设计.md §3.2/§3.3 与原型 index.html enterImmersive。
+ */
+export class ImmersiveReading {
+  /** 进入提示「轻点屏幕显示工具 · Esc 退出」显示时长（ms，设计 §3.2 约 2.4 秒）。 */
+  static readonly hintDurationMs: number = 2400;
+  /** 浮动工具无操作自动隐藏时长（ms，设计 §3.3 3.5 秒）。 */
+  static readonly chromeAutoHideMs: number = 3500;
+  /** 阅读缩放上下限（与 PreviewWebView PREVIEW_ZOOM_MIN/MAX 同源，50%–200%）。 */
+  static readonly zoomMin: number = 50;
+  static readonly zoomMax: number = 200;
+  /** A−/A+ 步进档位（%）：与原型 setPreviewZoomPercent 预设对齐。 */
+  static readonly zoomStep: number = 25;
+  /** 预计阅读时长速率（字 / 分钟，设计 §3.3）。 */
+  static readonly wordsPerMinute: number = 400;
+  /** 正文限行宽（vp，原型 --reading-width 760，对齐 Size.contentMaxW）。 */
+  static readonly readingMaxWidth: number = 760;
+  /** 浮层图标 / 字号按钮方形点击区（vp，≥ Size.touch 视觉 40 档，原型 ic-btn 40px）。 */
+  static readonly chromeButton: number = 40;
+  /** 浮层图标视觉尺寸（vp，Icon name 24 viewBox）。 */
+  static readonly chromeIcon: number = 20;
+  /** 底部胶囊阅读进度轨道宽（vp，原型 ic-bar 120px 档）。 */
+  static readonly progressTrack: number = 120;
+}
+
 /** 正文行高（v2 --leading：1.85） */
 export const LINE_HEIGHT_BODY: number = 1.85; // v2 --leading
 

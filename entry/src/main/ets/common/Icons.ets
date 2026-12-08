@@ -133,6 +133,12 @@ const P_OCR: string = 'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M9 11h6M9 15h4';
 const P_ENHANCE: string =
   'M4 20L13 11M16.5 3.5v4M14.5 5.5h4M20 11.5v3M18.5 13h3M9 2l0.9 2.1L12 5l-2.1 0.9L9 8l-0.9-2.1L6 5l2.1-0.9Z';
 
+/**
+ * 沉浸阅读主题切换（v2.34 34.4）：月牙（Feather moon 同款 24 viewBox 路径），
+ * 自绘兜底，未在 SYMBOLS 登记 sys.symbol（硬约束 18：未核实不编造资源 id）。
+ */
+const P_THEME: string = 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z';
+
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -235,6 +241,8 @@ function pathOf(name: string): string {
     return P_OCR;
   } else if (name === 'enhance') {
     return P_ENHANCE;
+  } else if (name === 'theme') {
+    return P_THEME;
   }
   return '';
 }

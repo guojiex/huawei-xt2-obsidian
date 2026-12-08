@@ -380,7 +380,9 @@ class PreviewNativeProxy {
   shareCaptureHandler: (payload: string) => void = (payload: string) => {};
   wikiLinkClickHandler: (targetB64: string) => void = (_targetB64: string) => {};
   vaultLinkClickHandler: (hrefEncoded: string) => void = (_hrefEncoded: string) => {};
-  workspaceScrollHandler: (top: number) => void = (_top: number) => {};
+  workspaceScrollHandler: (top: number, progressPercent?: number) => void = (_top: number) => {};
+  /** v2.34 34.5：沉浸阅读正文轻点（非交互位）→ 原生切换浮动工具显隐。 */
+  immersiveChromeToggleHandler: () => void = () => {};
   editableContentHandler: (contentB64: string) => void = (_contentB64: string) => {};
   editableContentRequestHandler: (id: number, contentB64: string) => void = (_id: number, _contentB64: string) => {};
   compositionHandler: (state: string) => void = (_state: string) => {};
@@ -434,8 +436,12 @@ class PreviewNativeProxy {
     this.vaultLinkClickHandler(hrefEncoded);
   }
 
-  onWorkspaceScroll(top: number): void {
-    this.workspaceScrollHandler(top);
+  onWorkspaceScroll(top: number, progressPercent?: number): void {
+    this.workspaceScrollHandler(top, progressPercent);
+  }
+
+  onImmersiveChromeToggle(): void {
+    this.immersiveChromeToggleHandler();
   }
 
   onEditableContentChange(contentB64: string): void {
@@ -634,6 +640,11 @@ class PreviewImpl {
     this.enqueue(`window.__mdpreview.setEditable(${editable})`);
   }
 
+  /** v2.34 34.5：沉浸阅读只读模式（Web 侧独立标记，不改 editable）。 */
+  setImmersiveReading(active: boolean): void {
+    this.enqueue(`window.__mdpreview.setImmersiveReading(${active})`);
+  }
+
   setPreviewZoomPercent(percent: number): void {
     this.enqueue(`window.__mdpreview.setPreviewZoomPercent(${normalizePreviewZoomPercent(percent)})`);
   }
@@ -650,6 +661,11 @@ class PreviewImpl {
   /** v1.30 30.4：完成编辑 —— Web 侧 blur 当前可编辑块并通知失焦（收键盘 + 收停靠栏） */
   finishSimpleEditing(): void {
     this.enqueue('window.__mdpreview.finishSimpleEditing()');
+  }
+
+  /** v2.34 34.4：沉浸阅读「编辑」退出 —— 简单模式聚焦首个可编辑块 */
+  focusFirstEditableBlock(): void {
+    this.enqueue('window.__mdpreview.focusFirstEditableBlock()');
   }
 
   /** Aa 面板避让系统选区 UI：清 DOM 选区（隐藏手柄/胶囊菜单），Web 侧保留编辑选区 */
@@ -866,6 +882,8 @@ export class PreviewBridge {
   private theme: string = 'light';
   private previewZoomPercent: number = 100;
   private zoomControlsVisible: boolean = false;
+  /** v2.34 34.5：沉浸只读态，impl 重绑（Web 重建）时重放。 */
+  private immersive: boolean = false;
   private captureWaiters: Map<number, CaptureWaiter> = new Map<number, CaptureWaiter>();
   private nextCaptureId: number = 1;
   private contentWaiters: Map<number, ContentWaiter> = new Map<number, ContentWaiter>();
@@ -885,6 +903,7 @@ export class PreviewBridge {
     impl.setNoteDir(this.noteDir);
     impl.setTheme(this.theme);
     impl.setEditable(this.editable);
+    impl.setImmersiveReading(this.immersive);
     impl.setPreviewZoomPercent(this.previewZoomPercent);
     impl.setPreviewZoomControlsVisible(this.zoomControlsVisible);
     if (this.hasContent) {
@@ -948,6 +967,12 @@ export class PreviewBridge {
     this.impl?.setEditable(editable);
   }
 
+  /** v2.34 34.5：沉浸只读态（与 editable 独立，Web 重建后由 bind 重放）。 */
+  setImmersiveReading(active: boolean): void {
+    this.immersive = active;
+    this.impl?.setImmersiveReading(active);
+  }
+
   setPreviewZoomPercent(percent: number): void {
     this.previewZoomPercent = normalizePreviewZoomPercent(percent);
     this.impl?.setPreviewZoomPercent(this.previewZoomPercent);
@@ -955,6 +980,11 @@ export class PreviewBridge {
 
   rememberPreviewZoomPercent(percent: number): void {
     this.previewZoomPercent = normalizePreviewZoomPercent(percent);
+  }
+
+  /** v2.34 34.4：沉浸阅读进入时读取该栏当前缩放，作为底部 A−/A+ 步进起点。 */
+  currentPreviewZoomPercent(): number {
+    return this.previewZoomPercent;
   }
 
   setPreviewZoomControlsVisible(visible: boolean): void {
@@ -969,6 +999,11 @@ export class PreviewBridge {
   /** v1.30 30.4：完成编辑（简单模式停靠格式栏的「完成编辑」按钮） */
   finishSimpleEditing(): void {
     this.impl?.finishSimpleEditing();
+  }
+
+  /** v2.34 34.4：沉浸阅读「编辑」退出 —— 简单模式聚焦首个可编辑块（由预览 Web 侧承接） */
+  focusFirstEditableBlock(): void {
+    this.impl?.focusFirstEditableBlock();
   }
 
   /** Aa 面板避让系统选区 UI：清 DOM 选区（隐藏手柄/胶囊菜单），Web 侧保留编辑选区 */
@@ -1232,8 +1267,12 @@ export struct PreviewWebView {
   onWikiLinkClick: (target: string) => void = (_target: string) => {};
   /** 库内普通 Markdown 链接点击回调，参数为链接目标原文（含 ./ ../ 或百分号编码）。 */
   onVaultLinkClick: (href: string) => void = (_href: string) => {};
-  /** Web 预览视口滚动位置；只上报数字，不传递笔记内容。 */
-  onScrollPositionChange: (top: number) => void = (top: number) => {};
+  /** Web 预览视口滚动位置；只上报数字，不传递笔记内容。第二参为 0–100 阅读进度（v2.34 34.4）。 */
+  onScrollPositionChange: (top: number, progressPercent?: number) => void = (top: number) => {};
+  /** v2.34 34.6：Web 内图片查看器开合（'open'/'closed'），父级据此成对控制场景级系统栏。 */
+  onImageViewerStateChange: (open: boolean) => void = (_open: boolean) => {};
+  /** v2.34 34.5：沉浸阅读中轻点正文非交互位，父级切换浮动工具显隐。 */
+  onImmersiveChromeToggle: () => void = () => {};
   /** Web 页面桥接就绪。 */
   onReady: () => void = () => {};
   onEditableContentChange: (content: string) => void = (_content: string) => {};
@@ -1318,7 +1357,12 @@ export struct PreviewWebView {
     // v1.94 94.3：交出 controller 句柄，供父级调 ArkWeb 官方 createPdf 生成矢量 PDF。
     this.onControllerReady(this.controller);
     this.proxy.imageViewerChangeHandler = (state: string): void => {
-      this.bridge.setImageViewerOpen(state === 'open');
+      const open: boolean = state === 'open';
+      this.bridge.setImageViewerOpen(open);
+      this.onImageViewerStateChange(open);
+    };
+    this.proxy.immersiveChromeToggleHandler = (): void => {
+      this.onImmersiveChromeToggle();
     };
     this.proxy.shareCaptureHandler = (payload: string): void => {
       this.bridge.handleShareCaptureResult(payload);
@@ -1333,8 +1377,8 @@ export struct PreviewWebView {
         hilog.warn(PREVIEW_DOMAIN, PREVIEW_TAG, '库内链接点击参数解码失败');
       }
     };
-    this.proxy.workspaceScrollHandler = (top: number): void => {
-      this.onScrollPositionChange(top);
+    this.proxy.workspaceScrollHandler = (top: number, progressPercent?: number): void => {
+      this.onScrollPositionChange(top, progressPercent);
     };
     this.proxy.editableContentHandler = (contentB64: string): void => {
       this.bridge.handleEditableContentChange(contentB64);
@@ -1509,6 +1553,7 @@ export struct PreviewWebView {
     try {
       this.controller.registerJavaScriptProxy(this.proxy, '__arkts',
         ['readAsset', 'onImageViewerChange', 'onShareCaptureResult', 'onWikiLinkClick', 'onVaultLinkClick', 'onWorkspaceScroll',
+          'onImmersiveChromeToggle',
           'onEditableContentChange', 'onEditableContent', 'onCompositionChange', 'onLockedContentTap',
           'onLockedBlockSelection', 'onPreviewZoomChange', 'onCodeBlockEdit', 'onTableActionMessage',
           'onCodeBlockEditingChange',
