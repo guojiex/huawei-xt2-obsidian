@@ -290,6 +290,9 @@ const SYMBOLS: Record<string, Resource> = {
   'doc': $r('sys.symbol.doc'),
   'note': $r('sys.symbol.doc_text'),
   'plus': $r('sys.symbol.plus'),
+  // 2026-12-09 修复：SYMBOLS 表历史遗漏 minus（v2.13 起 ZoomOutBtn 直连 SymbolGlyph 渲染空白）。
+  // id 125831484 已核自本机 SDK sysResource.js symbol 段（J-2 流程），与 plus(125831481) 相邻。
+  'minus': $r('sys.symbol.minus'),
   'rename': $r('sys.symbol.square_and_pencil'),
   'move': $r('sys.symbol.move'),
   'trash': $r('sys.symbol.trash'),
