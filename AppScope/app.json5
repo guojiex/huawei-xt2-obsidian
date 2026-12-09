@@ -14,6 +14,12 @@
     // v1.10 系统字号：字体跟随系统缩放（fp 字号），应用级钳制上限 1.75
     // （适老化指南建议值，schema 见 SDK toolchains/modulecheck/configuration.json）。
     // 依据见 docs/harmonyos/api_notes.md AA1。
-    "configuration": "$profile:configuration"
+    "configuration": "$profile:configuration",
+    // v2.38 华为云空间协同（Core File Kit）系统总开关：schema 见 SDK
+    // toolchains/modulecheck/app.json（app 级布尔键，默认 false），只作用于
+    // context.cloudFileDir 子树，现有沙箱 / 外部 / Git 库根均不在其内（AN1/AN2）。
+    // 这是系统层清单键；应用层特性开关 CloudFeature.cloudSyncFeatureEnabled 仍默认
+    // false，未通过 38.6 真机探针前没有任何代码访问 cloudFileDir，本键处于「声明不使用」态。
+    "cloudFileSyncEnabled": true
   }
 }
