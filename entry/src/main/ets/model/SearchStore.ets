@@ -136,6 +136,16 @@ export interface SearchStore {
   /** v2.11 211.1：某标签（tagKey 小写）命中的笔记路径（库内相对路径）。 */
   pathsForTag(vaultKey: string, tagKey: string): Promise<string[]>;
 
+  /**
+   * 冷启动优化 P3（2026-12-09）：读某库上一次成功聚合的标签快照（search_meta 键值，
+   * JSON 字符串）。无快照 / 解析失败返回 null。快照只是首帧占位缓存，随后的
+   * tagCounts 真实聚合结果会覆盖它；不得把快照当准确数据参与过滤。
+   */
+  getTagSnapshot(vaultKey: string): Promise<TagCountRow[] | null>;
+
+  /** 冷启动优化 P3：写标签快照（覆盖式）。失败由调用方吞掉，不影响主流程。 */
+  putTagSnapshot(vaultKey: string, rows: TagCountRow[]): Promise<void>;
+
   /** 删除某库全部索引数据（40.9 删库/清理）。 */
   clearVault(vaultKey: string): Promise<void>;
 

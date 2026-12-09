@@ -269,10 +269,53 @@ export class FullTextSearchService {
         await FullTextSearchService.ensureReconciled(store, registry, vaultKey, vaultId,
           silentProgress);
       }
-      return await store.tagCounts(vaultKey);
+      const rows: TagCountRow[] = await store.tagCounts(vaultKey);
+      // P3：真实聚合成功后回写快照，供下次冷启动首帧占位（fire-and-forget，失败静默）。
+      FullTextSearchService.cacheTagSnapshot(store, vaultKey, rows);
+      return rows;
     } catch (error) {
       // 索引只是缓存：失败返回空集，标签分区隐藏，不阻塞侧栏。
       return [];
+    }
+  }
+
+  /**
+   * 冷启动优化 P3：读上一次成功聚合的标签快照，供首帧先渲染占位。索引未就绪
+   * （建库 / 对账耗时长）时调用方先用它填充标签面板，真实聚合完成后再覆盖。
+   * 任何失败一律 null：调用方回退到空面板，不编造数据。
+   */
+  static async cachedTagCounts(registry: SearchVaultRegistry, vaultId: string): Promise<TagCountRow[] | null> {
+    if (FullTextSearchService.backupRestorePaused) {
+      return null;
+    }
+    const store: SearchStore | null = FullTextSearchService.store;
+    if (store === null || FullTextSearchService.storeReady === null) {
+      return null;
+    }
+    let vaultKey: string = '';
+    try {
+      vaultKey = registry.vaultKeyOf(vaultId);
+    } catch (error) {
+      vaultKey = '';
+    }
+    if (vaultKey === '' || FullTextSearchService.discardedKeys.has(vaultKey)) {
+      return null;
+    }
+    try {
+      await FullTextSearchService.storeReady;
+      return await store.getTagSnapshot(vaultKey);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** P3：快照回写不 await、不抛，绝不拖慢 / 打断真实聚合返回。 */
+  private static cacheTagSnapshot(store: SearchStore, vaultKey: string, rows: TagCountRow[]): void {
+    try {
+      const p: Promise<void> = store.putTagSnapshot(vaultKey, rows);
+      p.then((): void => {}, (): void => {});
+    } catch (error) {
+      // 快照只是缓存：写失败静默忽略。
     }
   }
 
@@ -444,7 +487,7 @@ export class FullTextSearchService {
           return;
         }
         const row: SearchPendingRow = rows[i];
-        const failKey: string = vaultKey + ' ' + row.path;
+        const failKey: string = vaultKey + '\u0000' + row.path;
         try {
           await FullTextSearchService.processPendingPath(store, access, vaultKey, row.path,
             row.generation);

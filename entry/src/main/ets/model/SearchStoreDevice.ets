@@ -214,6 +214,55 @@ class RelationalSearchStore implements SearchStore {
     return paths;
   }
 
+  /**
+   * 冷启动优化 P3：标签快照读自 search_meta（键 'tagsnapshot:'+vaultKey）。
+   * 只信结构完整的数组（每项都有字符串 tag/tagKey 与数字 noteCount），其余视为无快照。
+   */
+  async getTagSnapshot(vaultKey: string): Promise<TagCountRow[] | null> {
+    const rs: relationalStore.ResultSet = await this.requireDb().querySql(
+      'SELECT value FROM search_meta WHERE key = ?', ['tagsnapshot:' + vaultKey]);
+    let raw: string = '';
+    let found: boolean = false;
+    if (rs.goToNextRow()) {
+      raw = rs.getString(0);
+      found = true;
+    }
+    rs.close();
+    if (!found || raw.length === 0) {
+      return null;
+    }
+    try {
+      const parsed: Object = JSON.parse(raw) as Object;
+      if (!Array.isArray(parsed)) {
+        return null;
+      }
+      const rows: TagCountRow[] = [];
+      const arr = parsed as Object[];
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i] as Record<string, Object>;
+        const tag: Object = item['tag'];
+        const tagKey: Object = item['tagKey'];
+        const noteCount: Object = item['noteCount'];
+        if (typeof tag !== 'string' || typeof tagKey !== 'string' || typeof noteCount !== 'number') {
+          return null;
+        }
+        rows.push({ tag: tag as string, tagKey: tagKey as string, noteCount: noteCount as number });
+      }
+      return rows;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** 冷启动优化 P3：标签快照覆盖写进 search_meta；走串行写链，不阻塞读路径。 */
+  putTagSnapshot(vaultKey: string, rows: TagCountRow[]): Promise<void> {
+    return this.enqueue((): Promise<void> => {
+      return this.requireDb().executeSql(
+        'INSERT OR REPLACE INTO search_meta (key, value) VALUES (?, ?)',
+        ['tagsnapshot:' + vaultKey, JSON.stringify(rows)]);
+    });
+  }
+
   clearVault(vaultKey: string): Promise<void> {
     return this.enqueue((): Promise<void> => this.clearVaultLocked(vaultKey));
   }
@@ -469,6 +518,8 @@ class RelationalSearchStore implements SearchStore {
       await db.executeSql('DELETE FROM search_pending WHERE vault_key = ?', [vaultKey]);
       await db.executeSql('DELETE FROM search_tags WHERE vault_key = ?', [vaultKey]);
       await db.executeSql('DELETE FROM search_vaults WHERE vault_key = ?', [vaultKey]);
+      // P3：删库连带清掉标签快照，避免孤儿占位数据。
+      await db.executeSql('DELETE FROM search_meta WHERE key = ?', ['tagsnapshot:' + vaultKey]);
       db.commit();
     } catch (error) {
       db.rollBack();
