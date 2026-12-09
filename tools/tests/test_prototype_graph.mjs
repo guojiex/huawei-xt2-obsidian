@@ -33,11 +33,18 @@ test('graph page gains an immersive full-screen section with header, tabs, searc
   assert.match(section, /id="graphFilters" aria-label="图谱筛选"/);
   assert.match(section, /data-graph-depth="1"/);
   assert.match(section, /data-graph-depth="2"/);
-  assert.match(section, /id="graphOrphans"[^>]*>孤立笔记</);
-  assert.match(section, /id="graphLabels"[^>]*>全部标题</);
-  assert.match(section, /id="graphCosmos"[^>]*aria-pressed="true"[^>]*>星图</);
-  assert.match(section, /id="graphReplay"/);
-  assert.match(section, /id="graphLegend"/);
+  // v2.37：三个开关由横排 chip 整改为竖排 Switch 行（对齐原生 OptionRow），input 保留原 id。
+  assert.match(section, /<input type="checkbox" role="switch" id="graphOrphans" checked[^>]*>/);
+  assert.match(section, /<label class="graph-option-row" for="graphOrphans"><span>孤立笔记<\/span>/);
+  assert.match(section, /<input type="checkbox" role="switch" id="graphLabels"[^>]*>/);
+  assert.match(section, /<label class="graph-option-row" for="graphLabels"><span>全部标题<\/span>/);
+  assert.match(section, /<input type="checkbox" role="switch" id="graphCosmos" checked[^>]*>/, 'cosmos switch defaults on to match graphCosmos=true');
+  assert.match(section, /<label class="graph-option-row" for="graphCosmos"[^>]*><span>星图外观<\/span>/);
+  assert.doesNotMatch(section, /graph-sep/, 'v2.37 removes the vertical separator between chips');
+  assert.doesNotMatch(section, /class="graph-chip/, 'v2.37 removes the horizontal chip buttons');
+  assert.match(section, /class="graph-option-row graph-replay-row" id="graphReplay"/);
+  assert.match(section, /id="graphLegend"[^>]*aria-label="按文件夹筛选"/);
+  assert.match(section, /<p class="graph-legend-title">文件夹<\/p><div class="graph-legend-chips"><\/div>/, 'legend becomes its own card with a caption');
   assert.match(section, /id="graphMinimap"/);
   assert.match(section, /id="graphZoomIn"/);
   assert.match(section, /id="graphZoomOut"/);
@@ -108,6 +115,8 @@ function fixture(initial = {}) {
         toggle(k, on) { const want = on === undefined ? !this.values.has(k) : !!on; if (want) this.values.add(k); else this.values.delete(k); return want; },
       },
       querySelectorAll() { return []; },
+      // v2.37：renderGraphChrome 把文件夹按钮渲染进 .graph-legend-chips 子容器，桩返回带 innerHTML/querySelectorAll 的最小元素。
+      querySelector() { return get('graphLegendChips'); },
       setAttribute(k, v) { this.attrs[k] = v; },
       focus() {},
       addEventListener() {},

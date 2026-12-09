@@ -780,6 +780,17 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 
 > **状态（2026-12-09）**：AR-01–AR-07 七条已全部本地实现并随 v2.35 提交（35.1/35.2/35.4 同提交，35.3 / 35.5 / 35.6 / 35.7 各自独立提交；另含一个 v2.13 遗留的缩放轨道减号空白修复）。`test_knowledge_graph.mjs` 62/62 全绿、全仓 Node 零新增回归、debug 签名 HAP 构建通过；API26 模拟器与 XT2 真机验收待用户，各条未验清单见 [v2.35 需求文档 §6](releases/v2.35/需求文档.md)。
 
+## AS. 知识图谱「显示选项」面板设计稿反向对齐原生（2026-12-09）
+
+背景：用户在 XT2 真机比对设计稿（`docs/prototype/v2/index.html`）与原生后判定，知识图谱左下「显示选项」**原生形态更好看**——原生经 [v2.30](#ap-知识图谱显示选项开关状态不刷新并整改为-switch2026-12-07) 已把三个开关整改为系统 `ToggleType.Switch` 竖排卡片行（`OptionRow` 左标签右 Switch、行高 48vp、透明底），文件夹图例独立成第二张卡片；而设计稿仍停留在 v2.13 的横排文字 chip（`button.graph-chip[aria-pressed]` + `.graph-sep` 竖分隔线，开关、深度分段、生长回放挤在同一条横排浮层）。用户拍板**设计稿向原生看齐**，独立开 v2.37，只改原型与原型契约测试，原生零改动。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AS-01 | 设计稿 `#graphFilters` 横排 chip 改竖排 Switch 卡片：`graphOrphans/graphLabels/graphCosmos` 三个 button 改为 `.graph-option-row`（左标签右复用 `.settings-switch` 的隐藏 checkbox+track，id 保留、改听 `change`），删除 `.graph-sep`；`graphDepth` 保留为面板首行（仍 hidden 机制）；`graphReplay` 改整行「生长回放 / 播放」行；`renderGraphChrome` 改刷新 `checked` 而非 `aria-pressed`；状态变量、默认值、筛选与渲染管线零改动 | 分配 [v2.37](releases/v2.37/需求文档.md)（3.1） |
+| AS-02 | `#graphLegend` 拆为独立第二张浮层卡片（自带底色边框、caption「文件夹」标题、内部 wrap），与选项卡左下垂直堆叠且不压右下 v2.31 缩放轨道；文件夹按钮 `aria-pressed`/onclick 筛选逻辑、phone 态隐藏规则不变 | 分配 [v2.37](releases/v2.37/需求文档.md)（3.2） |
+| AS-03 | `test_prototype_graph.mjs` 结构断言改写：id 存在性保留，chip 文字正则改 checkbox+switch 行形态、`graphCosmos` 首帧断言改 `checked`，新增 `.graph-sep` 已删除与开关行/图例标题断言；fixture vm 行为测试（孤立隐藏、文件夹空态）保持通过；全仓 Node 回归与 HEAD `80f86eb6` 基线比对零新增 | 分配 [v2.37](releases/v2.37/需求文档.md)（3.3） |
+| AS-04 | `关系图谱设计.md` 增补 v2.37 对齐记录（§9 与 §8 表格 :114 加注）；硬约束 17 只引用既有 token、不新增色值尺寸；纯原型改动无 HAP 构建、无真机验收（原生 v2.30 Switch 已由 AP-03 XT2 实测） | 分配 [v2.37](releases/v2.37/需求文档.md)（3.4） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
