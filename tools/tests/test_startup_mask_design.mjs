@@ -91,8 +91,18 @@ test('entrance is staggered and holds until the choreography finishes, then one 
   assert.match(mask, /function splitQuoteLines\(text: string\): string\[\] \{/);
   assert.match(mask, /ForEach\(this\.nameChars/);
   assert.match(mask, /ForEach\(this\.quoteLineChars/);
-  assert.match(mask, /private revealNameChar\(index: number\): void \{/);
-  assert.match(mask, /private revealQuoteChar\(index: number\): void \{/);
+  // 冷启动 P2（2026-12-09）：逐字定时器（revealNameChar/revealQuoteChar + 每字 setTimeout）
+  // 重构为两个标量进度态 + 单条 animateTo，每字 alpha 由 alpha 推导函数按错峰间隔还原，
+  // 视觉节奏（nameCharInterval/quoteCharInterval/charEnterDur）保持一致、rerender 次数大降。
+  assert.ok(!mask.includes('revealNameChar'), 'P2: per-char reveal timers replaced by progress state');
+  assert.ok(!mask.includes('revealQuoteChar'), 'P2: per-char reveal timers replaced by progress state');
+  assert.match(mask, /private playNameReveal\(\): void \{/);
+  assert.match(mask, /private playQuoteReveal\(\): void \{/);
+  assert.match(mask, /private nameCharAlpha\(index: number\): number \{/);
+  assert.match(mask, /private quoteCharAlpha\(globalIndex: number\): number \{/);
+  // 推导仍以各自错峰间隔 + 单字入场窗还原虚拟时间，保证逐字节奏未被改成整体淡入。
+  assert.match(mask, /this\.nameProgress \* span - index \* Startup\.nameCharInterval/);
+  assert.match(mask, /this\.quoteProgress \* span - globalIndex \* Startup\.quoteCharInterval/);
 });
 
 test('Index mounts the mask persistently and keeps the old plain cover removed (41.4)', () => {
@@ -207,8 +217,9 @@ test('v1.64 prototype CSS parity: serif subset, de-blur entrance, quote mark and
   // 去模糊浮现：图标 + 品牌名逐字 + 名言逐字（原型 startup-in 的 filter:none）
   assert.match(mask, /\.blur\(this\.iconBlur\)/);
   assert.match(mask, /@State private iconBlur: number = Startup\.iconEnterFromBlur;/);
-  assert.match(mask, /\.blur\(\(1 - this\.nameCharOpacity\[index\]\) \* Startup\.nameCharBlur\)/);
-  assert.match(mask, /\.blur\(\(1 - this\.quoteCharOpacity\[/);
+  // P2：逐字不透明度从数组改为 nameCharAlpha/quoteCharAlpha 推导，模糊链路表达式保持等价。
+  assert.match(mask, /\.blur\(\(1 - this\.nameCharAlpha\(index\)\) \* Startup\.nameCharBlur\)/);
+  assert.match(mask, /\.blur\(\(1 - this\.quoteCharAlpha\(/);
   for (const c of ['iconEnterFromBlur', 'nameCharBlur', 'quoteCharBlur']) {
     assert.match(tokens, new RegExp(`static readonly ${c}: number = \\d+;`));
   }

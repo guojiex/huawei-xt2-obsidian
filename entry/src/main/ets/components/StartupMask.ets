@@ -99,11 +99,18 @@ export struct StartupMask {
   @State private haloBreathOpacity: number = Startup.haloBreathMinOpacity;
   @State private haloBreathScale: number = Startup.haloBreathMinScale;
   @State private sheenX: number = -Startup.iconSize * Startup.sheenTravelRatio;
-  @State private nameCharOpacity: number[] = [];
+  /**
+   * 冷启动优化 P2（2026-12-09 profile）：品牌名 / 名言逐字浮现原用 number[] 逐字
+   * 替换（每字一次 animateTo + 数组整体替换），品牌名 4 字 + 名言约 17 字共触发
+   * 21 次组件 CustomNodeUpdate（实测 StartupMask 21 次 rerender / 19.3ms）。改为两个
+   * 标量进度态 0→1 各播一次动画，逐字 opacity 由进度 + 错峰常量推导（见
+   * nameCharAlpha / quoteCharAlpha），rerender 次数降到 2，视觉节奏保持一致。
+   */
+  @State private nameProgress: number = 0;
   @State private eyebrowOpacity: number = 0;
   @State private ruleOpacity: number = 0;
   @State private ruleScaleX: number = Startup.ruleScaleFrom;
-  @State private quoteCharOpacity: number[] = [];
+  @State private quoteProgress: number = 0;
   @State private sourceOpacity: number = 0;
   @State private footOpacity: number = 0;
   /** v1.65 65.3：换句时整组淡出 / 淡入，不改动逐字 opacity 数组。 */
@@ -146,8 +153,8 @@ export struct StartupMask {
     }
     this.quoteLineChars = enterLineChars;
     this.quoteCharCount = total;
-    this.nameCharOpacity = this.zeros(this.nameChars.length);
-    this.quoteCharOpacity = this.zeros(total);
+    this.nameProgress = 0;
+    this.quoteProgress = 0;
     this.sourceAt = Startup.enterQuoteDelay + total * Startup.quoteCharInterval +
       Startup.sourceAfterLastChar;
     this.holdMs = Math.max(Startup.minHold, this.sourceAt + Startup.enterDur,
@@ -164,22 +171,21 @@ export struct StartupMask {
     this.scheduleEnter(Startup.enterHaloDelay, (): void => {
       this.enterHalo();
     });
-    for (let i = 0; i < this.nameChars.length; i++) {
-      this.scheduleEnter(Startup.nameCharStart + i * Startup.nameCharInterval, (): void => {
-        this.revealNameChar(i);
-      });
-    }
+    // P2：品牌名整组一个进度动画（覆盖首字到末字的错峰窗 + 单字动画时长），
+    // 逐字 opacity 由 nameCharAlpha(index) 随进度推导，不再每字注册定时器。
+    this.scheduleEnter(Startup.nameCharStart, (): void => {
+      this.playNameReveal();
+    });
     this.scheduleEnter(Startup.enterEyebrowDelay, (): void => {
       this.enterEyebrow();
     });
     this.scheduleEnter(Startup.enterRuleDelay, (): void => {
       this.enterRule();
     });
-    for (let i = 0; i < total; i++) {
-      this.scheduleEnter(Startup.enterQuoteDelay + i * Startup.quoteCharInterval, (): void => {
-        this.revealQuoteChar(i);
-      });
-    }
+    // P2：名言同理，整组一个进度动画；起点仍为 enterQuoteDelay，末字节奏不变。
+    this.scheduleEnter(Startup.enterQuoteDelay, (): void => {
+      this.playQuoteReveal();
+    });
     this.scheduleEnter(this.sourceAt, (): void => {
       this.enterSource();
     });
@@ -287,9 +293,9 @@ export struct StartupMask {
                 .fontColor($r('app.color.text_primary'))
                 .fontFamily(Startup.serifSemiboldFamily)
                 .letterSpacing(Startup.nameSize * Startup.nameTrackingRatio)
-                .opacity(this.nameCharOpacity[index])
-                .translate({ y: (1 - this.nameCharOpacity[index]) * Startup.charEnterFromY })
-                .blur((1 - this.nameCharOpacity[index]) * Startup.nameCharBlur)
+                .opacity(this.nameCharAlpha(index))
+                .translate({ y: (1 - this.nameCharAlpha(index)) * Startup.charEnterFromY })
+                .blur((1 - this.nameCharAlpha(index)) * Startup.nameCharBlur)
             }, (ch: string, index: number): string => 'startup-name-' + index)
           }
           .offset({ x: Startup.nameSize * Startup.nameTrackingRatio / 2 })
@@ -342,9 +348,9 @@ export struct StartupMask {
                         .fontFamily(Startup.serifFamily)
                         .lineHeight(this.quoteFontSize() * Startup.quoteLeading)
                         .letterSpacing(this.quoteFontSize() * Startup.quoteTrackingRatio)
-                        .opacity(this.quoteCharOpacity[this.quoteLineOffsets[lineIndex] + charIndex])
-                        .translate({ y: (1 - this.quoteCharOpacity[this.quoteLineOffsets[lineIndex] + charIndex]) * Startup.charEnterFromY })
-                        .blur((1 - this.quoteCharOpacity[this.quoteLineOffsets[lineIndex] + charIndex]) * Startup.quoteCharBlur)
+                        .opacity(this.quoteCharAlpha(this.quoteLineOffsets[lineIndex] + charIndex))
+                        .translate({ y: (1 - this.quoteCharAlpha(this.quoteLineOffsets[lineIndex] + charIndex)) * Startup.charEnterFromY })
+                        .blur((1 - this.quoteCharAlpha(this.quoteLineOffsets[lineIndex] + charIndex)) * Startup.quoteCharBlur)
                     }, (ch: string, index: number): string => 'startup-quote-' + this.quoteIndex + '-' + lineIndex + '-' + index)
                   }
                   .offset({ x: this.quoteFontSize() * Startup.quotePunctuationOffsetRatio })
@@ -436,22 +442,6 @@ export struct StartupMask {
     return Math.min(Startup.quoteSizeMax, Math.max(Startup.quoteSizeMin, scaled));
   }
 
-  private zeros(count: number): number[] {
-    const values: number[] = [];
-    for (let i = 0; i < count; i++) {
-      values.push(0);
-    }
-    return values;
-  }
-
-  private ones(count: number): number[] {
-    const values: number[] = [];
-    for (let i = 0; i < count; i++) {
-      values.push(1);
-    }
-    return values;
-  }
-
   private scheduleEnter(delay: number, enter: () => void): void {
     this.enterTimers.push(setTimeout((): void => {
       enter();
@@ -474,11 +464,11 @@ export struct StartupMask {
     this.haloEnterOpacity = 1;
     this.haloBreathOpacity = 1;
     this.haloBreathScale = 1;
-    this.nameCharOpacity = this.ones(this.nameChars.length);
+    this.nameProgress = 1;
     this.eyebrowOpacity = 1;
     this.ruleOpacity = 1;
     this.ruleScaleX = 1;
-    this.quoteCharOpacity = this.ones(this.quoteCharCount);
+    this.quoteProgress = 1;
     this.sourceOpacity = 1;
     this.footOpacity = 1;
   }
@@ -498,21 +488,66 @@ export struct StartupMask {
     });
   }
 
-  /** 逐字浮现：数组整体替换以触发 @State 刷新，animateTo 负责 opacity / translate 插值。 */
-  private revealNameChar(index: number): void {
-    this.getUIContext().animateTo({ duration: Startup.charEnterDur, curve: Motion.navCurve }, (): void => {
-      const next: number[] = this.nameCharOpacity.slice();
-      next[index] = 1;
-      this.nameCharOpacity = next;
+  /**
+   * P2：品牌名整组浮现进度动画。时长 = 末字错峰起点 + 单字时长，与原逐字
+   * animateTo 的总窗一致；nameProgress 0→1 期间各字 alpha 由 nameCharAlpha 推导。
+   */
+  private playNameReveal(): void {
+    const count: number = this.nameChars.length;
+    const duration: number = (count - 1) * Startup.nameCharInterval + Startup.charEnterDur;
+    this.getUIContext().animateTo({ duration, curve: Curve.Linear }, (): void => {
+      this.nameProgress = 1;
     });
   }
 
-  private revealQuoteChar(index: number): void {
-    this.getUIContext().animateTo({ duration: Startup.charEnterDur, curve: Motion.navCurve }, (): void => {
-      const next: number[] = this.quoteCharOpacity.slice();
-      next[index] = 1;
-      this.quoteCharOpacity = next;
+  /**
+   * P2：名言整组浮现进度动画，总窗 = (总字数-1)*错峰 + 单字时长，与原逐字编排一致。
+   */
+  private playQuoteReveal(): void {
+    const total: number = this.quoteCharCount;
+    const duration: number = (total - 1) * Startup.quoteCharInterval + Startup.charEnterDur;
+    this.getUIContext().animateTo({ duration, curve: Curve.Linear }, (): void => {
+      this.quoteProgress = 1;
     });
+  }
+
+  /**
+   * P2 逐字 alpha 推导（品牌名）：progress 映射到 0..(N-1)+单字窗 的虚拟时间轴，
+   * 每字在自己的错峰窗内 0→1。等价于原「每字一个 charEnterDur 动画」的不透明度
+   * 包络（原动画用 navCurve，这里用线性进度近似，肉眼同为逐字去模糊浮现）。
+   */
+  private nameCharAlpha(index: number): number {
+    const count: number = this.nameChars.length;
+    if (count <= 1) {
+      return this.nameProgress;
+    }
+    // 把 0..1 进度还原为以 nameCharInterval 为单位的虚拟错峰时间。
+    const span: number = (count - 1) * Startup.nameCharInterval + Startup.charEnterDur;
+    const virtual: number = this.nameProgress * span - index * Startup.nameCharInterval;
+    if (virtual <= 0) {
+      return 0;
+    }
+    if (virtual >= Startup.charEnterDur) {
+      return 1;
+    }
+    return virtual / Startup.charEnterDur;
+  }
+
+  /** P2 逐字 alpha 推导（名言），机理同 nameCharAlpha，错峰用 quoteCharInterval。 */
+  private quoteCharAlpha(globalIndex: number): number {
+    const total: number = this.quoteCharCount;
+    if (total <= 1) {
+      return this.quoteProgress;
+    }
+    const span: number = (total - 1) * Startup.quoteCharInterval + Startup.charEnterDur;
+    const virtual: number = this.quoteProgress * span - globalIndex * Startup.quoteCharInterval;
+    if (virtual <= 0) {
+      return 0;
+    }
+    if (virtual >= Startup.charEnterDur) {
+      return 1;
+    }
+    return virtual / Startup.charEnterDur;
   }
 
   private enterEyebrow(): void {
@@ -631,7 +666,8 @@ export struct StartupMask {
     this.quoteLineChars = lineChars;
     this.quoteLineOffsets = lineOffsets;
     this.quoteCharCount = total;
-    this.quoteCharOpacity = this.zeros(total);
+    // P2：换句重置整组进度，由 revealRotatedQuote 重新播一次 0→1 动画。
+    this.quoteProgress = 0;
     this.sourceOpacity = 0;
   }
 
@@ -653,7 +689,7 @@ export struct StartupMask {
     const next: number = (this.quoteIndex + 1) % QUOTES.length;
     if (this.reduceMotion) {
       this.applyQuote(next);
-      this.quoteCharOpacity = this.ones(this.quoteCharCount);
+      this.quoteProgress = 1;
       this.sourceOpacity = 1;
       this.scheduleRotate(this.quoteIntervalMs);
       return;
@@ -680,14 +716,13 @@ export struct StartupMask {
     });
   }
 
-  /** 换句后的逐字浮现 + 出处淡入；定时器集中登记，退出时一次性清理。 */
+  /**
+   * 换句后的浮现 + 出处淡入。P2：逐字部分合并为单个进度动画（playQuoteReveal），
+   * 出处淡入时刻沿用原编排（末字错峰起点 + sourceAfterLastChar）。
+   */
   private revealRotatedQuote(): void {
     const total: number = this.quoteCharCount;
-    for (let i = 0; i < total; i++) {
-      this.rotateTimers.push(setTimeout((): void => {
-        this.revealQuoteChar(i);
-      }, i * Startup.quoteCharInterval));
-    }
+    this.playQuoteReveal();
     this.rotateTimers.push(setTimeout((): void => {
       this.enterSource();
     }, total * Startup.quoteCharInterval + Startup.sourceAfterLastChar));
