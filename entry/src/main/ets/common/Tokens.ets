@@ -487,6 +487,19 @@ export class Graph {
   static readonly edgeBendMax: number = 30;
   /** 标题分级：按度数取前 ~35% 的阈值（13.3）。 */
   static readonly labelCutRatio: number = 0.35;
+  /**
+   * v2.35 35.2 小库全显标题：视图节点 ≤40 时全部节点带标题，
+   * 前 35%（labelCutRatio）为主标题、其余为次标题；>40 沿用旧的分级显隐。
+   */
+  static readonly labelAllNodeLimit: number = 40;
+  /** 35.2 主标题 13px/600；次标题 12px/muted（星图），简洁外观次标题 11px。 */
+  static readonly labelPrimaryFont: number = 13;
+  static readonly labelPrimaryWeight: number = 600;
+  static readonly labelSecondaryFontCosmos: number = 12;
+  static readonly labelSecondaryFontPlain: number = 11;
+  static readonly labelSecondaryWeight: number = 500;
+  /** 次标题颜色（星图 = graph_muted #9AA7C2；简洁外观 = 现有 plainMuted #7C8390）。 */
+  static readonly labelSecondaryInkCosmos: string = '#9AA7C2';
   /** 详情卡宽（13.17：约 300vp，宽屏右上浮动）。 */
   static readonly detailW: number = 300;
   /** 单屏底部详情卡最高占 42%（13.2）。 */
@@ -529,10 +542,29 @@ export class Graph {
   /** 星点（.graph-stage::before #fff 系；明暗闪烁动效延后）。 */
   static readonly starInk: string = '#FFFFFF';
   static readonly starCount: number = 90;
-  /** 星图节点色板（[data-theme=dark] cb：note/tip/warn/purple/danger/gray）。 */
-  static readonly toneCosmos: string[] = ['#5AA4FF', '#75C7A0', '#E2A54C', '#A991F0', '#EF7A80', '#9AA1AD'];
-  /** 简洁外观节点色板（:root cb 同序）。 */
-  static readonly tonePlain: string[] = ['#007DFF', '#35916D', '#C77A12', '#7A5CD6', '#CF4048', '#7C8390'];
+  /**
+   * 星图节点色板（v2.35 35.4 第四稿「星座」7 色序）：
+   * note/tip/warn/purple/青/danger/gray，红色只在第 6 个文件夹出现。
+   * 青 = cb_note 与 cb_tip 各 50% sRGB 混合（dark：#5AA4FF+#75C7A0 → #68B6D0），不新增色值。
+   */
+  static readonly toneCosmos: string[] = ['#5AA4FF', '#75C7A0', '#E2A54C', '#A991F0', '#68B6D0', '#EF7A80', '#9AA1AD'];
+  /** 简洁外观节点色板（:root cb 同序；青 = #0062CC+#267050 50% 混合 → #13698E）。 */
+  static readonly tonePlain: string[] = ['#007DFF', '#35916D', '#C77A12', '#7A5CD6', '#13698E', '#CF4048', '#7C8390'];
+  /**
+   * v2.35 35.1 扁平星核偏亮描边色板（原型 .graph-core：
+   * stroke = color-mix(in srgb, tone 45%, var(--graph-ink) 55%)，#E8EEFB 混合实算值）。
+   * 与 toneCosmos 同序，仅星图外观使用；简洁外观画法不变。
+   */
+  static readonly toneEdgeCosmos: string[] =
+    ['#A8CDFD', '#B4DCD2', '#E5CDAC', '#CCC4F6', '#AED5E8', '#EBBAC4', '#C5CBD8'];
+  /** 35.1 扁平星核：实心核心 2vp 偏亮描边；选中 3vp 白描边；当前笔记 4vp 色调环。 */
+  static readonly coreEdgeWidth: number = 2;
+  static readonly coreSelectedWidth: number = 3;
+  static readonly coreCurrentRingWidth: number = 4;
+  /** 35.1 柔光：drop-shadow 等价的径向晕光，tone 70% 混合感，孤立节点降亮。 */
+  static readonly coreGlowAlpha: number = 0.32;
+  static readonly coreGlowAlphaOrphan: number = 0.14;
+  static readonly coreGlowExtend: number = 7;
   /** 简洁外观：底 / 点阵 / 连线（muted 35%）/ 标题 / 标题描边（= bg_page/line/text_primary 同值）。 */
   static readonly plainBg: string = '#E9EDF2';
   static readonly plainGrid: string = '#E7E9ED';

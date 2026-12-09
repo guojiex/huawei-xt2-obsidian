@@ -89,7 +89,7 @@ function plain(values) {
 
 /* ------------------- 纯逻辑：buildData / 取色（13.3） ------------------- */
 
-test('buildData：顶层文件夹按名排序依次取色，同组同色，超 6 色回绕', () => {
+test('buildData：顶层文件夹按名排序依次取色，同组同色，超 7 色回绕（v2.35 35.4）', () => {
   const data = KGS.buildData(FILES, EDGES);
   const nodes = byPath(data.nodes);
   // 文件夹序：日(U+65E5) < 根(U+6839) < 项(U+9879) → 日记=0、根目录=1、项目=2。
@@ -106,11 +106,29 @@ test('buildData：顶层文件夹按名排序依次取色，同组同色，超 6
   assert.equal(nodes.get('项目/Alpha.md').topFolder, '项目');
   assert.equal(nodes.get('readme.md').folder, '');
   assert.equal(nodes.get('readme.md').topFolder, KGS.rootFolderLabel);
-  // 7 个不同顶层文件夹 → toneIndex 0–5 后回绕到 0。
+  // v2.35 35.4：toneCount=7，8 个不同顶层文件夹 → toneIndex 0–6 后回绕到 0。
+  assert.equal(KGS.toneCount, 7);
   const wide = KGS.buildData(
-    ['a/1.md', 'b/1.md', 'c/1.md', 'd/1.md', 'e/1.md', 'f/1.md', 'g/1.md'], []);
+    ['a/1.md', 'b/1.md', 'c/1.md', 'd/1.md', 'e/1.md', 'f/1.md', 'g/1.md', 'h/1.md'], []);
   const tones = wide.nodes.map((node) => node.toneIndex);
-  assert.deepEqual(plain(tones), [0, 1, 2, 3, 4, 5, 0]);
+  assert.deepEqual(plain(tones), [0, 1, 2, 3, 4, 5, 6, 0]);
+});
+
+test('v2.35 35.4：7 色板新色序与混青常量（note→tip→warn→purple→青→danger→gray）', () => {
+  assert.equal(Graph.toneCosmos.length, 7);
+  assert.equal(Graph.tonePlain.length, 7);
+  // 第 5 位（index 4）= note/tip 各 50% sRGB 混色，不新增色值。
+  assert.equal(Graph.toneCosmos[4], '#68B6D0');
+  assert.equal(Graph.tonePlain[4], '#13698E');
+  // 红色后移到第 6 位（index 5）。
+  assert.equal(Graph.toneCosmos[5], '#EF7A80');
+  assert.equal(Graph.tonePlain[5], '#CF4048');
+  // 首尾仍为 note / gray，色序 note→tip→warn→purple 不动。
+  assert.equal(Graph.toneCosmos[0], '#5AA4FF');
+  assert.equal(Graph.toneCosmos[3], '#A991F0');
+  assert.equal(Graph.toneCosmos[6], '#9AA1AD');
+  assert.equal(Graph.tonePlain[0], '#007DFF');
+  assert.equal(Graph.tonePlain[6], '#7C8390');
 });
 
 test('topFolderOf / folderOf：根笔记归「根目录」，多级目录取首段 / 全路径', () => {
@@ -181,6 +199,28 @@ test('labelCutOf：度数降序取第 max(2, floor(N×35%)) 位，空集回 0', 
   assert.equal(KGS.labelCutOf(mk([1, 1, 1])), 1);
   assert.equal(KGS.labelCutOf(mk([])), 0);
   assert.equal(KGS.labelCutOf(mk([0, 0, 0, 0])), 0);
+});
+
+test('v2.35 35.2：showAllLabels 以 40 节点为界，isPrimaryLabel 复用 35% 分级', () => {
+  const mk = (n) => Array.from({ length: n }, (_v, i) => ({ path: `n${i}.md`, title: `n${i}`,
+    folder: '', topFolder: '根目录', degree: n - i, toneIndex: 0 }));
+  assert.equal(KGS.showAllLabels(mk(0)), false);
+  assert.equal(KGS.showAllLabels(mk(1)), true);
+  assert.equal(KGS.showAllLabels(mk(Graph.labelAllNodeLimit)), true);
+  assert.equal(KGS.showAllLabels(mk(Graph.labelAllNodeLimit + 1)), false);
+  assert.equal(Graph.labelAllNodeLimit, 40);
+  // 主 / 次判定与 labelCutOf 同口径：该样本降序 index 2 的度数为 5，degree≥5 为主标题。
+  const nodes = mk(7);
+  const cut = KGS.labelCutOf(nodes);
+  assert.equal(cut, 5);
+  assert.equal(KGS.isPrimaryLabel(nodes[0], cut), true);  // degree 7
+  assert.equal(KGS.isPrimaryLabel(nodes[6], cut), false); // degree 1
+  // 字号 / 字重 token：主 13px/600，次（星图）12px/500。
+  assert.equal(Graph.labelPrimaryFont, 13);
+  assert.equal(Graph.labelPrimaryWeight, 600);
+  assert.equal(Graph.labelSecondaryFontCosmos, 12);
+  assert.equal(Graph.labelSecondaryWeight, 500);
+  assert.equal(Graph.labelSecondaryInkCosmos, '#9AA7C2');
 });
 
 test('nodeRadius：星图 8–22 / 简洁 5–15 双档钳制（13.20）', () => {
@@ -871,4 +911,50 @@ test('源级：v2.31 缩放轨道统一对齐 —— 轨道容器独占底色边
   // 缩略图仍在轨道外左侧（v2.28 Edges 定位不回归）。
   assert.ok(/\.position\(\{ right: Space\.s4, bottom: Space\.s4 \}\)/.test(body),
     '右下缩略图+缩放组应保持 Edges 定位：right/bottom 均为 s4');
+});
+
+/* ------------------- v2.35 第四稿「星座」源级断言（35.1–35.7） ------------------- */
+
+test('源级：35.1 扁平星核 —— 去白色高光渐变，实心 + 偏亮描边 + 柔光，当前笔记反相白芯', () => {
+  // 旧玻璃弹珠画法（白色高光渐变 + #FFFFFFF2 中心高光）必须移除。
+  assert.ok(!pageSource.includes('#FFFFFFF2'), '旧的白色高光核心色 #FFFFFFF2 应移除（去玻璃质感）');
+  assert.ok(!/createRadialGradient\(p\.x - r \* 0\.3/.test(pageSource),
+    '旧的偏移高光径向渐变应移除（扁平星核不再有左上角高光点）');
+  // 柔光常量与偏亮描边色板存在，且色板与 7 色板同序同长。
+  assert.equal(Graph.toneEdgeCosmos.length, 7, '偏亮描边色板应与 7 色板同序同长');
+  assert.ok(Graph.coreEdgeWidth === 2 && Graph.coreSelectedWidth === 3
+    && Graph.coreCurrentRingWidth === 4, '星核描边：常态 2 / 选中 3 / 当前笔记环 4');
+  assert.ok(Graph.coreGlowAlpha === 0.32 && Graph.coreGlowAlphaOrphan === 0.14,
+    '柔光强度：常规 .32 / 孤立 .14（原型 drop-shadow 与 dim 观感）');
+  // 核心绘制：当前笔记反相白芯（fillStyle = labelInk），其余实心 tone；描边走偏亮色板。
+  const coreSnippet = pageSource.slice(pageSource.indexOf('v2.35 35.1 扁平星核'));
+  assert.ok(coreSnippet.includes('isCurrent ? Graph.labelInk : tone'),
+    '当前笔记核心应反相为白芯，其余为 tone 实心');
+  assert.ok(coreSnippet.includes('Graph.toneEdgeCosmos[node.toneIndex'),
+    '常态描边应取偏亮描边色板（tone 45% + ink 55% 预算值）');
+  assert.ok(coreSnippet.includes('Graph.coreCurrentRingWidth'),
+    '当前笔记应画 4vp 色调环');
+  // 选中环宽度接 Graph.coreSelectedWidth（3vp）。
+  assert.ok(pageSource.includes('this.cosmos ? Graph.coreSelectedWidth : 2.5'),
+    '选中环：星图 3vp 白描边，简洁外观维持 2.5vp');
+});
+
+test('源级：35.2 小库（≤40）全显标题，主次分级只改字号 / 颜色且交互提亮', () => {
+  // 显隐门：smallLibrary 直接放行，不再走旧的 labelCut 显隐。
+  assert.ok(pageSource.includes('if (this.smallLibrary)'),
+    'showLabelOf 应在小库时直接返回 true（全显标题）');
+  assert.ok(pageSource.includes('KnowledgeGraphService.showAllLabels(view.nodes)'),
+    'smallLibrary 应由 showAllLabels(view.nodes) 在 rebuildView 计算');
+  // 主次分级：primary 取 isPrimaryLabel 或交互高亮；次标题用独立字号 / muted 色。
+  assert.ok(pageSource.includes('KnowledgeGraphService.isPrimaryLabel(node, this.labelCut)'),
+    '主 / 次标题应复用 labelCut 同口径判定');
+  assert.ok(pageSource.includes('Graph.labelSecondaryInkCosmos'),
+    '星图次标题应用 graph_muted 色（#9AA7C2）');
+  assert.ok(pageSource.includes('Graph.labelPrimaryFont') &&
+    pageSource.includes('Graph.labelSecondaryFontCosmos'),
+    '主 13px / 次 12px 字号必须走 token，禁止散写');
+  // 次标题在悬停 / 选中 / 当前笔记 / 邻居时提亮：highlighted 进入 primary 条件。
+  const labelBlock = pageSource.slice(pageSource.indexOf('v2.35 35.2：小库全显'));
+  assert.ok(/neighbors\.has\(node\.path\)[\s\S]*?primary/.test(labelBlock),
+    '邻居等交互态应把次标题提升为主标题色');
 });

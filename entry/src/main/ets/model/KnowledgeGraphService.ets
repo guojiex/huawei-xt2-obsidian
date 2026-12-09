@@ -73,8 +73,11 @@ export interface GraphLinks {
 
 /** 节点 / 边命中测试与渲染都围绕这两个纯函数，半径口径唯一。 */
 export class KnowledgeGraphService {
-  /** callout 色板长度（cb_note/tip/warn/purple/danger/gray 的 toneIndex 模长）。 */
-  static readonly toneCount: number = 6;
+  /**
+   * callout 色板长度（v2.35 35.4：note/tip/warn/purple/青/danger/gray 七色调，
+   * 青为 note/tip 50% 混色，toneIndex 模长）。
+   */
+  static readonly toneCount: number = 7;
   static readonly rootFolderLabel: string = '根目录';
 
   static topFolderOf(path: string): string {
@@ -225,6 +228,24 @@ export class KnowledgeGraphService {
     const index: number = Math.min(degrees.length - 1,
       Math.max(2, Math.floor(degrees.length * Graph.labelCutRatio)));
     return degrees[index] > 0 ? degrees[index] : 0;
+  }
+
+  /**
+   * v2.35 35.2 小库全显标题：视图节点 ≤ labelAllNodeLimit（40）时所有节点显示标题，
+   * 其中度数位于前 35%（labelCutRatio，至少 2 个）的为主标题，其余为次标题；
+   * 次标题在悬停 / 选中 / 成为邻居时由调用方提亮（等同主标题色）。
+   * 超过 40 节点的大库返回 false，沿用 showLabelOf 的旧分级显隐。
+   */
+  static showAllLabels(nodes: GraphNode[]): boolean {
+    return nodes.length > 0 && nodes.length <= Graph.labelAllNodeLimit;
+  }
+
+  /**
+   * 35.2 主 / 次标题判定：与 labelCutOf 同口径（度数降序前 35%、至少 2 个）。
+   * 仅在 showAllLabels 为真时有意义；主标题返回 true。
+   */
+  static isPrimaryLabel(node: GraphNode, labelCut: number): boolean {
+    return node.degree >= labelCut;
   }
 
   /** 半径口径唯一（13.20 星图 8–22；一/二稿简洁外观 5–15 档）。 */

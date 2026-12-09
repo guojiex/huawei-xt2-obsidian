@@ -102,6 +102,8 @@ export struct KnowledgeGraphPage {
   private disposed: boolean = false;
   private pathToNode: Map<string, GraphNode> = new Map<string, GraphNode>();
   private labelCut: number = 0;
+  /** v2.35 35.2：当前视图节点 ≤40 时全显标题（主/次分级），大库沿用旧显隐。 */
+  private smallLibrary: boolean = false;
   private zoom: number = 1;
   private panX: number = 0;
   private panY: number = 0;
@@ -323,6 +325,7 @@ export struct KnowledgeGraphPage {
     this.panX = 0;
     this.panY = 0;
     this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
+    this.smallLibrary = KnowledgeGraphService.showAllLabels(view.nodes);
     this.viewNoteCount = view.nodes.length;
     if (intro && !this.reduceMotion && view.nodes.length > 0) {
       this.startIntro();
@@ -712,6 +715,10 @@ export struct KnowledgeGraphPage {
   /* ---- 画布：主图 ---- */
 
   private showLabelOf(node: GraphNode, neighbors: Set<string>): boolean {
+    // v2.35 35.2：小库（≤40 节点）全显标题，主次分级只影响字号 / 颜色，不影响显隐。
+    if (this.smallLibrary) {
+      return true;
+    }
     if (this.allLabels || this.zoom >= Graph.zoomLabelAll) {
       return true;
     }
@@ -904,25 +911,31 @@ export struct KnowledgeGraphPage {
       const tone: string = this.toneColor(node.toneIndex);
       ctx.globalAlpha = alpha;
       if (this.cosmos) {
-        const glowR: number = r + 10;
-        const glow: CanvasGradient = ctx.createRadialGradient(p.x, p.y, r * 0.3, p.x, p.y, glowR);
+        // v2.35 35.1 扁平星核：柔光（drop-shadow(0 0 7px tone70%) 的径向近似）+ 实心核心 +
+        // 2vp 偏亮描边；去掉旧的白色高光径向渐变（玻璃弹珠质感）。
+        const glowR: number = r + Graph.coreGlowExtend;
+        const glow: CanvasGradient = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, glowR);
         glow.addColorStop(0, tone);
         glow.addColorStop(1, '#00000000');
-        ctx.globalAlpha = alpha * (node.degree === 0 ? 0.25 : 0.55);
+        ctx.globalAlpha = alpha
+          * (node.degree === 0 ? Graph.coreGlowAlphaOrphan : Graph.coreGlowAlpha);
         ctx.fillStyle = glow;
         ctx.beginPath();
         ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = alpha;
-        const core: CanvasGradient = ctx.createRadialGradient(p.x - r * 0.3, p.y - r * 0.35,
-          r * 0.1, p.x, p.y, r);
-        core.addColorStop(0, '#FFFFFFF2');
-        core.addColorStop(0.42, tone);
-        core.addColorStop(1, tone);
-        ctx.fillStyle = core;
+        const isCurrent: boolean = node.path === this.currentNotePath;
+        // 当前笔记反相：白芯 + 4vp 色调环（白芯仍保留脉冲环提示，见下方 current 分支）。
+        ctx.fillStyle = isCurrent ? Graph.labelInk : tone;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = isCurrent ? tone : Graph.toneEdgeCosmos[node.toneIndex
+          % Graph.toneEdgeCosmos.length];
+        ctx.lineWidth = isCurrent ? Graph.coreCurrentRingWidth : Graph.coreEdgeWidth;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       } else {
         ctx.fillStyle = Graph.plainPaper;
         ctx.beginPath();
@@ -941,8 +954,9 @@ export struct KnowledgeGraphPage {
         ctx.stroke();
       }
       if (node.path === sel) {
+        // v2.35 35.1：选中 = 3vp 白描边（星图），简洁外观沿用 2.5vp。
         ctx.strokeStyle = Graph.focusStroke;
-        ctx.lineWidth = this.cosmos ? 2 : 2.5;
+        ctx.lineWidth = this.cosmos ? Graph.coreSelectedWidth : 2.5;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2);
         ctx.stroke();
@@ -972,16 +986,32 @@ export struct KnowledgeGraphPage {
         if (label.length > Graph.labelMaxChars) {
           label = label.substring(0, Graph.labelMaxChars) + '…';
         }
+        // v2.35 35.2：小库全显时按 35% 分级 —— 主标题 13px/600/graph-ink，
+        // 次标题 12px/500/muted；次标题在悬停 / 选中 / 当前笔记 / 邻居时提亮到主标题色。
+        const highlighted: boolean = node.path === this.selectedPath
+          || node.path === this.hoverPath || node.path === this.currentNotePath
+          || neighbors.has(node.path);
+        const primary: boolean = !this.smallLibrary
+          || KnowledgeGraphService.isPrimaryLabel(node, this.labelCut)
+          || highlighted;
+        const fontPx: number = primary
+          ? (this.cosmos ? Graph.labelPrimaryFont : Graph.labelFontPlain)
+          : (this.cosmos ? Graph.labelSecondaryFontCosmos : Graph.labelSecondaryFontPlain);
+        const fontWeight: number = primary ? Graph.labelPrimaryWeight
+          : Graph.labelSecondaryWeight;
         ctx.globalAlpha = alpha * labelAlpha;
-        ctx.font = '500 '
-          + (this.cosmos ? Graph.labelFontCosmos : Graph.labelFontPlain).toString() + 'px sans-serif';
+        ctx.font = fontWeight.toString() + ' ' + fontPx.toString() + 'px sans-serif';
         ctx.textAlign = 'center';
         ctx.lineWidth = Graph.labelStrokeWidth;
         ctx.lineJoin = 'round';
         ctx.strokeStyle = this.cosmos ? Graph.labelStroke : Graph.plainLabelStroke;
         const ly: number = p.y + r + (this.cosmos ? Graph.labelOffsetCosmos : Graph.labelOffsetPlain);
         ctx.strokeText(label, p.x, ly);
-        ctx.fillStyle = this.cosmos ? Graph.labelInk : Graph.plainLabel;
+        if (this.cosmos) {
+          ctx.fillStyle = primary ? Graph.labelInk : Graph.labelSecondaryInkCosmos;
+        } else {
+          ctx.fillStyle = primary ? Graph.plainLabel : Graph.plainMuted;
+        }
         ctx.fillText(label, p.x, ly);
         ctx.globalAlpha = alpha;
       }
