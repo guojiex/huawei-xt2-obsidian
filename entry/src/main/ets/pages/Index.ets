@@ -95,6 +95,12 @@ import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayNam
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
+import {
+  ALL_FORMAT_DOCK_ACTIONS,
+  DEFAULT_FORMAT_DOCK_ACTIONS,
+  FormatDockActionId,
+  normalizeFormatDockActions
+} from '../model/FormatDockPolicy';
 import { VaultStatsPreferenceStore } from '../model/VaultStatsPreferenceStore';
 import { ScreenSaverPreferenceStore } from '../model/ScreenSaverPreferenceStore';
 import { XiaoyiEntryPreferenceStore } from '../model/XiaoyiEntryPreferenceStore';
@@ -562,6 +568,11 @@ struct Index {
   @State screenSaverIntervalMs: number = ScreenSaver.defaultIntervalMs;
   @State followPreviewEnabled: boolean = true;
   @State experienceMode: EditorExperienceMode = DEFAULT_EDITOR_EXPERIENCE;
+  /**
+   * v2.36：格式栏七颗动作的「可见且有序」序列（Aa 固定首位不进本数组）。
+   * 空数组是合法的全隐藏态；设置页完整七行由 ALL_FORMAT_DOCK_ACTIONS 补全隐藏项得到。
+   */
+  @State formatDockActions: FormatDockActionId[] = DEFAULT_FORMAT_DOCK_ACTIONS.slice();
   private leftSimplePreviewCommit: Promise<void> = Promise.resolve();
   private rightSimplePreviewCommit: Promise<void> = Promise.resolve();
   /**
@@ -847,6 +858,7 @@ struct Index {
     this.ensureEditorPreferenceStore();
     this.showLineNumbers = (this.editorPreferenceStore as EditorPreferenceStore).showLineNumbers();
     this.followPreviewEnabled = (this.editorPreferenceStore as EditorPreferenceStore).followPreview();
+    this.formatDockActions = (this.editorPreferenceStore as EditorPreferenceStore).formatDockActions();
     this.ensureVaultStatsPreferenceStore();
     this.statsEnabled = (this.vaultStatsPreferenceStore as VaultStatsPreferenceStore).statsEnabled();
     this.ensureScreenSaverPreferenceStore();
@@ -1345,6 +1357,94 @@ struct Index {
     this.ensureEditorPreferenceStore();
     (this.editorPreferenceStore as EditorPreferenceStore).saveFollowPreview(enabled);
     this.synchronizePreviewFollowContext();
+  }
+
+  // ── v2.36 格式栏按钮自定义：设置页只操作完整七行（ALL_FORMAT_DOCK_ACTIONS 顺序），
+  //    持久化与格式栏渲染只持「可见且有序」序列；显隐切换不改可见项相对顺序。 ──
+
+  /** 显隐切换：可见→从序列移除；隐藏→按完整七行的相对位置插回（保持偏好排序稳定）。 */
+  private setFormatDockActionVisible(id: FormatDockActionId, visible: boolean): void {
+    const current: FormatDockActionId[] = this.formatDockActions;
+    let next: FormatDockActionId[];
+    if (visible) {
+      if (current.indexOf(id) >= 0) {
+        return;
+      }
+      next = [];
+      let inserted: boolean = false;
+      for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
+        const candidate: FormatDockActionId = ALL_FORMAT_DOCK_ACTIONS[i];
+        if (candidate === id) {
+          next.push(id);
+          inserted = true;
+        } else if (current.indexOf(candidate) >= 0) {
+          next.push(candidate);
+        }
+      }
+      if (!inserted) {
+        next = current.slice();
+        next.push(id);
+      }
+    } else {
+      next = current.filter((candidate: FormatDockActionId): boolean => candidate !== id);
+    }
+    this.saveFormatDockActions(next);
+  }
+
+  /** 排序：在完整七行上移动，隐藏项位置固定不参与位移。 */
+  private moveFormatDockAction(id: FormatDockActionId, direction: string): void {
+    const current: FormatDockActionId[] = this.formatDockActions;
+    if (current.indexOf(id) < 0) {
+      return;
+    }
+    const full: FormatDockActionId[] = [];
+    for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
+      full.push(ALL_FORMAT_DOCK_ACTIONS[i]);
+    }
+    const index: number = full.indexOf(id);
+    // 找完整序列里相邻的可见项作为交换目标（跳过隐藏项）。
+    if (direction === 'up') {
+      let target: number = index - 1;
+      while (target >= 0 && current.indexOf(full[target]) < 0) {
+        target--;
+      }
+      if (target < 0) {
+        return;
+      }
+      const tmp: FormatDockActionId = full[index];
+      full[index] = full[target];
+      full[target] = tmp;
+    } else {
+      let target: number = index + 1;
+      while (target < full.length && current.indexOf(full[target]) < 0) {
+        target++;
+      }
+      if (target >= full.length) {
+        return;
+      }
+      const tmp: FormatDockActionId = full[index];
+      full[index] = full[target];
+      full[target] = tmp;
+    }
+    const next: FormatDockActionId[] = [];
+    for (let i = 0; i < full.length; i++) {
+      if (current.indexOf(full[i]) >= 0) {
+        next.push(full[i]);
+      }
+    }
+    this.saveFormatDockActions(next);
+  }
+
+  /** 恢复出厂：七颗全显示且按默认序列。 */
+  private resetFormatDockActions(): void {
+    this.saveFormatDockActions(DEFAULT_FORMAT_DOCK_ACTIONS.slice());
+  }
+
+  private saveFormatDockActions(actions: FormatDockActionId[]): void {
+    const normalized: FormatDockActionId[] = normalizeFormatDockActions(actions);
+    this.formatDockActions = normalized;
+    this.ensureEditorPreferenceStore();
+    (this.editorPreferenceStore as EditorPreferenceStore).saveFormatDockActions(normalized);
   }
 
   private shouldShowPreviewFollowToggle(pane: string): boolean {
@@ -3577,6 +3677,7 @@ struct Index {
     this.editorPreferenceStore = editorStore;
     this.showLineNumbers = editorStore.showLineNumbers();
     this.followPreviewEnabled = editorStore.followPreview();
+    this.formatDockActions = editorStore.formatDockActions();
     const statsStore: VaultStatsPreferenceStore = new VaultStatsPreferenceStore(appContext);
     this.vaultStatsPreferenceStore = statsStore;
     this.statsEnabled = statsStore.statsEnabled();
@@ -10961,6 +11062,7 @@ struct Index {
       tableGridFocusedRows: this.tableGridFocusedRows,
       tableGridFocusedColumns: this.tableGridFocusedColumns,
       experienceMode: this.experienceMode,
+      formatDockActions: this.formatDockActions,
       leftPaneWidthVp: this.leftPaneWidthVp,
       rightPaneWidthVp: this.rightPaneWidthVp,
       leftCodeBlockActive: this.leftCodeBlockActive,
@@ -11725,7 +11827,16 @@ struct Index {
       onShowXiaoyiDialogEntryChange: (show: boolean): void => { this.setShowXiaoyiDialogEntry(show); },
       onStatsEnabledChange: (enabled: boolean): void => { this.setStatsEnabled(enabled); },
       onScreenSaverIntervalChange: (ms: number): void => { this.setScreenSaverInterval(ms); },
-      onExperienceModeChange: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); }
+      onExperienceModeChange: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); },
+      // v2.36 格式栏按钮自定义：完整七行显隐 / 排序 / 恢复默认，动作 id 由 Policy 约束。
+      formatDockActions: this.formatDockActions,
+      onFormatDockActionVisibleChange: (id: FormatDockActionId, visible: boolean): void => {
+        this.setFormatDockActionVisible(id, visible);
+      },
+      onFormatDockActionMove: (id: FormatDockActionId, direction: string): void => {
+        this.moveFormatDockAction(id, direction);
+      },
+      onFormatDockReset: (): void => { this.resetFormatDockActions(); }
     })
   }
 

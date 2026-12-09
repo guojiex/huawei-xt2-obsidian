@@ -9,6 +9,7 @@ import { Icon } from '../common/Icons';
 import { FontSize, Radius, Size, Space } from '../common/Tokens';
 import { DEFAULT_EDITOR_EXPERIENCE, EditorExperienceMode } from '../model/EditorExperiencePolicy';
 import { PreviewEditHistoryAction } from './PreviewWebView';
+import { DEFAULT_FORMAT_DOCK_ACTIONS, FormatDockActionId } from '../model/FormatDockPolicy';
 
 @Component
 export struct FormatDockPanel {
@@ -34,6 +35,11 @@ export struct FormatDockPanel {
   @Prop rightPaneWidthVp: number = 0;
   @Prop leftCodeBlockActive: boolean = false;
   @Prop rightCodeBlockActive: boolean = false;
+  /**
+   * v2.36：格式栏可见且有序的动作 id（Aa 固定首位不进本数组）。
+   * Index 持有真源并对左右栏 / 两种模式下传同一份；空数组 = 七颗全隐藏，只剩 Aa。
+   */
+  @Prop formatDockActions: FormatDockActionId[] = DEFAULT_FORMAT_DOCK_ACTIONS.slice();
   private readonly tableGridRowOptions: number[] = [1, 2, 3, 4, 5, 6, 7, 8];
   private readonly tableGridColumnOptions: number[] = [1, 2, 3, 4, 5, 6];
   // ---- 父组件上行回调 ----
@@ -97,25 +103,38 @@ export struct FormatDockPanel {
           this.closeFormatMenu();
         }
       })
-      this.FormatAction('B', 'bold', pane)
-      if ((pane === 'right' ? this.rightPaneWidthVp : this.leftPaneWidthVp) >= 280) {
-        this.FormatAction('I', 'italic', pane)
-      }
-      // 原型 #simpleTools：B / I / ≡正文列表 / ☑正文待办 —— 停靠栏漏了 ≡ 快捷按钮（用户实测复报）
-      if (this.experienceMode === 'simple') {
-        this.FormatAction('≡', 'list', pane)
-      }
-      this.FormatAction('☐', 'task', pane)
-      if (this.experienceMode === 'simple') {
-        this.TableInsertAction(pane)
-      }
-      if (this.paneFilePath(pane).length > 0) {
-        this.ImageFormatAction(pane)
-      }
-      // v2.14 14.6：「拍照」紧邻「插入图片」；禁用规则与相册入口一致（有笔记 + 可编辑）。
-      if (this.paneFilePath(pane).length > 0) {
-        this.CameraFormatAction(pane)
-      }
+      // v2.36：七颗动作按用户偏好序列（显隐 + 排序）渲染；Aa 固定首位不参与自定义。
+      // 各动作既有门控（280vp 宽度 / simple 模式 / 笔记路径非空）原样保留在分支内，
+      // 偏好序列只决定「在不在、排第几」，不绕过任何启用条件。
+      ForEach(this.formatDockActions, (kind: FormatDockActionId): void => {
+        if (kind === 'bold') {
+          this.FormatAction('B', 'bold', pane)
+        } else if (kind === 'italic') {
+          if ((pane === 'right' ? this.rightPaneWidthVp : this.leftPaneWidthVp) >= 280) {
+            this.FormatAction('I', 'italic', pane)
+          }
+        } else if (kind === 'list') {
+          // 原型 #simpleTools：B / I / ≡正文列表 / ☑正文待办 —— 停靠栏漏了 ≡ 快捷按钮（用户实测复报）
+          if (this.experienceMode === 'simple') {
+            this.FormatAction('≡', 'list', pane)
+          }
+        } else if (kind === 'task') {
+          this.FormatAction('☐', 'task', pane)
+        } else if (kind === 'table') {
+          if (this.experienceMode === 'simple') {
+            this.TableInsertAction(pane)
+          }
+        } else if (kind === 'image') {
+          if (this.paneFilePath(pane).length > 0) {
+            this.ImageFormatAction(pane)
+          }
+        } else if (kind === 'camera') {
+          // v2.14 14.6：「拍照」紧邻「插入图片」；禁用规则与相册入口一致（有笔记 + 可编辑）。
+          if (this.paneFilePath(pane).length > 0) {
+            this.CameraFormatAction(pane)
+          }
+        }
+      }, (kind: FormatDockActionId): string => kind)
     }
   }
 

@@ -45,6 +45,12 @@ import { FEEDBACK_EMAIL } from '../model/AppConfig';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { EditorExperienceMode } from '../model/EditorExperiencePolicy';
 import {
+  ALL_FORMAT_DOCK_ACTIONS,
+  DEFAULT_FORMAT_DOCK_ACTIONS,
+  FormatDockActionId,
+  formatDockActionLabel
+} from '../model/FormatDockPolicy';
+import {
   AppUpdateCheckOutcome,
   AppUpdateCheckStore,
   AppUpdateUiPhase
@@ -70,6 +76,11 @@ export struct SettingsView {
   /** v1.65 65.5：屏保名言轮换间隔（ms），0 = 不轮换。 */
   @Prop screenSaverIntervalMs: number = ScreenSaver.defaultIntervalMs;
   @Prop experienceMode: EditorExperienceMode = 'simple';
+  /**
+   * v2.36：格式栏「可见且有序」的动作 id（Aa 固定首位不参与）。
+   * 设置页按 ALL_FORMAT_DOCK_ACTIONS 展示完整七行，用本序列推导显隐与上下移禁用态。
+   */
+  @Prop formatDockActions: FormatDockActionId[] = DEFAULT_FORMAT_DOCK_ACTIONS.slice();
   @StorageProp('appTheme') appTheme: string = 'light';
   // v1.57 57.2：导航条避让高度 px（EntryAbility avoidAreaChange 发布，页面侧换算）
   @StorageProp('navIndicatorHeightPx') navIndicatorHeightPx: number = 0;
@@ -103,6 +114,12 @@ export struct SettingsView {
   onStatsEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onScreenSaverIntervalChange: (ms: number) => void = (_ms: number) => {};
   onExperienceModeChange: (mode: EditorExperienceMode) => void = (_mode: EditorExperienceMode) => {};
+  /** v2.36 格式栏自定义：显隐 / 上下移（direction 'up' | 'down'）/ 恢复出厂。 */
+  onFormatDockActionVisibleChange: (id: FormatDockActionId, visible: boolean) => void =
+    (_id: FormatDockActionId, _visible: boolean) => {};
+  onFormatDockActionMove: (id: FormatDockActionId, direction: string) => void =
+    (_id: FormatDockActionId, _direction: string) => {};
+  onFormatDockReset: () => void = () => {};
 
   @State versionName: string = '—';
   @State versionCode: number = 0;
@@ -628,6 +645,136 @@ export struct SettingsView {
       .margin({ top: Space.s5, bottom: Space.s2, left: Space.s4, right: Space.s4 })
   }
 
+  /** v2.36：动作是否在可见序列中。 */
+  private isFormatDockActionVisible(id: FormatDockActionId): boolean {
+    return this.formatDockActions.indexOf(id) >= 0;
+  }
+
+  /**
+   * v2.36：上移 / 下移禁用态。完整七行按 ALL_FORMAT_DOCK_ACTIONS 排列，
+   * 仅在相邻可见项之间可移动——首 / 末可见项对应方向禁用，隐藏项两个方向都禁用。
+   */
+  private formatDockMoveDisabled(id: FormatDockActionId, direction: string): boolean {
+    if (!this.isFormatDockActionVisible(id)) {
+      return true;
+    }
+    const fullIndex: number = ALL_FORMAT_DOCK_ACTIONS.indexOf(id);
+    if (direction === 'up') {
+      for (let i = fullIndex - 1; i >= 0; i--) {
+        if (this.isFormatDockActionVisible(ALL_FORMAT_DOCK_ACTIONS[i])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    for (let i = fullIndex + 1; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
+      if (this.isFormatDockActionVisible(ALL_FORMAT_DOCK_ACTIONS[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** v2.36：与出厂序列（全显示 + 默认序）是否一致，决定恢复按钮禁用态。 */
+  private isFormatDockDefault(): boolean {
+    if (this.formatDockActions.length !== DEFAULT_FORMAT_DOCK_ACTIONS.length) {
+      return false;
+    }
+    for (let i = 0; i < DEFAULT_FORMAT_DOCK_ACTIONS.length; i++) {
+      if (this.formatDockActions[i] !== DEFAULT_FORMAT_DOCK_ACTIONS[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** v2.36：格式栏自定义一整行（显隐开关 + 上移 / 下移）。 */
+  @Builder
+  FormatDockRow(id: FormatDockActionId) {
+    Row({ space: Space.s3 }) {
+      Text(formatDockActionLabel(id))
+        .fontSize(FontSize.body1)
+        .fontColor(this.isFormatDockActionVisible(id)
+          ? $r('app.color.text_primary')
+          : $r('app.color.text_tertiary'))
+        .layoutWeight(1)
+      // 上移 / 下移：Size.touch 触摸方块（与仓库图标位按钮一致），禁用时降透明度；
+      // 箭头用仓库已核实的 chevron 符号（Icon 是全局 @Builder 函数，颜色必填）。
+      Button() {
+        Icon('chevronUp', Size.treeChevron, $r('app.color.text_secondary'))
+      }
+        .type(ButtonType.Normal)
+        .width(Size.touch)
+        .height(Size.touch)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .enabled(!this.formatDockMoveDisabled(id, 'up'))
+        .opacity(this.formatDockMoveDisabled(id, 'up') ? 0.35 : 1)
+        .accessibilityText('上移' + formatDockActionLabel(id))
+        .id('settings-format-dock-up-' + id)
+        .onClick((): void => { this.onFormatDockActionMove(id, 'up'); })
+      Button() {
+        Icon('chevronDown', Size.treeChevron, $r('app.color.text_secondary'))
+      }
+        .type(ButtonType.Normal)
+        .width(Size.touch)
+        .height(Size.touch)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .enabled(!this.formatDockMoveDisabled(id, 'down'))
+        .opacity(this.formatDockMoveDisabled(id, 'down') ? 0.35 : 1)
+        .accessibilityText('下移' + formatDockActionLabel(id))
+        .id('settings-format-dock-down-' + id)
+        .onClick((): void => { this.onFormatDockActionMove(id, 'down'); })
+      Toggle({ type: ToggleType.Switch, isOn: this.isFormatDockActionVisible(id) })
+        .accessibilityText('显示' + formatDockActionLabel(id))
+        .id('settings-format-dock-toggle-' + id)
+        .onChange((visible: boolean): void => { this.onFormatDockActionVisibleChange(id, visible); })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: Size.hsRowMinH })
+    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+  }
+
+  /** v2.36：格式栏自定义分组卡片（完整七行 + 恢复默认）。 */
+  @Builder
+  FormatDockGroup() {
+    this.GroupTitle('格式栏')
+    Column() {
+      ForEach(ALL_FORMAT_DOCK_ACTIONS, (id: FormatDockActionId): void => {
+        this.FormatDockRow(id)
+      }, (id: FormatDockActionId): string => id)
+      Divider()
+        .color($r('app.color.line'))
+        .margin({ left: Space.s4, right: Space.s4 })
+      Row() {
+        Text('恢复默认')
+          .fontSize(FontSize.body1)
+          .fontColor(this.isFormatDockDefault()
+            ? $r('app.color.text_tertiary')
+            : $r('app.color.brand'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .constraintSize({ minHeight: Size.hsRowMinH })
+      .padding({ left: Space.s4, right: Space.s4 })
+      .enabled(!this.isFormatDockDefault())
+      .opacity(this.isFormatDockDefault() ? 0.45 : 1)
+      .id('settings-format-dock-reset')
+      .onClick((): void => { this.onFormatDockReset(); })
+    }
+    .width('100%')
+    .borderRadius(Radius.card)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_card'))
+    Text('控制编辑栏文字按钮的显示与顺序；Aa 菜单始终固定在首位。')
+      .fontSize(FontSize.caption)
+      .fontColor($r('app.color.text_secondary'))
+      .width('100%')
+      .padding({ left: Space.s4, right: Space.s4 })
+      .margin({ top: Space.s2 })
+  }
+
   /** 一行「标签 + 值」（v2 settings-facts / setting-row：14 号、值右对齐、可选行分隔线） */
   @Builder
   InfoRow(label: string, value: string, showDivider: boolean) {
@@ -1003,6 +1150,7 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
+      this.FormatDockGroup()
       this.GroupTitle('写作统计')
       Column() {
         Row({ space: Space.s3 }) {
