@@ -996,6 +996,31 @@ test('源级：v2.28 Edges 定位只引用 token，不裸写边距数值（硬�
   }
 });
 
+test('源级：35.7 显示选项按钮加文字 —— 齿轮圆钮改胶囊（图标 20vp + 文案）', () => {
+  const start = pageSource.indexOf('ToolsButton() {');
+  const end = pageSource.indexOf('/* ---- 缩略图与缩放 ---- */', start);
+  const body = pageSource.slice(start, end);
+  // 胶囊要素：文字「显示选项」、图标与文字间距 s1、内距 0 s3 0 s2、高 40 全圆角。
+  assert.ok(/Text\('显示选项'\)/.test(body), '「显示选项」文案缺失');
+  assert.ok(/Row\(\{ space: Space\.s1 \}\)/.test(body), '胶囊图标与文字间距应为 Space.s1');
+  assert.ok(/\.padding\(\{ left: Space\.s2, right: Space\.s3, top: 0, bottom: 0 \}\)/.test(body),
+    '胶囊内距应为 padding 0 s3 0 s2');
+  assert.ok(/\.height\(Graph\.floatBtn\)/.test(body), '胶囊高度应保持 floatBtn 40vp');
+  assert.ok(!/\.width\(Graph\.floatBtn\)/.test(body),
+    '胶囊宽度应随内容自适应，不再固定为 floatBtn 方形');
+  assert.ok(/SymbolGlyph\(symbolGlyphOf\('settings'\)\)[\s\S]*?\.fontSize\(Graph\.toolsBtnIcon\)/
+    .test(body), '齿轮图标应改为 Graph.toolsBtnIcon(20vp)');
+  assert.equal(Graph.toolsBtnIcon, 20, 'toolsBtnIcon 应为 20vp（原型 v4 svg 20×20）');
+  assert.ok(/\.borderRadius\(Radius\.full\)/.test(body), '胶囊应保持全圆角');
+  // 底色 / 描边沿用 uiFloat / uiLine，点击语义与 Edges 定位不变。
+  assert.ok(/\.backgroundColor\(this\.uiFloat\(\)\)/.test(body), '胶囊底色应沿用 uiFloat');
+  assert.ok(/\.border\(\{ width: 1, color: this\.uiLine\(\) \}\)/.test(body),
+    '胶囊描边应沿用 uiLine');
+  assert.ok(/this\.toolsOpen = !this\.toolsOpen/.test(body), '点击切换 toolsOpen 语义不得改变');
+  assert.ok(/\.position\(\{ left: Space\.s4, bottom: Space\.s4 \}\)/.test(body),
+    'Edges 定位不得改变（面板让位公式依赖 floatBtn 底边距）');
+});
+
 test('源级：v2.29 孤立笔记开关默认显示，对齐 13.6 / 原型（AN-01）', () => {
   // 背景：原生首版把 showOrphans 初值写成 false，全库视角默认剔除全部 degree=0 节点，
   // 双链稀疏的库默认空图（本篇视角因中心豁免仍有结果）。13.6 与原型默认值都是显示。

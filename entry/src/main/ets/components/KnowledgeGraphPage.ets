@@ -1937,13 +1937,18 @@ export struct KnowledgeGraphPage {
 
   @Builder
   ToolsButton() {
-    Row() {
+    // v2.35 35.7：圆形纯图标 → 胶囊（图标 +「显示选项」文字），原型 .graph-body.v4 .graph-tools-btn。
+    Row({ space: Space.s1 }) {
       SymbolGlyph(symbolGlyphOf('settings'))
-        .fontSize(Space.s5)
+        .fontSize(Graph.toolsBtnIcon)
         .fontColor([this.cosmos ? $r('app.color.graph_ink') : $r('app.color.text_primary')])
+      Text('显示选项')
+        .fontSize(FontSize.caption)
+        .fontColor(this.cosmos ? $r('app.color.graph_ink') : $r('app.color.text_primary'))
+        .maxLines(1)
     }
-    .width(Graph.floatBtn)
     .height(Graph.floatBtn)
+    .padding({ left: Space.s2, right: Space.s3, top: 0, bottom: 0 })
     .justifyContent(FlexAlign.Center)
     .borderRadius(Radius.full)
     .backgroundColor(this.uiFloat())

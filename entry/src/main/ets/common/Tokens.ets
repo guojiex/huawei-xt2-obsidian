@@ -632,6 +632,11 @@ export class Graph {
   /** 浮动控件：圆形按钮 40 / 胶囊与输入高 36。 */
   static readonly floatBtn: number = 40;
   static readonly controlH: number = 36;
+  /**
+   * v2.35 35.7 左下「显示选项」胶囊：图标 20vp（原型 v4 svg 20×20），
+   * 内距 padding: 0 s3 0 s2、图标与文字间距 s1；胶囊高仍 = floatBtn 40，面板几何让位公式不动。
+   */
+  static readonly toolsBtnIcon: number = 20;
   /** 星点半径与亮度范围（三稿 .graph-stage::before 星点观感）。 */
   static readonly starMinR: number = 0.3;
   static readonly starMaxR: number = 0.9;
