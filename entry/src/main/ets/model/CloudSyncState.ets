@@ -52,12 +52,45 @@ export interface CloudSyncSnapshot {
   successCount: number;
 }
 
-/** 设备侧回灌的事件。 */
+/**
+ * 设备侧回灌的事件（ArkTS 禁匿名对象字面量类型 arkts-no-obj-literals-as-types，
+ * 判别联合的每个成员都必须是命名接口）。
+ */
+export interface CloudSyncStartedEvent {
+  kind: 'syncStarted';
+}
+export interface CloudSyncSucceededEvent {
+  kind: 'syncSucceeded';
+  at: number;
+}
+export interface CloudSyncFailedEvent {
+  kind: 'syncFailed';
+  code: number;
+  at: number;
+}
+export interface CloudSyncRecheckEvent {
+  /** 「我已开启，重新检测」/「重试」按钮：回到同步中由设备侧发起 start。 */
+  kind: 'recheck';
+}
 export type CloudSyncEvent =
-  | { kind: 'syncStarted' }
-  | { kind: 'syncSucceeded'; at: number }
-  | { kind: 'syncFailed'; code: number; at: number }
-  | { kind: 'recheck' }; // 「我已开启，重新检测」/「重试」按钮：回到同步中由设备侧发起 start
+  | CloudSyncStartedEvent
+  | CloudSyncSucceededEvent
+  | CloudSyncFailedEvent
+  | CloudSyncRecheckEvent;
+
+/** 事件工厂：给服务侧返回显式命名类型，避免无类型对象字面量（arkts-no-untyped-obj-literals）。 */
+export function cloudSyncStartedEvent(): CloudSyncStartedEvent {
+  return { kind: 'syncStarted' };
+}
+export function cloudSyncSucceededEvent(at: number): CloudSyncSucceededEvent {
+  return { kind: 'syncSucceeded', at };
+}
+export function cloudSyncFailedEvent(code: number, at: number): CloudSyncFailedEvent {
+  return { kind: 'syncFailed', code, at };
+}
+export function cloudSyncRecheckEvent(): CloudSyncRecheckEvent {
+  return { kind: 'recheck' };
+}
 
 /** 初始快照：未开启、从无成功。 */
 export function initialCloudSyncSnapshot(): CloudSyncSnapshot {

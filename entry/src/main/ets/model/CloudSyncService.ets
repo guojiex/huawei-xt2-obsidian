@@ -12,7 +12,7 @@
  * 隐私（硬约束 16）：本层只处理库级元数据 / 状态 / URI，不接触笔记正文、文件名展示、
  * 路径文本与字数；任何 hilog / 埋点都不得由本层携带内容字段。
  */
-import { CloudSyncSnapshot, CloudSyncEvent, initialCloudSyncSnapshot, reduceCloudSyncEvent, cloudFileNeedsCache, canTriggerFileSync, canStartCloudCache, CLOUD_SYNC_MIN_INTERVAL_MS, CLOUD_CACHE_MAX_CONCURRENT, CLOUD_ERR_CLOUD_NOT_READY, CLOUD_ERR_NETWORK_UNAVAILABLE, CLOUD_ERR_LOW_BATTERY } from './CloudSyncState';
+import { CloudSyncSnapshot, CloudSyncEvent, initialCloudSyncSnapshot, reduceCloudSyncEvent, cloudSyncStartedEvent, cloudSyncSucceededEvent, cloudSyncFailedEvent, cloudFileNeedsCache, canTriggerFileSync, canStartCloudCache, CLOUD_SYNC_MIN_INTERVAL_MS, CLOUD_CACHE_MAX_CONCURRENT, CLOUD_ERR_CLOUD_NOT_READY, CLOUD_ERR_NETWORK_UNAVAILABLE, CLOUD_ERR_LOW_BATTERY } from './CloudSyncState';
 import { CloudManifestData, CloudDiscoveryPlan, emptyCloudManifest, newCloudManifestEntry, parseCloudManifest, stringifyCloudManifest, upsertCloudEntry, markCloudEntryTombstone, planCloudDiscovery } from './CloudManifest';
 
 /* ------------------------------------------------------------------------- */
@@ -161,14 +161,14 @@ export class CloudSyncService {
       return false;
     }
     this.lastStartAt = at;
-    this.applyEvent({ kind: 'syncStarted' });
+    this.applyEvent(cloudSyncStartedEvent());
     try {
       await this.syncPort.start();
-      this.applyEvent({ kind: 'syncSucceeded', at: this.now() });
+      this.applyEvent(cloudSyncSucceededEvent(this.now()));
       return true;
     } catch (error) {
       const code: number = errorCodeOf(error);
-      this.applyEvent({ kind: 'syncFailed', code, at: this.now() });
+      this.applyEvent(cloudSyncFailedEvent(code, this.now()));
       return true; // 已发起、只是失败；与「被节流拦下」区分开
     }
   }
@@ -185,18 +185,18 @@ export class CloudSyncService {
    */
   private handleProgress(syncState: number, errorType: number): void {
     if (syncState === CLOUD_SYNC_STATE_COMPLETED) {
-      this.applyEvent({ kind: 'syncSucceeded', at: this.now() });
+      this.applyEvent(cloudSyncSucceededEvent(this.now()));
       return;
     }
     if (syncState === CLOUD_SYNC_STATE_UPLOAD_FAILED ||
       syncState === CLOUD_SYNC_STATE_DOWNLOAD_FAILED) {
       const code: number = cloudErrorCodeFromProgressError(errorType);
-      this.applyEvent({ kind: 'syncFailed', code, at: this.now() });
+      this.applyEvent(cloudSyncFailedEvent(code, this.now()));
       return;
     }
     if (syncState === CLOUD_SYNC_STATE_UPLOADING ||
       syncState === CLOUD_SYNC_STATE_DOWNLOADING) {
-      this.applyEvent({ kind: 'syncStarted' });
+      this.applyEvent(cloudSyncStartedEvent());
     }
     // STOPPED： intentionally no state change
   }

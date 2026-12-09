@@ -9,8 +9,9 @@
  * 视觉：token 化 + **内容页限宽 760vp 居中**（需求 4.9 —— 三屏 1061vp 下不把设置项拉成一整行）。
  */
 import { VaultEntry } from '../model/Vault';
-import { Space, Radius, FontSize, Size } from '../common/Tokens';
+import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 import { pageGutter } from '../model/PageGutter';
+import { cloudVaultTag, cloudVaultSubtitle, CloudPillTone } from '../model/CloudUiText';
 
 export interface VaultManagerShareSummary {
   vaultId: string;
@@ -27,6 +28,27 @@ function actionBtn(tone: ResourceColor) {
   .textAlign(TextAlign.Center)
   .borderRadius(Radius.control)
   .backgroundColor($r('app.color.bg_secondary'))
+}
+
+/** 云空间入口卡 pill 的 token 配色（设计 §6：灰 / 蓝 / 红，与 CloudSyncPage 同源语义）。 */
+function cloudEntryPillBg(tone: CloudPillTone): ResourceColor {
+  if (tone === 'brand') {
+    return $r('app.color.brand_bg_solid');
+  }
+  if (tone === 'danger') {
+    return $r('app.color.danger_bg');
+  }
+  return $r('app.color.bg_navigation');
+}
+
+function cloudEntryPillFg(tone: CloudPillTone): ResourceColor {
+  if (tone === 'brand') {
+    return $r('app.color.brand');
+  }
+  if (tone === 'danger') {
+    return $r('app.color.danger');
+  }
+  return $r('app.color.text_tertiary');
 }
 
 @Component
@@ -49,6 +71,13 @@ export struct VaultManagerView {
   onUpgrade: (id: string) => void = (id: string) => {};
   onCreate: () => void = () => {};
   onImportVault: () => void = () => {};
+
+  // v2.38 38.4：华为云空间入口卡（仅特性开关打开时 Index 传 visible=true 才渲染，关闭态零入口）。
+  @Prop cloudEntryVisible: boolean = false;
+  @Prop cloudPillText: string = '';
+  @Prop cloudPillTone: CloudPillTone = 'neutral';
+  @Prop cloudEntrySummary: string = '';
+  onOpenCloudSync: () => void = () => {};
 
   private vaultHasNoNotes(vaultId: string): boolean {
     for (let i: number = 0; i < this.shareSummaries.length; i++) {
@@ -79,6 +108,48 @@ export struct VaultManagerView {
       .border({ width: 1, color: active ? $r('app.color.brand') : $r('app.color.line') })
   }
 
+  /**
+   * v2.38 38.4：库管理页顶部「华为云空间」入口卡（设计 §2，在新建操作区之前）。
+   * 与 CloudSyncPage 共享 Index 装配的同一份快照，四态摘要永远同源；关闭态不渲染整块。
+   */
+  @Builder
+  CloudEntryCard() {
+    Row({ space: Space.s3 }) {
+      Column() {
+        Text('华为云空间')
+          .fontSize(FontSize.body1)
+          .fontWeight(Weight.medium)
+          .fontColor($r('app.color.text_primary'))
+          .width('100%')
+        Text(this.cloudEntrySummary)
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_tertiary'))
+          .width('100%')
+          .margin({ top: Space.s1 })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Text(this.cloudPillText)
+        .fontSize(FontSize.caption)
+        .fontWeight(Weight.medium)
+        .fontColor(cloudEntryPillFg(this.cloudPillTone))
+        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .borderRadius(Radius.full)
+        .backgroundColor(cloudEntryPillBg(this.cloudPillTone))
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding(Space.s4)
+    .borderRadius(Radius.card)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_card'))
+    .margin({ bottom: Space.s4 })
+    .id('vault-manager-cloud-entry')
+    .onClick(() => {
+      this.onOpenCloudSync();
+    })
+  }
+
   build() {
     Scroll() {
       Column() {
@@ -89,6 +160,11 @@ export struct VaultManagerView {
             .fontColor($r('app.color.text_tertiary'))
             .width('100%')
             .margin({ bottom: Space.s4 })
+
+          // v2.38 38.4：云空间入口卡放在库卡列表与新建操作区之前（设计 §2）；关闭态整块不渲染。
+          if (this.cloudEntryVisible) {
+            this.CloudEntryCard()
+          }
 
           // 库卡片列表（当前库高亮，照原型 vcard）
           Column({ space: Space.s3 }) {
@@ -102,7 +178,7 @@ export struct VaultManagerView {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .layoutWeight(1)
-                  this.Tag(v.rootKind === 'external' ? '本地目录' : (v.type === 'git' ? 'Git' : '本地'),
+                  this.Tag(cloudVaultTag(v),
                     v.rootKind === 'external' || v.type !== 'git')
                   if (v.id === this.currentVaultId) {
                     this.Tag('当前', false)
@@ -110,9 +186,7 @@ export struct VaultManagerView {
                 }
                 .width('100%')
 
-                Text(v.rootKind === 'external'
-                  ? '已关联原目录 · 直接读写，不复制文件'
-                  : 'vaults/' + v.id + (v.type === 'git' ? ' · Git 仓库' : ' · 不参与同步'))
+                Text(cloudVaultSubtitle(v))
                   .fontSize(FontSize.body3)
                   .fontColor($r('app.color.text_tertiary'))
                   .width('100%')

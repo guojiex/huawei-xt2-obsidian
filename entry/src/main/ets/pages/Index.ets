@@ -17,6 +17,7 @@
  * 数值 `Space/Radius/FontSize/Size/Motion`（common/Tokens.ets）、图标 `Icon()`（common/Icons.ets）。
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { common } from '@kit.AbilityKit';
 import { ColorMetrics, KeyboardAvoidMode, LengthMetrics, promptAction, router } from '@kit.ArkUI';
 import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { Breakpoint } from '../model/Breakpoint';
@@ -171,6 +172,27 @@ import { FormatDockPanel } from '../components/FormatDockPanel';
 import { BlockToolbarAction, PreviewBlockToolbarAnchor } from '../components/PreviewBlockToolbarAnchor';
 import { ImmersiveTicket, SystemBarAppearance, SystemBarColors, SystemBarController } from
   '../model/SystemBarController';
+// v2.38 华为云空间同步（特性开关默认关；仅装配/路由/入口可见性三处允许读开关，见 CloudFeature.ets）
+import {
+  CLOUD_ROOT_KIND,
+  cloudEntryVisible,
+  cloudRouteReachable,
+  cloudStorageOptionEnabled,
+  cloudSyncFeatureEnabled
+} from '../model/CloudFeature';
+import { CloudSyncPage, CloudVaultRow } from '../components/CloudSyncPage';
+import { CloudSyncSnapshot, initialCloudSyncSnapshot } from '../model/CloudSyncState';
+import { CloudSyncService } from '../model/CloudSyncService';
+import { createDeviceCloudSyncPorts, DeviceCloudSyncPorts } from '../model/CloudSyncDevice';
+import { VaultPathResolver } from '../model/VaultPathResolver';
+import {
+  CLOUD_STORAGE_CLOUD,
+  CLOUD_STORAGE_LOCAL,
+  CloudStorageChoice,
+  cloudConnectedSummary,
+  cloudPillText,
+  cloudPillTone
+} from '../model/CloudUiText';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'Index';
@@ -406,6 +428,18 @@ struct Index {
   @State vaultStatsFailed: boolean = false;
   @State gitsyncReturnView: string = 'note';
   @State gitsyncEntryId: string = '';
+  /**
+   * v2.38 华为云空间同步。特性开关在进程内恒定（CloudFeature 默认 false），
+   * 进入应用时算一次缓存，开关三处（装配/路由/入口可见性）都读它，不在 UI 里散落调用。
+   */
+  private readonly cloudFeatureOn: boolean = cloudSyncFeatureEnabled();
+  @State cloudReturnView: string = 'note';
+  /** 云同步状态机快照副本：triggerSync 后从服务回灌，驱动 CloudSyncPage 与入口卡刷新。 */
+  @State cloudSyncSnapshot: CloudSyncSnapshot = initialCloudSyncSnapshot();
+  /** 云空间库清单（装配层过滤 rootKind='cloud' 后映射，组件不直接读注册表）。 */
+  @State cloudVaultRows: CloudVaultRow[] = [];
+  /** 服务懒装配：特性关时永远为 null，不 new 任何设备端口（关闭态零真机依赖）。 */
+  private cloudService: CloudSyncService | null = null;
   /** v2.13 13.10：知识图谱入口传入的中心笔记（'' = 全库视角，无中心）。 */
   @State graphEntryCenterPath: string = '';
   @State graphReturnView: string = 'note';
@@ -3117,6 +3151,8 @@ struct Index {
       this.returnFromVaultStats();
     } else if (this.topView === 'gitsync') {
       this.returnFromGitSync();
+    } else if (this.topView === 'cloudsync') {
+      this.returnFromCloudSync();
     } else if (this.topView === 'graph') {
       this.returnFromGraph();
     } else {
@@ -3467,6 +3503,88 @@ struct Index {
     const focusId: string = this.isSingleScreenLayout()
       ? 'workspace-more-button' : 'git-sync-button';
     setTimeout((): void => { FocusRequest.safely(this.getUIContext(), focusId); }, 0);
+  }
+
+  // ===== v2.38 华为云空间同步（特性开关默认关；关闭态不进任何方法体的真机分支）=====
+
+  /**
+   * 懒装配云同步服务（38.1 装配隔离）。仅在特性打开且路由可达时调用：
+   * 关闭态本方法不被任何入口触达，设备端口（@ohos.file.cloudSync）永不被 new。
+   * 三端口共用同一个 VaultPathResolver，保证 cloudFileDir/vaults 拼接规则只有一份（硬约束14）。
+   */
+  private ensureCloudService(): CloudSyncService | null {
+    if (!this.cloudFeatureOn || !cloudRouteReachable()) {
+      return null;
+    }
+    if (this.cloudService !== null) {
+      return this.cloudService;
+    }
+    const context: common.UIAbilityContext = VaultRegistry.get().abilityContext();
+    const resolver: VaultPathResolver = new VaultPathResolver(context);
+    const ports: DeviceCloudSyncPorts = createDeviceCloudSyncPorts(resolver);
+    const service: CloudSyncService =
+      new CloudSyncService(ports.syncPort, ports.cachePort, ports.manifestPort);
+    service.attach();
+    this.cloudService = service;
+    this.cloudSyncSnapshot = service.currentSnapshot();
+    return service;
+  }
+
+  /** 从注册表筛云库并映射为 CloudSyncPage 的行模型（含篇数，取不到给 0）。 */
+  private refreshCloudVaultRows(): void {
+    const reg: VaultRegistry = VaultRegistry.get();
+    const rows: CloudVaultRow[] = [];
+    for (const entry of reg.list()) {
+      if (entry.rootKind !== CLOUD_ROOT_KIND) {
+        continue;
+      }
+      let noteCount: number = 0;
+      const summary: VaultManagerShareSummary | undefined = this.vaultManagerShareSummaries
+        .find((s: VaultManagerShareSummary): boolean => s.vaultId === entry.id);
+      if (summary !== undefined) {
+        noteCount = summary.noteCount;
+      }
+      rows.push({ id: entry.id, noteCount });
+    }
+    this.cloudVaultRows = rows;
+  }
+
+  /** 打开云同步全屏页（库管理入口卡进入；仿 openGitSyncDialog 的视图栈范式）。 */
+  private openCloudSync(): void {
+    if (!cloudEntryVisible()) {
+      return; // 双保险：入口可见性门控（正常流程下入口卡不渲染，点不到）
+    }
+    const service: CloudSyncService | null = this.ensureCloudService();
+    if (service === null) {
+      promptAction.showToast({ message: '当前版本未启用华为云空间同步' });
+      return;
+    }
+    this.refreshCloudVaultRows();
+    this.cloudReturnView = this.topView === 'note' ? 'note' : this.topView;
+    this.topView = 'cloudsync';
+    this.scheduleWorkspaceSessionSave();
+  }
+
+  /** 退出云同步全屏页，回到进入前的视图。 */
+  private returnFromCloudSync(): void {
+    this.topView = this.cloudReturnView;
+    this.scheduleWorkspaceSessionSave();
+  }
+
+  /** 「立即同步 / 重试 / 重新检测」意图：节流与状态机都在服务内，Index 只回灌快照。 */
+  private async triggerCloudSync(): Promise<void> {
+    const service: CloudSyncService | null = this.ensureCloudService();
+    if (service === null) {
+      return;
+    }
+    await service.triggerSync();
+    this.cloudSyncSnapshot = service.currentSnapshot();
+  }
+
+  /** 云同步页「新建云空间库」：回库管理并拉起新建对话框（预选云空间由对话框内状态承接）。 */
+  private createCloudVaultFromSyncPage(): void {
+    this.topView = 'vaults';
+    this.openCreateDialog(CLOUD_STORAGE_CLOUD);
   }
 
   /** 统一导入入口：文件树选择器与库管理页共用。 */
@@ -5404,6 +5522,9 @@ struct Index {
     }
     if (this.topView === 'gitsync') {
       return '同步到 Git';
+    }
+    if (this.topView === 'cloudsync') {
+      return '华为云空间同步';
     }
     if (this.topView === 'stats') {
       return '写作统计';
@@ -7758,10 +7879,17 @@ struct Index {
     }
   }
 
-  private doCreateVault(name: string): void {
+  private doCreateVault(name: string, storage: CloudStorageChoice = CLOUD_STORAGE_LOCAL): void {
     try {
       const reg: VaultRegistry = VaultRegistry.get();
-      const entry: VaultEntry = reg.createLocal(name);
+      // v2.38：存储位置分流。云库走 createCloudVault（内部再做开关门控，关闭态直接抛错）。
+      const entry: VaultEntry = storage === CLOUD_STORAGE_CLOUD
+        ? reg.createCloudVault(name)
+        : reg.createLocal(name);
+      if (storage === CLOUD_STORAGE_CLOUD) {
+        // 云库清单即时刷新，入口卡/云同步页计数保持一致。
+        this.refreshCloudVaultRows();
+      }
       // 原型行为：新建后自动切到新库（doCreate → switchVault）
       void this.switchVault(entry.id);
     } catch (error) {
@@ -8908,14 +9036,21 @@ struct Index {
 
   // ===== 对话框拉起（每次新建 controller 传新鲜参数） =====
 
-  private openCreateDialog(): void {
+  /**
+   * 拉起新建库对话框。preselect 用于云同步页「新建云空间库」预选云空间；
+   * 库管理页常规入口不传（默认本机）。特性关时 showStorageChoice=false，对话框回退旧形态。
+   */
+  private openCreateDialog(preselect?: CloudStorageChoice): void {
     this.createDialogCtl = new CustomDialogController({
       builder: CreateVaultDialog({
         singleScreen: this.isSingleScreenLayout(),
         windowWidthVp: this.windowWidthVp,
         windowHeightVp: this.windowHeightVp,
-        onConfirm: (name: string): void => {
-          this.doCreateVault(name);
+        showStorageChoice: this.cloudFeatureOn,
+        cloudOptionEnabled: this.cloudFeatureOn && cloudStorageOptionEnabled(),
+        initialStorage: preselect !== undefined ? preselect : CLOUD_STORAGE_LOCAL,
+        onConfirm: (name: string, storage: CloudStorageChoice): void => {
+          this.doCreateVault(name, storage);
         }
       }),
       alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
@@ -8998,6 +9133,8 @@ struct Index {
               this.AgentPane()
             } else if (this.topView === 'gitsync') {
               this.GitSyncPane()
+            } else if (this.topView === 'cloudsync') {
+              this.CloudSyncPane()
             } else if (this.topView === 'stats') {
               this.StatsPane()
             }
@@ -11835,7 +11972,13 @@ struct Index {
       },
       onImportVault: (): void => {
         void this.openImportVaultDialog('vault-manager-import-button');
-      }
+      },
+      // v2.38 38.4：云空间入口卡（整块在组件内按 cloudEntryVisible 门控，关闭态零渲染）
+      cloudEntryVisible: cloudEntryVisible(),
+      cloudPillText: cloudPillText(this.cloudSyncSnapshot.status),
+      cloudPillTone: cloudPillTone(this.cloudSyncSnapshot.status),
+      cloudEntrySummary: cloudConnectedSummary(this.cloudSyncSnapshot, this.cloudVaultRows.length),
+      onOpenCloudSync: (): void => { this.openCloudSync(); }
     })
   }
 
@@ -11850,6 +11993,22 @@ struct Index {
       onBusyChange: (busy: boolean): void => { this.gitSyncBusy = busy; },
       onDismiss: (): void => { this.returnFromGitSync(); },
       onPulled: (): void => { void this.refreshWorkspaceAfterPull(); }
+    })
+      .width('100%')
+      .height('100%')
+  }
+
+  /** v2.38：华为云空间同步全屏页（顶栏由 Appbar 提供；组件纯渲染，服务在 Index 装配）。 */
+  @Builder
+  CloudSyncPane() {
+    CloudSyncPage({
+      snapshot: this.cloudSyncSnapshot,
+      cloudVaults: this.cloudVaultRows,
+      singleScreen: this.isSingleScreenLayout(),
+      windowWidthVp: this.windowWidthVp,
+      windowHeightVp: this.windowHeightVp,
+      onTriggerSync: (): void => { void this.triggerCloudSync(); },
+      onCreateCloudVault: (): void => { this.createCloudVaultFromSyncPage(); }
     })
       .width('100%')
       .height('100%')
