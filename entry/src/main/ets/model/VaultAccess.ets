@@ -25,8 +25,13 @@
  */
 import { ErrorCodeCarrier, errorCodeOf } from '../common/ErrorCode';
 
-/** 库根的形态。上层只允许拿它做差异化**提示**，不允许据此分支 IO。 */
-export type VaultAccessKind = 'sandbox' | 'external';
+/**
+ * 库根的形态。上层只允许拿它做差异化**提示**，不允许据此分支 IO。
+ * - sandbox：filesDir 沙箱库；
+ * - external：用户授权的外部目录库（只有 dirFd）；
+ * - cloud：云空间协同库（根在 context.cloudFileDir，v2.38，特性开关默认关）。
+ */
+export type VaultAccessKind = 'sandbox' | 'external' | 'cloud';
 
 /** 某一层目录下的可见子节点（扁平，不带 relPath —— relPath 由调用方拼）。 */
 export interface VaultDirChild {
@@ -742,6 +747,32 @@ export class SandboxVaultAccess implements VaultAccess {
 
 export interface CountHolder {
   value: number;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 云空间协同实现（v2.38，根在 context.cloudFileDir）                          */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * 云空间库的访问实现（v2.38 · 38.2）。
+ *
+ * 为什么直接继承 SandboxVaultAccess 而不重写任何 IO：
+ * Core File Kit 端云文件协同的云目录（`context.cloudFileDir`，/data/storage/el2/cloud）
+ * 在应用侧就是一个**普通沙箱绝对路径目录**，基本文件接口（fileIo / AtomicFile）全部适用，
+ * 端云双向同步由系统在文件层自动完成（api_notes.md AN1/AN3）。差异只在「根从哪个
+ * Context 属性拼出」，而那已经关在注入的 VaultRootResolver 里（硬约束 14：路径只由
+ * Context 属性拼、一层解析器）。因此本类零 IO 重写，AtomicFile 原子语义、符号链接防护、
+ * 隐藏项过滤全部原样继承（硬约束 15 不降级）。
+ *
+ * 特性开关（CloudFeature.cloudSyncFeatureEnabled，默认 false）在装配层
+ * （VaultRegistry / VaultAccessDevice）把关；本类不内置开关，保持纯逻辑可在 Node 裸跑。
+ */
+export class CloudVaultAccess extends SandboxVaultAccess {
+  readonly kind: VaultAccessKind = 'cloud';
+
+  constructor(root: VaultRootResolver, fsImpl: SandboxFsLike) {
+    super(root, fsImpl);
+  }
 }
 
 /* ------------------------------------------------------------------------- */

@@ -27,7 +27,14 @@ function createRegistry(vaultIds = [], existingPaths = [], ioOverrides = {}, ext
     { name: 'note.md', isDir: false },
     { name: 'attachments', isDir: true }
   ]
-})) {
+}), cloudOverrides = {}) {
+  const cloudState = {
+    decision: 'other',
+    storageOptionEnabled: false,
+    cloudAccessFactory: () => ({ snapshot: () => [], kind: 'cloud' }),
+    sandboxAccessFactory: () => ({ snapshot: () => [], kind: 'sandbox' }),
+    ...cloudOverrides
+  };
   const paths = new Set(existingPaths);
   const fileOps = [];
   const fileIo = {
@@ -45,6 +52,12 @@ function createRegistry(vaultIds = [], existingPaths = [], ioOverrides = {}, ext
     SAMPLE_VAULT_ID: vaultModule.SAMPLE_VAULT_ID,
     sanitizeVaultName: vaultModule.sanitizeVaultName,
     createExternalVaultAccess: externalAccessFactory,
+    // v2.38 云空间：剥掉 import 后这些符号必须由 vm globals 提供；默认关闭态，可经 cloudOverrides 翻转
+    createSandboxVaultAccess: (...args) => cloudState.sandboxAccessFactory(...args),
+    createCloudVaultAccess: (...args) => cloudState.cloudAccessFactory(...args),
+    CLOUD_ROOT_KIND: 'cloud',
+    cloudFactoryDecision: () => cloudState.decision,
+    cloudStorageOptionEnabled: () => cloudState.storageOptionEnabled,
     fileIo,
     hilog: { warn() {}, info() {}, error() {}, debug() {} }
   });
@@ -61,6 +74,9 @@ function createRegistry(vaultIds = [], existingPaths = [], ioOverrides = {}, ext
   registry.resolver = {
     vaultsRoot: () => '/sandbox/vaults',
     vaultDir: (id) => `/sandbox/vaults/${id}`,
+    // v2.38 云空间根：与沙箱根平行的另一棵树，证明云库绝不落到 filesDir
+    cloudVaultsRoot: () => '/cloud/vaults',
+    cloudVaultDir: (id) => `/cloud/vaults/${id}`,
     gitImportMarkerDir: (id) => `/sandbox/vaults/.git-imports/${id}`,
     // v1.5 15.6：删库要顺带清掉 App 私有数据（回收站 / 草稿），两者都在沙箱里按 vaultKey 分目录。
     trashDir: (key) => `/sandbox/trash/${key}`,
@@ -389,4 +405,117 @@ test('first-install marker remains pending if the registry cannot persist its re
   registry.persist = () => true;
   assert.equal(registry.markFirstInstallNoteOpened(), true);
   assert.equal(registry.firstInstallNotePath(), '');
+});
+
+// ---- v2.38 云空间协同库（38.2）：装配层分流与门控 ----
+
+test('v2.38 accessFor：关闭态遇到历史 cloud 条目必须 block，绝不静默落到沙箱工厂', () => {
+  const cloudCalls = [];
+  const sandboxCalls = [];
+  const { registry } = createRegistry(['c1'], [], {}, () => ({ snapshot: () => [] }), {
+    decision: 'block',
+    cloudAccessFactory: (...args) => {
+      cloudCalls.push(args);
+      return { snapshot: () => [], kind: 'cloud' };
+    },
+    sandboxAccessFactory: (...args) => {
+      sandboxCalls.push(args);
+      return { snapshot: () => [], kind: 'sandbox' };
+    }
+  });
+  // 手工把条目标记成云库（模拟历史内测包写入的 rootKind='cloud'）
+  registry.state.vaults[0].rootKind = 'cloud';
+
+  assert.throws(() => registry.accessFor('c1'), /未启用华为云空间库/);
+  assert.equal(registry.accessCache.has('c1'), false, 'block 时不得缓存任何访问器');
+  assert.equal(cloudCalls.length, 0, 'block 时不得实例化云访问器');
+  assert.equal(sandboxCalls.length, 0, 'block 时严禁退回沙箱工厂（会读错根）');
+});
+
+test('v2.38 accessFor：开关打开且条目是云库时走 createCloudVaultAccess 并缓存', () => {
+  const cloudCalls = [];
+  const { registry } = createRegistry(['c2'], [], {}, () => ({ snapshot: () => [] }), {
+    decision: 'cloud',
+    cloudAccessFactory: (...args) => {
+      cloudCalls.push(args);
+      return { snapshot: () => [], kind: 'cloud' };
+    }
+  });
+  registry.state.vaults[0].rootKind = 'cloud';
+
+  const access = registry.accessFor('c2');
+  assert.equal(access.kind, 'cloud');
+  assert.equal(cloudCalls.length, 1, '云库必须经云工厂装配');
+  assert.equal(registry.accessCache.get('c2'), access, '云访问器同样进缓存，第二次命中缓存不重建');
+  registry.accessFor('c2');
+  assert.equal(cloudCalls.length, 1);
+});
+
+test('v2.38 accessFor：非云库条目（other）仍走沙箱工厂，云工厂零调用', () => {
+  const cloudCalls = [];
+  const sandboxCalls = [];
+  const { registry } = createRegistry(['s1'], [], {}, () => ({ snapshot: () => [] }), {
+    decision: 'other',
+    cloudAccessFactory: (...args) => {
+      cloudCalls.push(args);
+      return { snapshot: () => [], kind: 'cloud' };
+    },
+    sandboxAccessFactory: (...args) => {
+      sandboxCalls.push(args);
+      return { snapshot: () => [], kind: 'sandbox' };
+    }
+  });
+
+  const access = registry.accessFor('s1');
+  assert.equal(access.kind, 'sandbox');
+  assert.equal(sandboxCalls.length, 1);
+  assert.equal(cloudCalls.length, 0, '普通沙箱库不得误走云工厂');
+});
+
+test('v2.38 createCloudVault：开关关闭时在任何文件操作前直接拒绝', () => {
+  const { registry, fileOps } = createRegistry([], [], {}, () => ({ snapshot: () => [] }), {
+    storageOptionEnabled: false
+  });
+  assert.throws(() => registry.createCloudVault('我的云库'), /未启用华为云空间库/);
+  assert.equal(registry.state.vaults.length, 0, '拒绝时不得入表');
+  assert.deepEqual(fileOps.filter((op) => op[0] === 'mkdir'), [], '拒绝时不得建任何目录');
+});
+
+test('v2.38 createCloudVault：打开后在 cloudFileDir 建库、入表打 cloud 标记、不碰沙箱根', () => {
+  const { registry, fileOps } = createRegistry([], [], {}, () => ({ snapshot: () => [] }), {
+    storageOptionEnabled: true
+  });
+  const entry = registry.createCloudVault('我的云库');
+
+  assert.equal(entry.rootKind, 'cloud');
+  assert.equal(typeof entry.grantedAt, 'number');
+  const mkdirs = fileOps.filter((op) => op[0] === 'mkdir').map((op) => op[1]);
+  assert.ok(mkdirs.some((p) => p.startsWith('/cloud/vaults/')),
+    `云库目录必须建在 cloudFileDir 下，实际 mkdir：${JSON.stringify(mkdirs)}`);
+  assert.ok(!mkdirs.some((p) => p.startsWith('/sandbox/vaults/')), '云库建库不得在 filesDir 沙箱根建目录');
+  assert.ok(fileOps.some((op) => op[0] === 'persist'), '入表后必须持久化');
+  assert.equal(registry.state.vaults[0].rootKind, 'cloud');
+});
+
+test('v2.38 parseState：rootKind=cloud 单字段即可作数（云库无授权 URI），半个标记不残留', () => {
+  const { registry } = createRegistry();
+  const parsed = registry.parseState(JSON.stringify({
+    vaults: [
+      { id: 'cloud-1', vaultKey: 'k1', type: 'local', createdAt: 1, rootKind: 'cloud' },
+      { id: 'weird', vaultKey: 'k2', type: 'local', createdAt: 2, rootKind: 'cloud', rootUri: 'file://x' }
+    ],
+    currentVaultId: 'cloud-1'
+  }));
+  assert.equal(parsed.vaults[0].rootKind, 'cloud');
+  assert.equal(parsed.vaults[0].rootUri, undefined, '云库不应带外部授权 URI');
+  assert.equal(parsed.vaults[1].rootKind, 'cloud', 'cloud 判定只看 rootKind，附带的 rootUri 不影响云标记');
+});
+
+test('v2.38 ensureVaultDirs：云库条目跳过沙箱补建，绝不在 filesDir 制造同名空目录', () => {
+  const { registry, fileOps } = createRegistry(['sand', 'cloudy']);
+  registry.state.vaults[1].rootKind = 'cloud';
+  registry.ensureVaultDirs();
+  const mkdirs = fileOps.filter((op) => op[0] === 'mkdir').map((op) => op[1]);
+  assert.ok(mkdirs.some((p) => p === '/sandbox/vaults/sand'), '沙箱库仍正常补建');
+  assert.ok(!mkdirs.some((p) => p.includes('cloudy')), '云库不得在沙箱根被补建');
 });

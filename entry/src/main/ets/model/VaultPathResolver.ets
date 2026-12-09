@@ -7,6 +7,7 @@
  *    将来的端侧意图执行器一律经本解析器取路径，不得旁路。
  */
 import { common } from '@kit.AbilityKit';
+import { CLOUD_MANIFEST_NAME } from './CloudFeature';
 
 export class VaultPathResolver {
   /**
@@ -30,6 +31,34 @@ export class VaultPathResolver {
   /** vaults 根目录绝对路径（全工程唯一拼接点）。 */
   vaultsRoot(): string {
     return this.context.filesDir + '/vaults';
+  }
+
+  /**
+   * 云空间协同库的 vaults 根（v2.38 · 38.2）：cloudFileDir/vaults。
+   * 路径只从 Context 属性 `cloudFileDir`（@since 12，/data/storage/el2/cloud）拼出，
+   * 与沙箱 vaultsRoot 同构、同校验，不硬编码云目录字符串（硬约束 14）。
+   * 端云协同由 Core File Kit 在文件层自动完成，应用侧只当普通目录读写。
+   */
+  cloudVaultsRoot(): string {
+    return this.context.cloudFileDir + '/vaults';
+  }
+
+  /**
+   * 单个云空间库目录绝对路径：cloudFileDir/vaults/<vaultId>。
+   * vaultId 同样过 requireSafeSegment 消毒（云库 id 与沙箱库共用一套生成/消毒规则）。
+   */
+  cloudVaultDir(vaultId: string): string {
+    const safeId: string = this.requireSafeSegment(vaultId);
+    return this.cloudVaultsRoot() + '/' + safeId;
+  }
+
+  /**
+   * 云空间 manifest 的绝对路径：cloudFileDir/vaults/.cloud-manifest.json。
+   * 文件名以点开头，不能走 requireSafeSegment（该方法刻意拒绝点开头段），
+   * 但段名是本解析器自有常量 CLOUD_MANIFEST_NAME、不是外部输入，故在此专用方法内直拼。
+   */
+  cloudManifestFile(): string {
+    return this.cloudVaultsRoot() + '/' + CLOUD_MANIFEST_NAME;
   }
 
   /** 隐藏的 Git 导入恢复标记根，只由 VaultRegistry 管理。 */
@@ -235,6 +264,14 @@ export class VaultPathResolver {
   agentOperationFile(vaultKey: string, conversationId: string, runId: string, operationId: string): string {
     return this.agentRunOperationsDir(vaultKey, conversationId, runId) + '/' +
       this.requireSafeSegment(operationId) + '.json';
+  }
+
+  /**
+   * 云库根之下的相对路径拼接（v2.38）：base 已是 cloudVaultDir 给出的云库绝对路径，
+   * 这里只复用逐段校验，拒绝绝对路径与 `..`，不在调用方产生新拼接规则。
+   */
+  joinCheckedForCloud(base: string, relativePath: string): string {
+    return this.joinChecked(base, relativePath);
   }
 
   /** 在 base 之下按段拼接并逐段校验（resolve / resolveInTrash 共用）。 */

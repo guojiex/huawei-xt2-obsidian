@@ -47,6 +47,11 @@ function createRegistry(existingPaths = [], ioOverrides = {}) {
     SAMPLE_VAULT_ID: vaultModule.SAMPLE_VAULT_ID,
     sanitizeVaultName: vaultModule.sanitizeVaultName,
     createExternalVaultAccess: () => ({ snapshot: () => [] }),
+    // v2.38 云空间：剥掉 import 后这些符号必须由 vm globals 提供（默认关，测试不触达云路径）
+    createCloudVaultAccess: () => ({ snapshot: () => [], kind: 'cloud' }),
+    CLOUD_ROOT_KIND: 'cloud',
+    cloudFactoryDecision: () => 'other',
+    cloudStorageOptionEnabled: () => false,
     fileIo,
     hilog: { warn() {}, info() {}, error() {}, debug() {} }
   });

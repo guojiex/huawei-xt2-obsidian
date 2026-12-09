@@ -20,6 +20,7 @@ import nativeVaultDir, {
 import { VaultPathResolver } from './VaultPathResolver';
 import {
   VaultAccess, VaultRootResolver, SandboxVaultAccess, ExternalVaultAccess,
+  CloudVaultAccess,
   SandboxFsLike, SandboxStatLike, SandboxFileHandle,
   SandboxAtomicFileLike, SandboxWriteStreamLike,
   ExternalNativeLike, ExternalFdSource,
@@ -115,6 +116,41 @@ export class DeviceSandboxFs implements SandboxFsLike {
 /** 组装一个「沙箱库」访问对象。相对路径仍在 VaultAccess 层，绝对路径只在解析器里出现。 */
 export function createSandboxVaultAccess(resolver: VaultPathResolver, vaultId: string): VaultAccess {
   return new SandboxVaultAccess(new SandboxVaultRoot(resolver, vaultId), new DeviceSandboxFs());
+}
+
+/* ------------------------------------------------------------------------- */
+/* 云空间协同库侧（v2.38 · 38.2）                                              */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * 云空间库的根解析器：把库内相对路径固定到 cloudFileDir/vaults/<vaultId>。
+ * 与 SandboxVaultRoot 同构，只换解析器方法；绝对路径仍只在 VaultPathResolver 内拼出。
+ */
+export class CloudVaultRoot implements VaultRootResolver {
+  private resolver: VaultPathResolver;
+  private vaultId: string;
+
+  constructor(resolver: VaultPathResolver, vaultId: string) {
+    this.resolver = resolver;
+    this.vaultId = vaultId;
+  }
+
+  resolve(relativePath: string): string {
+    const base: string = this.resolver.cloudVaultDir(this.vaultId);
+    if (relativePath.length === 0) {
+      return base;
+    }
+    return this.resolver.joinCheckedForCloud(base, relativePath);
+  }
+}
+
+/**
+ * 组装一个「云空间协同库」访问对象。
+ * IO 全部复用沙箱实现（CloudVaultAccess 继承 SandboxVaultAccess，AtomicFile / 符号链接
+ * 防护不降级），DeviceSandboxFs 直通 fileIo 对云目录同样适用 —— 系统在文件层自动协同。
+ */
+export function createCloudVaultAccess(resolver: VaultPathResolver, vaultId: string): VaultAccess {
+  return new CloudVaultAccess(new CloudVaultRoot(resolver, vaultId), new DeviceSandboxFs());
 }
 
 /* ------------------------------------------------------------------------- */

@@ -17,8 +17,9 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { DEFAULT_VAULT_ID, sanitizeVaultName, VaultEntry } from './Vault';
 import { VaultPathResolver } from './VaultPathResolver';
 import { VaultAccess } from './VaultAccess';
-import { createExternalVaultAccess, createSandboxVaultAccess } from './VaultAccessDevice';
+import { createExternalVaultAccess, createSandboxVaultAccess, createCloudVaultAccess } from './VaultAccessDevice';
 import { SearchVaultRegistry } from './SearchStore';
+import { CLOUD_ROOT_KIND, cloudFactoryDecision, cloudStorageOptionEnabled } from './CloudFeature';
 
 const REG_DOMAIN: number = 0x0001;
 const REG_TAG: string = 'VaultRegistry';
@@ -238,8 +239,19 @@ export class VaultRegistry implements SearchVaultRegistry {
     if (entry === null) {
       throw new Error('库不存在: ' + id);
     }
-    const created: VaultAccess = this.isExternalEntry(entry) ?
-      createExternalVaultAccess(entry.rootUri as string) :
+    if (this.isExternalEntry(entry)) {
+      const externalAccess: VaultAccess = createExternalVaultAccess(entry.rootUri as string);
+      this.accessCache.set(id, externalAccess);
+      return externalAccess;
+    }
+    // 云库分流（v2.38 · 38.2）：特性开关关闭时遇到历史 cloud 条目必须显式报错，
+    // 绝不能退回沙箱路径静默读错目录（cloudFileDir 与 filesDir 是两棵不同的根）。
+    const cloudDecision: 'cloud' | 'block' | 'other' = cloudFactoryDecision(entry.rootKind);
+    if (cloudDecision === 'block') {
+      throw new Error('当前版本未启用华为云空间库，无法打开该库: ' + id);
+    }
+    const created: VaultAccess = cloudDecision === 'cloud' ?
+      createCloudVaultAccess(this.resolver, entry.id) :
       createSandboxVaultAccess(this.resolver, entry.id);
     this.accessCache.set(id, created);
     return created;
@@ -303,6 +315,52 @@ export class VaultRegistry implements SearchVaultRegistry {
     this.state.vaults.push(entry);
     this.persist();
     return entry;
+  }
+
+  /**
+   * 新建云空间协同库（v2.38 · 38.2）。
+   *
+   * 与 createLocal 的唯一差别是根目录：这里在 `cloudFileDir/vaults/<id>` 建目录、
+   * 入表时打 rootKind='cloud' 标记。系统随后在文件层自动端云协同（api_notes AN1/AN3），
+   * 应用侧不做任何上传动作。
+   *
+   * 门控：特性开关关闭时直接抛错，确保关闭态零云库创建路径（CloudFeature 编译期开关，
+   * 与 UI 段选的 cloudStorageOptionEnabled 双保险）。mkdir 失败则不入表，无半状态。
+   */
+  createCloudVault(name: string): VaultEntry {
+    if (!cloudStorageOptionEnabled()) {
+      throw new Error('当前版本未启用华为云空间库，无法新建云空间库');
+    }
+    const sanitized: string = sanitizeVaultName(name);
+    if (sanitized.length === 0) {
+      throw new Error('库名不能为空，也不能只由 / \\ : * ? " < > | 等字符组成');
+    }
+    const id: string = this.uniqueVaultId(sanitized, '');
+    this.ensureCloudVaultsRoot();
+    const dirPath: string = this.resolver.cloudVaultDir(id);
+    if (!fileIo.accessSync(dirPath)) {
+      // mkdir 失败会抛错 → 不入表，无半状态；成功后系统接管端云协同
+      fileIo.mkdirSync(dirPath, true);
+    }
+    const entry: VaultEntry = {
+      id: id,
+      vaultKey: this.newVaultKey(),
+      type: 'local',
+      createdAt: Date.now(),
+      rootKind: CLOUD_ROOT_KIND,
+      grantedAt: Date.now()
+    };
+    this.state.vaults.push(entry);
+    this.persist();
+    return entry;
+  }
+
+  /** 云空间 vaults 根目录补建（对照 ensureVaultsRoot，根换成 cloudVaultsRoot）。 */
+  private ensureCloudVaultsRoot(): void {
+    const root: string = this.resolver.cloudVaultsRoot();
+    if (!fileIo.accessSync(root)) {
+      fileIo.mkdirSync(root, true);
+    }
   }
 
   /**
@@ -999,6 +1057,16 @@ export class VaultRegistry implements SearchVaultRegistry {
             entry.grantedAt = item.grantedAt;
           }
         }
+        // v2.38 云空间库字段。云库根由 cloudFileDir+vaultId 确定、无授权 URI，
+        // 故只认 rootKind='cloud' 单字段；与外部库同款「半个标记退化成沙箱」的守卫，
+        // 但 cloud 一旦误判成沙箱会读错根（filesDir 与 cloudFileDir 是两棵树），
+        // 所以这里独立成段，缺字段时干脆不打 cloud 标记，由 accessFor 的 block 分支兜底。
+        if (typeof item.rootKind === 'string' && item.rootKind === CLOUD_ROOT_KIND) {
+          entry.rootKind = item.rootKind;
+          if (typeof item.grantedAt === 'number') {
+            entry.grantedAt = item.grantedAt;
+          }
+        }
         vaults.push(entry);
       }
       const rawCurrent = parsed.currentVaultId;
@@ -1034,7 +1102,13 @@ export class VaultRegistry implements SearchVaultRegistry {
     try {
       this.ensureVaultsRoot();
       for (let i = 0; i < this.state.vaults.length; i++) {
-        const dirPath: string = this.resolver.vaultDir(this.state.vaults[i].id);
+        const candidate: VaultEntry = this.state.vaults[i];
+        // 云库根在 cloudFileDir，绝不能在 filesDir 下补建出一个同名空目录（会制造两棵树）；
+        // 外部授权库本就没有沙箱路径，同样跳过。云目录的建库由 createCloudVault 显式负责。
+        if (this.isExternalEntry(candidate) || candidate.rootKind === CLOUD_ROOT_KIND) {
+          continue;
+        }
+        const dirPath: string = this.resolver.vaultDir(candidate.id);
         if (!fileIo.accessSync(dirPath)) {
           fileIo.mkdirSync(dirPath);
         }

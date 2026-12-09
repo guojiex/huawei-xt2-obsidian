@@ -99,10 +99,20 @@ test('reduce 是纯函数：原快照不被改写', () => {
   assert.equal(s0.successCount, 0);
 });
 
-test('Location 三态：只有 Location=2（仅云端）需要按需缓存', () => {
-  assert.equal(cs.cloudFileNeedsCache(2), true);
-  assert.equal(cs.cloudFileNeedsCache(1), false);
-  assert.equal(cs.cloudFileNeedsCache(3), false);
+test('Location 位掩码：仅云端（CLOUD 位置、LOCAL 位无）才需要按需缓存', () => {
+  // 数值与 SDK LocationType 位标志对齐：LOCAL=1<<0=1、CLOUD=1<<1=2、双端按位或=3
+  assert.equal(cs.CLOUD_LOCATION_LOCAL_BIT, 1);
+  assert.equal(cs.CLOUD_LOCATION_CLOUD_BIT, 2);
+  assert.equal(cs.CLOUD_LOCATION_BOTH, 3);
+  assert.equal(cs.cloudFileNeedsCache(2), true); // 仅云端
+  assert.equal(cs.cloudFileNeedsCache(1), false); // 仅本地
+  assert.equal(cs.cloudFileNeedsCache(3), false); // 双端：本地已有实体，直接读
+});
+
+test('Location 判定按位与而非线性相等：叠加未知高位标志不误判', () => {
+  // 将来 SDK 若给 LocationType 叠加别的位（如 1<<2=4），仅云端基值 2 加上高位仍是仅云端
+  assert.equal(cs.cloudFileNeedsCache(2 | 4), true, 'CLOUD 位 + 未知高位、无 LOCAL 位 → 仍需缓存');
+  assert.equal(cs.cloudFileNeedsCache(3 | 4), false, '双端 + 未知高位 → 本地可读，不缓存');
 });
 
 test('FileSync.start 节流：窗口内拒绝，窗口外与首次放行', () => {

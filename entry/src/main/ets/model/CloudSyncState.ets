@@ -24,13 +24,19 @@ export const CLOUD_ERR_NETWORK_UNAVAILABLE: number = 22400002;
 export const CLOUD_ERR_LOW_BATTERY: number = 22400003;
 
 /**
- * fileIo.statSync 的 Location 三态（AN3）：
- * 1 = 仅本地（还没上云）；2 = 仅云端（本地只有元数据，读内容前必须先按需缓存）；
- * 3 = 本地 + 云端（已缓存 / 已协同）。
+ * fileIo.Stat.location 的 LocationType 位掩码（@ohos.file.fs，@since 11，AN3）：
+ * 它是**位标志**不是线性枚举 —— LOCAL=1<<0=1、CLOUD=1<<1=2，两端都在则按位或 =3：
+ * - 1（LOCAL 位）：仅本地（还没上云）；
+ * - 2（CLOUD 位、无 LOCAL 位）：仅云端（本地只有元数据，读内容前必须先按需缓存）；
+ * - 3（LOCAL|CLOUD）：本地 + 云端（已缓存 / 已协同）。
+ * 判定「仅云端」必须按位与，不能用线性相等，否则将来 SDK 叠加别的位标志会误判。
  */
-export const CLOUD_LOCATION_LOCAL_ONLY: number = 1;
-export const CLOUD_LOCATION_CLOUD_ONLY: number = 2;
-export const CLOUD_LOCATION_BOTH: number = 3;
+export const CLOUD_LOCATION_LOCAL_BIT: number = 1; // LocationType.LOCAL  = 1 << 0
+export const CLOUD_LOCATION_CLOUD_BIT: number = 2; // LocationType.CLOUD  = 1 << 1
+/** 兼容旧命名的语义别名：取值与位掩码一致（1=仅本地 / 2=仅云端 / 3=双端）。 */
+export const CLOUD_LOCATION_LOCAL_ONLY: number = CLOUD_LOCATION_LOCAL_BIT;
+export const CLOUD_LOCATION_CLOUD_ONLY: number = CLOUD_LOCATION_CLOUD_BIT;
+export const CLOUD_LOCATION_BOTH: number = CLOUD_LOCATION_LOCAL_BIT | CLOUD_LOCATION_CLOUD_BIT;
 
 /** 按需缓存的归约态：未开始 / 取回中 / 已就绪 / 失败。 */
 export type CloudCacheState = 'idle' | 'fetching' | 'ready' | 'failed';
@@ -106,9 +112,14 @@ export function reduceCloudSyncEvent(snapshot: CloudSyncSnapshot,
   };
 }
 
-/** Location=2（仅云端）的文件读前是否必须先走按需缓存。 */
+/**
+ * Location=仅云端（置了 CLOUD 位、没置 LOCAL 位）的文件读前是否必须先走按需缓存。
+ * 按位掩码判定：(location & CLOUD) !== 0 且 (location & LOCAL) === 0。
+ * 仅本地（1）与双端（3）都不需要缓存——双端意味着本地已有实体可直接读。
+ */
 export function cloudFileNeedsCache(location: number): boolean {
-  return location === CLOUD_LOCATION_CLOUD_ONLY;
+  return (location & CLOUD_LOCATION_CLOUD_BIT) !== 0 &&
+    (location & CLOUD_LOCATION_LOCAL_BIT) === 0;
 }
 
 /**
