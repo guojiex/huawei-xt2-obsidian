@@ -257,14 +257,21 @@ export default class EntryAbility extends UIAbility {
 
     // v1.82 审核整改：不再预置首装样例库（1.9.0 提审因审核指南 3.4 被拒）；
     // 全新安装仅由注册表创建空白「我的笔记」，既有安装的教程库不迁移、不删除。
-    void this.restoreExternalVaultPermissions().then((): void => {
-      windowStage.loadContent(this.resolveInitialPage(), (err) => {
-        if (err.code) {
-          hilog.error(DOMAIN, TAG, 'Failed to load the content. code=%{public}d', err.code);
-          return;
-        }
-        hilog.info(DOMAIN, TAG, 'Succeeded in loading the content.');
-      });
+    //
+    // 冷启动优化 P4（2026-12-09，XT2 insight profile）：外部库持久授权恢复是逐库
+    // 异步 IPC（checkPersistentPermission + activatePermission），原实现把 loadContent
+    // 挂在它的 .then 上——无外部库时也被迫等一个微任务往返，有外部库时按库数线性
+    // 阻塞首帧。授权恢复只是「激活已持久化的权限」，不是页面首帧的前置：Index 首帧
+    // 只读注册表元数据，外部库真正读写由 VaultAccess 独立校验、失败有 UI 提示；
+    // 其写出的 externalVaultAuthorizationStatuses 当前无 ArkUI 消费方。故两者解耦，
+    // loadContent 立即执行，授权恢复在后台并行（onForeground 仍会再次兜底恢复）。
+    void this.restoreExternalVaultPermissions();
+    windowStage.loadContent(this.resolveInitialPage(), (err) => {
+      if (err.code) {
+        hilog.error(DOMAIN, TAG, 'Failed to load the content. code=%{public}d', err.code);
+        return;
+      }
+      hilog.info(DOMAIN, TAG, 'Succeeded in loading the content.');
     });
 
   }

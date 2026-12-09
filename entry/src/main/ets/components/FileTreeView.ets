@@ -47,6 +47,16 @@ const TREE_TAG: string = 'FileTreeView';
 const NOTE_REF_MIME: string = 'ApplicationDefinedType';
 
 /**
+ * 冷启动优化 P6（2026-12-09，XT2 insight profile）：四个 LazyForEach 原来统一
+ * cachedCount(10)，启动空闲期触发 ScrollableItemPool::Allocate 968 次（trace 实测，
+ * 均在 idle 不挡帧，但白耗 CPU / 电量）。侧栏列表首屏可见行远少于 10，缓存 4 项
+ * 足以覆盖快速滑动的预取窗口，把空闲预构建量与池回收压力压到约四成；滚动流畅度
+ * 由 LazyForEach 按需即时构建兜底。pin / fav / filter 三个短列表行数本来就少，
+ * 调小无副作用。若后续真机出现快速滚动白屏，再按列表单独回调，不要一刀切回 10。
+ */
+const TREE_CACHED_COUNT: number = 4;
+
+/**
  * LazyForEach 数据源（v1.0 需求 2「大目录懒加载」）。
  * 文件树的每次变化都是整树重扫（FileTree.scan 返回全新数组），
  * 所以这里只走 onDataReloaded 整体通知，不做按索引的增量维护——
@@ -1034,7 +1044,7 @@ export struct FileTreeView {
         .height(this.pinListHeight())
         .padding({ left: Space.s4 })
         .scrollBar(BarState.Auto)
-        .cachedCount(10)
+        .cachedCount(TREE_CACHED_COUNT)
         .backgroundColor($r('app.color.bg_navigation'))
       }
     }
@@ -1110,7 +1120,7 @@ export struct FileTreeView {
         .height(this.favListHeight())
         .padding({ left: Space.s4 })
         .scrollBar(BarState.Auto)
-        .cachedCount(10)
+        .cachedCount(TREE_CACHED_COUNT)
         .backgroundColor($r('app.color.bg_navigation'))
       }
     }
@@ -1201,7 +1211,7 @@ export struct FileTreeView {
     .width('100%')
     .padding({ left: Space.s4, bottom: this.treeBottomClearanceVp() })
     .scrollBar(BarState.Auto)
-    .cachedCount(10)
+    .cachedCount(TREE_CACHED_COUNT)
     .backgroundColor($r('app.color.bg_navigation'))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
   }
@@ -1925,7 +1935,7 @@ export struct FileTreeView {
     .width('100%')
     .padding({ left: Space.s4, bottom: this.treeBottomClearanceVp() })
     .scrollBar(BarState.Auto)
-    .cachedCount(10)
+    .cachedCount(TREE_CACHED_COUNT)
     // v2.5 闭环（方案 A）：实测树宽回填（vp），驱动 isNarrowNav()（跨栏按钮显隐）。
     .onAreaChange((oldArea: Area, newArea: Area) => {
       if (typeof newArea.width === 'number') {
