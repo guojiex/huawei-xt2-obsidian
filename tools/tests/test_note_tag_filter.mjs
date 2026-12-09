@@ -46,6 +46,10 @@ const fileTreeViewSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/FileTreeView.ets', import.meta.url));
 const sidebarSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/VaultSidebar.ets', import.meta.url));
+// 冷启动优化 P1（2026-12-09）：标签面板从 VaultSidebar 的 @Builder 抽成独立组件，
+// 标签行键 / 点按行为 / token 红线的走查改读 TagsPanelView；VaultSidebar 只留透传断言。
+const tagsPanelSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/TagsPanelView.ets', import.meta.url));
 const indexSource = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const previewSource = readSourceFile(
@@ -329,10 +333,11 @@ test('FileTreeView：build 分区顺序（置顶→收藏→过滤条→全部�
   assert.doesNotMatch(fileTreeViewSource, /this\.TagsSection\(\)/);
 });
 
-test('FileTreeView：空态文案与过滤行键；VaultSidebar：标签行键', () => {
+test('FileTreeView：空态文案与过滤行键；TagsPanelView：标签行键', () => {
   assert.ok(fileTreeViewSource.includes("Text('没有带「#' + this.tagFilter + '」的笔记')"));
   assert.ok(fileTreeViewSource.includes("'tagfilter-' + row.relPath"));
-  assert.ok(sidebarSource.includes("'tagrow-' + row.tagKey"));
+  // P1：标签行随 TagsPanel/TagRow 一起迁到独立组件 TagsPanelView。
+  assert.ok(tagsPanelSource.includes("'tagrow-' + row.tagKey"));
 });
 
 /* ================= 源级：VaultSidebar 标签页签（211.3 改稿二） ================= */
@@ -349,15 +354,19 @@ test('VaultSidebar：tagFilter 透传 FileTreeView + tagRows 面板数据', () =
   assert.doesNotMatch(sidebarSource, /drawerForm/);
 });
 
-test('VaultSidebar：TagsPanel / TagRow（点行置过滤并切回文件页签；再点取消）', () => {
-  assert.ok(sidebarSource.includes('  TagsPanel() {'));
-  assert.ok(sidebarSource.includes('  TagRow(row: TagCountRow) {'));
+test('TagsPanelView：TagRow（点行置过滤并切回文件页签；再点取消）；VaultSidebar 挂载透传', () => {
+  // P1：TagsPanel / TagRow 已抽成独立组件 TagsPanelView（重渲染边界）。
+  assert.ok(tagsPanelSource.includes('  TagRow(row: TagCountRow) {'));
   // 面板标题 / 空态文案
-  assert.ok(sidebarSource.includes("'标签 · ' + this.tagRows.length.toString() + ' 个'"));
-  assert.ok(sidebarSource.includes("Text('还没有带标签的笔记')"));
+  assert.ok(tagsPanelSource.includes("'标签 · ' + this.tagRows.length.toString() + ' 个'"));
+  assert.ok(tagsPanelSource.includes("Text('还没有带标签的笔记')"));
   // 点行 toggle：置过滤自动切回文件页签；再点同一行取消、留在标签页签
-  assert.ok(sidebarSource.includes('const next: string = row.tag === this.tagFilter ? \'\' : row.tag;'));
-  assert.ok(sidebarSource.includes("this.onSidebarTabChange('files');"));
+  assert.ok(tagsPanelSource.includes('const next: string = row.tag === this.tagFilter ? \'\' : row.tag;'));
+  assert.ok(tagsPanelSource.includes("this.onSidebarTabChange('files');"));
+  // VaultSidebar 挂载新组件并透传 tagRows / tagFilter 与两个回调。
+  assert.ok(sidebarSource.includes('TagsPanelView({'));
+  assert.ok(sidebarSource.includes('tagRows: this.tagRows,'));
+  assert.ok(sidebarSource.includes('tagFilter: this.tagFilter,'));
 });
 
 /* ================= 源级：Index（211.4 / 211.5 消费侧） ================= */
@@ -382,8 +391,10 @@ test('走查修订：过滤来源记忆 + 清除回跳（点行切「文件」�
   assert.ok(indexSource.includes('const returnToTagsPanel: boolean = this.tagFilterFromTagsPanel;'));
   assert.ok(indexSource.includes("if (returnToTagsPanel && this.sidebarTab !== 'tags') {"));
   assert.ok(indexSource.includes("this.setSidebarTab('tags');"));
-  // 回调链带显式来源：VaultSidebar 标签行 next 非空传 true；FileTreeView 清除恒传 false
-  assert.ok(sidebarSource.includes('this.onTagFilterChange(next, next.length > 0);'));
+  // 回调链带显式来源：标签行（P1 起在 TagsPanelView）next 非空传 true；FileTreeView 清除恒传 false
+  assert.ok(tagsPanelSource.includes('this.onTagFilterChange(next, next.length > 0);'));
+  // VaultSidebar 以箭头回调把来源参数原样透传给 Index 的 setTagFilter。
+  assert.ok(sidebarSource.includes('this.onTagFilterChange(tag, fromTagsPanel);'));
   // chip 来源（handleNoteTagClick）走默认参不置位：清除后留在「文件」页签
   assert.ok(indexSource.includes('this.setTagFilter(matched);'));
   // 防御性退出（refreshTagRows）复用清除路径：来源为标签页签时同样回跳
@@ -487,12 +498,10 @@ test('红线：标签值不进日志 / 埋点', () => {
 
 /* ================= 红线：样式只引 token（硬约束 17） ================= */
 
-test('红线：v2.11 新增 Builder 只引用 token，不散写数值', () => {
-  // 改稿二：标签面板 Builder 区随「标签」页签进 VaultSidebar（TagsPanel → TagRow）
-  const start = sidebarSource.indexOf('  TagsPanel() {');
-  const end = sidebarSource.indexOf('  private vaultTypeLabel(');
-  assert.ok(start >= 0 && end > start, '找不到 v2.11 Builder 区（VaultSidebar TagsPanel/TagRow）');
-  const region = sidebarSource.slice(start, end);
+test('红线：v2.11 标签面板只引用 token，不散写数值', () => {
+  // P1：TagsPanel / TagRow 从 VaultSidebar 抽到独立组件 TagsPanelView，
+  // token 红线的走查区域整体迁到该文件（VaultSidebar 不再含标签面板 Builder）。
+  const region = tagsPanelSource;
   assert.match(region, /Space\./);
   assert.match(region, /Radius\./);
   assert.match(region, /Weight\.|FontWeight\./);

@@ -15,6 +15,7 @@ import { FileListSortMode, FileListSortStore } from '../model/FileTree';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { TagCountRow } from '../model/SearchStore';
 import { FileTreeView } from './FileTreeView';
+import { TagsPanelView } from './TagsPanelView';
 import { VaultStatsStreakChip } from './VaultStatsStreakChip';
 import { Icon } from '../common/Icons';
 import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
@@ -517,106 +518,8 @@ export struct VaultSidebar {
     .shadow({ radius: 30, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 10 })
   }
 
-  /**
-   * 标签页签面板（v2.11 改稿二 · 211.3）：面板标题「标签 · N 个」+ 整栏滚动列表；
-   * 空态「还没有带标签的笔记」。无折叠态、无折叠记忆——页签天然承担收起。
-   * 逐条对原型 .tag-panel-title / .tag-panel / .fav-empty。
-   */
-  @Builder
-  TagsPanel() {
-    Column() {
-      Text(this.tagRows.length > 0
-        ? '标签 · ' + this.tagRows.length.toString() + ' 个' : '标签')
-        .fontSize(FontSize.caption)
-        .fontWeight(FontWeight.Medium)
-        .letterSpacing(Size.pinLabelTracking)
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%')
-        .padding({ left: Space.s2, right: Space.s2, top: Space.s3, bottom: Space.s1 })
-
-      if (this.tagRows.length > 0) {
-        List() {
-          ForEach(this.tagRows, (row: TagCountRow) => {
-            ListItem() {
-              this.TagRow(row)
-            }
-            .width('100%')
-          }, (row: TagCountRow): string => {
-            // 选中态进键：行选中样式（Z2/L-7 首帧固化同机理）靠键值刷新。
-            return 'tagrow-' + row.tagKey + (row.tag === this.tagFilter ? '|on' : '|u');
-          })
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .padding({ top: Space.s1, bottom: Space.s2 })
-        .scrollBar(BarState.Auto)
-        .edgeEffect(EdgeEffect.Spring)
-      } else {
-        Column() {
-          Text('还没有带标签的笔记')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-            .padding(Space.s3)
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-      }
-    }
-    .width('100%')
-    .height('100%')
-    // 原型侧栏容器自带 padding:var(--s4)（16px gutter），标签行/标题/空态都在其内；
-    // App 侧栏无全局 gutter，此处补齐水平 s4，否则行尾计数距右边界仅 s2（8vp），
-    // 与设计稿 16+8=24 不符（v2.11 验收修正，2026-11-28）。
-    .padding({ left: Space.s4, right: Space.s4 })
-    .visibility(!this.referenceOnly && this.sidebarTab === 'tags' ? Visibility.Visible : Visibility.Hidden)
-  }
-
-  /**
-   * 标签行（211.3）：列表行——`#` 引导符 + 标签名（超长省略）+ 行尾小字笔记数；
-   * 触达 48vp，当前过滤项整行高亮（原型 .tag-row / .tag-hash / .tag-name /
-   * .tag-count，选中态 .tag-row[aria-pressed]）。点按：置过滤并自动切回文件页签；
-   * 再点同一行取消过滤、留在标签页签。
-   */
-  @Builder
-  TagRow(row: TagCountRow) {
-    Row({ space: Space.s2 }) {
-      Text('#')
-        .fontSize(FontSize.body2)
-        .fontWeight(Weight.semibold)
-        .fontColor(row.tag === this.tagFilter
-          ? $r('app.color.brand') : $r('app.color.text_tertiary'))
-      Text(row.tag)
-        .fontSize(FontSize.body2)
-        .fontWeight(row.tag === this.tagFilter ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(row.tag === this.tagFilter
-          ? $r('app.color.brand') : $r('app.color.text_primary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-      Text(row.noteCount.toString())
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-    }
-    .width('100%')
-    .constraintSize({ minHeight: Size.touch })
-    .padding({ left: Space.s2, right: Space.s2 })
-    .borderRadius(Radius.control)
-    .backgroundColor(row.tag === this.tagFilter
-      ? $r('app.color.brand_bg') : Color.Transparent)
-    .alignItems(VerticalAlign.Center)
-    .onClick((): void => {
-      const next: string = row.tag === this.tagFilter ? '' : row.tag;
-      this.onTagFilterChange(next, next.length > 0);
-      if (next.length > 0 && this.sidebarTab !== 'files') {
-        this.onSidebarTabChange('files');
-      }
-    })
-    .focusable(true)
-    .accessibilityText('按标签筛选：#' + row.tag + '，' + row.noteCount.toString() + ' 篇笔记' +
-      (row.tag === this.tagFilter ? '，当前筛选中' : ''))
-  }
+  // 冷启动优化 P1（2026-12-09）：原 TagsPanel / TagRow 两个 @Builder 已抽到
+  // components/TagsPanelView.ets 独立组件，建立重渲染边界（见该文件头注释）。
 
   private vaultTypeLabel(vault: VaultEntry): string {
     return vault.rootKind === 'external'
@@ -910,7 +813,20 @@ export struct VaultSidebar {
             .visibility(this.referenceOnly || this.sidebarTab === 'files' ? Visibility.Visible : Visibility.Hidden)
 
           // v2.11 改稿二（211.3）：标签独立页签整栏面板，不占文件页签高度。
-          this.TagsPanel()
+          // 冷启动优化 P1（2026-12-09）：抽成独立组件建立重渲染边界，标签聚合
+          // 回填只重渲染 TagsPanelView，不再牵连侧栏整树（含 FileTreeView）。
+          TagsPanelView({
+            tagRows: this.tagRows,
+            tagFilter: this.tagFilter,
+            referenceOnly: this.referenceOnly,
+            sidebarTab: this.sidebarTab,
+            onTagFilterChange: (tag: string, fromTagsPanel: boolean): void => {
+              this.onTagFilterChange(tag, fromTagsPanel);
+            },
+            onSidebarTabChange: (tab: string): void => {
+              this.onSidebarTabChange(tab);
+            }
+          })
 
           Column() {
             Text(this.chapterTitleText())

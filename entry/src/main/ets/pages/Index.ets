@@ -506,6 +506,8 @@ struct Index {
   private vaultStatsPreferenceStore: VaultStatsPreferenceStore | null = null;
   private screenSaverPreferenceStore: ScreenSaverPreferenceStore | null = null;
   private xiaoyiEntryPreferenceStore: XiaoyiEntryPreferenceStore | null = null;
+  /** P5：三家非关键 preferences 的空闲加载定时器，-1 表示无在途任务。 */
+  private deferredPreferenceTimer: number = -1;
   private editorExperienceStore: EditorExperienceStore | null = null;
   private agentKitLoadStarted: boolean = false;
   private readonly agentKitUnavailableInSimulator: boolean =
@@ -696,6 +698,14 @@ struct Index {
   /** v2.11 标签聚合异步防串号：切库后旧请求结果丢弃。 */
   private tagLoadSeq: number = 0;
   /**
+   * 冷启动优化 P1（2026-12-09）：同一库的标签聚合在途去重。启动时
+   * refreshFromRegistry 与工作区会话恢复可能对同一 vaultId 连续触发
+   * refreshTagRows，而 FullTextSearchService.tagCounts 的 inflight 只去重
+   * build/reconcile、不去重最终聚合查询；同库在途时第二次直接复用，避免
+   * 重复 RDB 查询与回调链。空串 = 无在途请求。
+   */
+  private tagRowsInFlightVaultId: string = '';
+  /**
    * 需要树展开到可见的目标路径。建完笔记置位 → 树展开它的父目录 → 立刻看得见。
    */
   @State revealPath: string = '';
@@ -843,11 +853,11 @@ struct Index {
     this.rightPreviewBridge.onContentReplacing = (): void => {
       this.onPreviewContentReplacing('right');
     };
-    this.ensureXiaoyiEntryPreferenceStore();
-    this.showXiaoyiDialogEntry = (this.xiaoyiEntryPreferenceStore as XiaoyiEntryPreferenceStore).load();
-    if (this.showXiaoyiDialogEntry) {
-      void this.loadAgentKitSlot();
-    }
+    // 冷启动优化 P5（2026-12-09，XT2 insight profile）：小艺入口 / 统计开关 / 屏保
+    // 间隔三家 preferences 均非首帧关键状态（默认值 false / defaultIntervalMs，首帧
+    // 渲染不读取持久值），其打开 + 读取从首帧关键路径移到空闲任务，见
+    // scheduleDeferredPreferenceLoad()。setter 内部各自先 ensure*，晚初始化不影响写。
+    this.scheduleDeferredPreferenceLoad();
     this.refreshFromRegistry();
     // v2.15 15.4：文搜图索引同步失败 → RecentError（不阻塞附件落库主链路；不带路径，硬约束 16）。
     VisionIndexSync.setFailureListener((kind: string, code: number): void => {
@@ -859,10 +869,7 @@ struct Index {
     this.showLineNumbers = (this.editorPreferenceStore as EditorPreferenceStore).showLineNumbers();
     this.followPreviewEnabled = (this.editorPreferenceStore as EditorPreferenceStore).followPreview();
     this.formatDockActions = (this.editorPreferenceStore as EditorPreferenceStore).formatDockActions();
-    this.ensureVaultStatsPreferenceStore();
-    this.statsEnabled = (this.vaultStatsPreferenceStore as VaultStatsPreferenceStore).statsEnabled();
-    this.ensureScreenSaverPreferenceStore();
-    this.screenSaverIntervalMs = (this.screenSaverPreferenceStore as ScreenSaverPreferenceStore).intervalMs();
+    // P5：vaultStats / screenSaver 两家的打开 + 读取已并入 scheduleDeferredPreferenceLoad()。
     this.ensureEditorExperienceStore();
     this.experienceMode = (this.editorExperienceStore as EditorExperienceStore).load();
     this.synchronizePreviewFollowContext();
@@ -905,6 +912,11 @@ struct Index {
     if (this.workspaceWebMountTimer >= 0) {
       clearTimeout(this.workspaceWebMountTimer);
       this.workspaceWebMountTimer = -1;
+    }
+    // P5：回收未执行的空闲偏好加载，避免页面销毁后回填 @State。
+    if (this.deferredPreferenceTimer >= 0) {
+      clearTimeout(this.deferredPreferenceTimer);
+      this.deferredPreferenceTimer = -1;
     }
     // v2.34 34.3/34.6 护栏：页面销毁无条件回收沉浸票，避免系统栏被遗留隐藏。
     this.releaseImmersiveSystemBars();
@@ -1267,6 +1279,37 @@ struct Index {
     if (this.xiaoyiEntryPreferenceStore === null) {
       this.xiaoyiEntryPreferenceStore = new XiaoyiEntryPreferenceStore(VaultRegistry.get().abilityContext());
     }
+  }
+
+  /**
+   * 冷启动优化 P5：把小艺入口、统计开关、屏保间隔三家 preferences 的打开 + 首读
+   * 排到首帧提交后的空闲任务（setTimeout 0，与 workspaceWebMountTimer 同一惯例）。
+   * 三者首帧都有安全默认值（false / false / ScreenSaver.defaultIntervalMs），且
+   * 持久值只在设置面板、统计扫描、屏保等用户进入后的路径消费，晚一拍不影响首帧；
+   * 各家 setter 先 ensure* 再写，用户在空闲任务前改设置也不会落到 null store。
+   * 读得小艺入口开启后再按需动态加载 AgentKitSlot（原 aboutToAppear 行为平移）。
+   */
+  private scheduleDeferredPreferenceLoad(): void {
+    if (this.deferredPreferenceTimer >= 0) {
+      clearTimeout(this.deferredPreferenceTimer);
+    }
+    this.deferredPreferenceTimer = setTimeout((): void => {
+      this.deferredPreferenceTimer = -1;
+      this.ensureXiaoyiEntryPreferenceStore();
+      this.showXiaoyiDialogEntry = (this.xiaoyiEntryPreferenceStore as XiaoyiEntryPreferenceStore).load();
+      if (this.showXiaoyiDialogEntry) {
+        void this.loadAgentKitSlot();
+      }
+      this.ensureVaultStatsPreferenceStore();
+      this.statsEnabled = (this.vaultStatsPreferenceStore as VaultStatsPreferenceStore).statsEnabled();
+      this.ensureScreenSaverPreferenceStore();
+      this.screenSaverIntervalMs = (this.screenSaverPreferenceStore as ScreenSaverPreferenceStore).intervalMs();
+      // statsEnabled 在空闲任务才确定：若为开启，此时补排首次统计扫描（原本在
+      // aboutToAppear 尾部的 scheduleIdleStatsRefresh 因默认 false 直接 return）。
+      if (this.statsEnabled) {
+        this.scheduleIdleStatsRefresh();
+      }
+    }, 0);
   }
 
   private setShowXiaoyiDialogEntry(show: boolean): void {
@@ -6698,21 +6741,74 @@ struct Index {
   }
 
   /**
+   * 冷启动优化 P3：读标签快照做首帧占位。快照只在「当前仍停在同一库、同一聚合
+   * 代次、面板仍为空」时回填——真实聚合一旦先返回，快照结果即被丢弃，杜绝旧数据
+   * 覆盖新数据。快照沿用与真实结果相同的排序，保证视觉顺序稳定。
+   */
+  private loadTagSnapshot(vaultId: string): void {
+    const seq: number = this.tagLoadSeq;
+    FullTextSearchService.cachedTagCounts(VaultRegistry.get(), vaultId)
+      .then((rows: TagCountRow[] | null): void => {
+        if (rows === null || rows.length === 0) {
+          return;
+        }
+        if (vaultId !== this.currentVaultId || seq !== this.tagLoadSeq || this.tagRows.length > 0) {
+          return;
+        }
+        const sorted: TagCountRow[] = [];
+        for (let i = 0; i < rows.length; i++) {
+          sorted.push(rows[i]);
+        }
+        sorted.sort((a: TagCountRow, b: TagCountRow): number => {
+          if (a.noteCount !== b.noteCount) {
+            return a.noteCount > b.noteCount ? -1 : 1;
+          }
+          const byName: number = a.tag.localeCompare(b.tag, 'zh');
+          if (byName !== 0) {
+            return byName;
+          }
+          return a.tagKey < b.tagKey ? -1 : 1;
+        });
+        if (this.tagRows.length === 0) {
+          this.tagRows = sorted;
+        }
+      })
+      .catch((): void => {});
+  }
+
+  /**
    * v2.11 标签页签数据加载（211.3 改稿二）：tagCounts 聚合（内部与正文搜索同款
    * ensure 流程）→ noteCount 降序、tag zh 升序。聚合里查不到过滤中的标签 =
    * 已被删光 / 改写：防御性退出过滤回完整树（211.6）。失败 / 空集 = 空态文案，
    * 不阻塞文件树与搜索既有行为。标签值不进日志（硬约束 16）。
+   * P1 加同库在途去重 + 等值短路，P3 在真实聚合前先打标签快照占位。
    */
   private refreshTagRows(): void {
     const vaultId: string = this.currentVaultId;
     if (vaultId.length === 0) {
       this.tagRows = [];
+      this.tagRowsInFlightVaultId = '';
       return;
     }
+    // 冷启动优化 P3：真实聚合（建库 / 对账）可能耗时数秒，先用上一次成功聚合的
+    // 快照做首帧占位；真实结果回来后按 seq 守卫覆盖。仅当前面板为空才填，避免
+    // 切库瞬间用旧库快照闪一下。快照读取本身不登记在途去重。
+    if (this.tagRows.length === 0) {
+      this.loadTagSnapshot(vaultId);
+    }
+    // 冷启动优化 P1：同库聚合在途时复用，不发起第二次 RDB 聚合查询。
+    if (this.tagRowsInFlightVaultId === vaultId) {
+      return;
+    }
+    this.tagRowsInFlightVaultId = vaultId;
     const seq: number = ++this.tagLoadSeq;
     const registry: VaultRegistry = VaultRegistry.get();
     FullTextSearchService.tagCounts(registry, vaultId)
       .then((rows: TagCountRow[]): void => {
+        // 只清自己登记的标记：切库后新请求可能已把标记换成别的 vaultId。
+        if (this.tagRowsInFlightVaultId === vaultId) {
+          this.tagRowsInFlightVaultId = '';
+        }
         if (seq !== this.tagLoadSeq || vaultId !== this.currentVaultId) {
           return; // 异步期间已切库 / 已重扫：丢弃本次结果
         }
@@ -6730,7 +6826,11 @@ struct Index {
           }
           return a.tagKey < b.tagKey ? -1 : 1;
         });
-        this.tagRows = sorted;
+        // 冷启动优化 P1：结果与当前展示等值（同序、同键、同计数）则不赋值，
+        // 省掉一次 @State 驱动的 VaultSidebar / TagsPanelView 重渲染。
+        if (!this.tagRowsEqual(sorted)) {
+          this.tagRows = sorted;
+        }
         if (this.activeTagFilter.length > 0) {
           const key: string = this.activeTagFilter.toLowerCase();
           let found: boolean = false;
@@ -6747,10 +6847,34 @@ struct Index {
         }
       })
       .catch((): void => {
+        if (this.tagRowsInFlightVaultId === vaultId) {
+          this.tagRowsInFlightVaultId = '';
+        }
         if (seq === this.tagLoadSeq && vaultId === this.currentVaultId) {
-          this.tagRows = [];
+          if (this.tagRows.length > 0) {
+            this.tagRows = [];
+          }
         }
       });
+  }
+
+  /**
+   * 冷启动优化 P1：标签聚合结果等值比较。长度、逐项 tagKey 与 noteCount 全一致
+   * 即视为等值（sorted 已按 noteCount/名称/tagKey 定序，顺序不同本身就是变化）。
+   * 不比较展示名 tag：同一 tagKey 的书写形式改写属于罕见事件，下一次真实数据
+   * 变化（计数 / 顺序）时自然刷新。
+   */
+  private tagRowsEqual(next: TagCountRow[]): boolean {
+    const prev: TagCountRow[] = this.tagRows;
+    if (prev.length !== next.length) {
+      return false;
+    }
+    for (let i = 0; i < next.length; i++) {
+      if (prev[i].tagKey !== next[i].tagKey || prev[i].noteCount !== next[i].noteCount) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
