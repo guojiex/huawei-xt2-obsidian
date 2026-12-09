@@ -518,8 +518,19 @@ export class Graph {
   static readonly clusterCapsuleStrokeAlpha: number = 0.55;
   /** 详情卡宽（13.17：约 300vp，宽屏右上浮动）。 */
   static readonly detailW: number = 300;
-  /** 单屏底部详情卡最高占 42%（13.2）。 */
-  static readonly detailMaxHRatio: number = 0.42;
+  /** 单屏底部详情卡最高占 44%（v2.35 35.6：13.2 的 42% → 原型 v4 .window.phone 44%）。 */
+  static readonly detailMaxHRatio: number = 0.44;
+  /* ---- v2.35 35.6 详情卡分段页签（原型 .gi-tabs / .gi-swatch，v4 段）---- */
+  /** 页签条容器内边距 s1=4（原型 .gi-tabs padding:var(--s1)）。 */
+  /** 页签按钮最小高 s8=32（原型 min-height:var(--s8)）。 */
+  static readonly detailTabMinH: number = 32;
+  /** 页签内实线 / 点线小样例宽 18vp（原型 .gi-swatch width:18px）。 */
+  static readonly detailSwatchW: number = 18;
+  /** 出链小样例实线粗 2vp；反链点线粗 3vp（原型 border-top 2px / .back 3px dotted）。 */
+  static readonly detailSwatchOutWidth: number = 2;
+  static readonly detailSwatchBackWidth: number = 3;
+  /** 反链点状样例三圆点的间距（18vp 宽内 SpaceBetween 两端对齐，2vp 间隙）。 */
+  static readonly detailSwatchDotGap: number = 2;
   /** 缩放范围（13.7：0.4–3）；按缩放显示全部标题阈值（13.16：≥1.6）。 */
   static readonly zoomMin: number = 0.4;
   static readonly zoomMax: number = 3;
@@ -606,7 +617,12 @@ export class Graph {
   /** 详情卡顶部让位（cosmos 宽屏 top:84px）；宽屏卡宽 34% 让位与最高占比。 */
   static readonly detailTop: number = 84;
   static readonly detailWRatio: number = 0.34;
-  static readonly detailMaxWideHRatio: number = 0.62;
+  /**
+   * v2.35 35.6 宽屏详情卡限高公式：画布高 − 顶栏 84vp − s16(64)×3.4
+   * （原型 v4 .graph-inspector max-height:calc(100% - 84px - var(--s16) * 3.4)），
+   * 保证卡片底边在缩放轨道之上、零重叠；v2.13 的 0.62 比例限高已停用删除。
+   */
+  static readonly detailWideBottomGap: number = Space.s16 * 3.4;
   /** 缩略图（.graph-minimap：150×100，右下角，单屏隐藏）；显示选项面板宽。 */
   static readonly minimapW: number = 150;
   static readonly minimapH: number = 100;

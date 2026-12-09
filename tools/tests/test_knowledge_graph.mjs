@@ -27,15 +27,26 @@ function runModule(code, globals = {}) {
   return context.module.exports;
 }
 
-/* --- 真源切片：Graph 常量（Tokens.ets）与显示名（NoteDisplayName.ets）--- */
+/* --- 真源切片：Space / Graph 常量（Tokens.ets）与显示名（NoteDisplayName.ets）--- */
 
 const tokensSource = readSourceFile(
   new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
+
+// v2.35 35.6 起 Graph 类加载期引用 Space.s16（detailWideBottomGap），必须先切片 Space
+// 并作为全局注入 Graph 的 vm；35.6 限高公式断言本身也需要 Space.s16 运行时值。
+const spaceStart = tokensSource.indexOf('export class Space');
+const spaceEnd = tokensSource.indexOf('}', spaceStart);
+assert.ok(spaceStart >= 0 && spaceEnd > spaceStart, '找不到 Space 类体（Tokens.ets）');
+const Space = runModule(transformSync(
+  tokensSource.slice(spaceStart, spaceEnd + 1).replace('export class Space', 'class Space') +
+  '\nmodule.exports = { Space };', { loader: 'ts', format: 'cjs' }).code).Space;
+
 const graphStart = tokensSource.indexOf('export class Graph');
 assert.ok(graphStart >= 0, '找不到 Graph 类体（Tokens.ets）');
-const Graph = runModule(transformSync(
+const graphCode = transformSync(
   tokensSource.slice(graphStart).replace('export class Graph', 'class Graph') +
-  '\nmodule.exports = { Graph };', { loader: 'ts', format: 'cjs' }).code).Graph;
+  '\nmodule.exports = { Graph };', { loader: 'ts', format: 'cjs' }).code;
+const Graph = runModule(graphCode, { Space }).Graph;
 
 const nameSource = readSourceFile(
   new URL('../../entry/src/main/ets/common/NoteDisplayName.ets', import.meta.url));
@@ -758,6 +769,58 @@ test('源级：35.5 链接方向 —— 热边出 / 反 / 双向三分类与端�
   // 减弱动效：停流（offset=0）但保留 dash 形态（原型 reduced-motion 同口径）。
   assert.ok(/this\.reduceMotion \? 0\s*\n?\s*: -len \* Graph\.dirBackOffset/.test(pageSource),
     '反链未在 reduceMotion 下停流');
+});
+
+test('源级：35.6 详情卡精简 —— 分段页签、字数并入文件夹行、限高公式、隐摘要', () => {
+  // 新增页签状态，默认 out（原型 graphInspectorTab='out'）。
+  assert.ok(/@State private graphInspectorTab: string = 'out';/.test(pageSource),
+    'graphInspectorTab 状态缺失或默认值非 out');
+  // 选中新节点 / 取消选中都把页签复位 out（不跨节点记忆）。
+  const loadDetailBody = pageSource.slice(pageSource.indexOf('private loadDetail('),
+    pageSource.indexOf('private selectNode('));
+  assert.ok(/this\.graphInspectorTab = 'out';/.test(loadDetailBody),
+    'loadDetail 未把方向页签复位 out');
+  // 三格统计删除：不再有独立「字数」标题列，字数并入文件夹行（「N 字」）。
+  assert.ok(!/Text\('字数'\)/.test(pageSource), '三格统计的「字数」列应删除');
+  assert.ok(pageSource.includes("this.detailWordCount.toString() + ' 字'"),
+    '字数未并入文件夹行');
+  // 摘要状态与渲染全删（单屏隐藏不够，需求是结构删除；Service.excerptOf 纯函数保留）。
+  assert.ok(!/detailExcerpt/.test(pageSource), 'detailExcerpt 状态应清理');
+  assert.ok(!/KnowledgeGraphService\.excerptOf\(text\)/.test(pageSource),
+    '页面不再为详情卡计算 excerpt');
+  // 分段页签构建器与两个方向页签（含 18vp 实线 / 点状小样例）。
+  assert.ok(pageSource.includes('DirectionTab('), 'DirectionTab 构建器缺失');
+  assert.ok(/this\.DirectionTab\('out', '链接到', this\.detailLinks\.out\.length\)/.test(pageSource),
+    '「链接到」页签缺失或计数未接 detailLinks.out');
+  assert.ok(/this\.DirectionTab\('back', '被引用', this\.detailLinks\.back\.length\)/.test(pageSource),
+    '「被引用」页签缺失或计数未接 detailLinks.back');
+  assert.ok(pageSource.includes('Graph.detailSwatchW'), '页签小样例宽度 token 未引用');
+  // 一次只渲染当前页签列表，空列表有「暂无」。
+  assert.ok(pageSource.includes('private detailTabItems(): GraphLinkItem[]'),
+    'detailTabItems 单列表取值方法缺失');
+  assert.ok(/ForEach\(this\.detailTabItems\(\)/.test(pageSource),
+    '未按当前页签渲染单一列表');
+  assert.ok(pageSource.includes("Text('暂无')"), '空列表「暂无」提示缺失');
+  // 页签切换只改临时状态。
+  assert.ok(/this\.graphInspectorTab = kind;/.test(pageSource), '页签 onClick 未切换状态');
+  // 限高：宽屏绝对值公式（画布高 − 84 − s16×3.4），单屏比例 44%。
+  assert.ok(pageSource.includes('private detailWideMaxHeight(): number'),
+    '宽屏限高公式方法缺失');
+  assert.ok(/this\.stageH - Graph\.detailTop - Graph\.detailWideBottomGap/.test(pageSource),
+    '宽屏限高公式与原型 calc(100% - 84px - s16*3.4) 不一致');
+  assert.equal(Graph.detailMaxHRatio, 0.44, '单屏详情卡限高应为 44%');
+  assert.equal(Graph.detailWideBottomGap, Space.s16 * 3.4, '宽屏底部让位公式应 = s16×3.4');
+  assert.equal(Graph.detailTabMinH, 32, '页签按钮最小高应为 s8=32');
+  assert.equal(Graph.detailSwatchW, 18, '页签小样例宽应为 18vp');
+  assert.equal(Graph.detailSwatchOutWidth, 2, '出链小样例实线粗应为 2vp');
+  assert.equal(Graph.detailSwatchBackWidth, 3, '反链点线粗应为 3vp');
+  assert.equal(Graph.detailSwatchDotGap, 2, '反链圆点间隙应为 2vp');
+  assert.ok(pageSource.includes('Row({ space: Graph.detailSwatchDotGap })'),
+    '反链点状样例容器间隙未收口到 token（硬约束 17）');
+  // 旧 0.62 比例限高已停用删除。
+  assert.ok(!('detailMaxWideHRatio' in Graph), 'detailMaxWideHRatio 应已删除');
+  // 不得使用未核实的 accessibilityState 通用属性（SDK 无此声明）。
+  assert.ok(!/accessibilityState\(/.test(pageSource), '禁止使用 SDK 未声明的 accessibilityState');
 });
 
 test('源级：Index 把 snapshot.mtimes 传给 buildData（mtime 回退链路）', () => {

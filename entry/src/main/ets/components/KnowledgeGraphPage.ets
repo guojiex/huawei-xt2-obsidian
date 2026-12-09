@@ -81,7 +81,11 @@ export struct KnowledgeGraphPage {
   @State private viewNoteCount: number = 0;
   @State private detailLinks: GraphLinks = { out: [], back: [] };
   @State private detailWordCount: number = 0;
-  @State private detailExcerpt: string = '';
+  /**
+   * v2.35 35.6：详情卡链接方向分段页签（'out' 链接到 / 'back' 被引用），默认 out。
+   * 页面临时状态不持久化；每次选中新节点在 loadDetail 复位为 out。
+   */
+  @State private graphInspectorTab: string = 'out';
   @State private legendFolders: string[] = [];
   /** v2.35 35.3：星座标签聚焦的文件夹（'' = 未聚焦）；聚焦时他组降透明，再点 / 空白 / Esc 取消。 */
   @State private graphFolderFocus: string = '';
@@ -241,6 +245,16 @@ export struct KnowledgeGraphPage {
   private detailNode(): GraphNode | null {
     const node: GraphNode | undefined = this.pathToNode.get(this.selectedPath);
     return node === undefined ? null : node;
+  }
+
+  /** v2.35 35.6：当前方向页签下的链接列表（一次只渲染一个列表，原型 gi-tabpanel 同口径）。 */
+  private detailTabItems(): GraphLinkItem[] {
+    return this.graphInspectorTab === 'back' ? this.detailLinks.back : this.detailLinks.out;
+  }
+
+  /** v2.35 35.6：宽屏详情卡限高 = 画布高 − 顶栏 84vp − s16×3.4（原型 v4 calc 公式，vp 直算）。 */
+  private detailWideMaxHeight(): number {
+    return Math.max(0, this.stageH - Graph.detailTop - Graph.detailWideBottomGap);
   }
 
   private toneColor(index: number): string {
@@ -541,16 +555,16 @@ export struct KnowledgeGraphPage {
 
   private loadDetail(path: string): void {
     const full: GraphData | null = this.fullData;
+    // v2.35 35.6：每次选中新节点，方向页签复位到「链接到」（原型 graphInspectorTab 不跨节点记忆）。
+    this.graphInspectorTab = 'out';
     if (full === null || !this.pathToNode.has(path)) {
       this.detailLinks = { out: [], back: [] };
       this.detailWordCount = 0;
-      this.detailExcerpt = '';
       return;
     }
     this.detailLinks = KnowledgeGraphService.linksOf(full, path);
     const text: string = this.readNoteText(path);
     this.detailWordCount = KnowledgeGraphService.wordCountOf(text);
-    this.detailExcerpt = KnowledgeGraphService.excerptOf(text);
   }
 
   private selectNode(path: string): void {
@@ -567,7 +581,7 @@ export struct KnowledgeGraphPage {
     this.selectedPath = '';
     this.detailLinks = { out: [], back: [] };
     this.detailWordCount = 0;
-    this.detailExcerpt = '';
+    this.graphInspectorTab = 'out';
     this.drawGraph();
   }
 
@@ -2038,7 +2052,54 @@ export struct KnowledgeGraphPage {
     .position({ right: Space.s4, bottom: Space.s4 })
   }
 
-  /* ---- 详情卡（13.4 / 13.17：宽屏右上浮动，单屏底部最高 42%） ---- */
+  /* ---- 详情卡（13.4 / 13.17：宽屏右上浮动；v2.35 35.6 分段页签 + 单屏最高 44%） ---- */
+
+  /**
+   * v2.35 35.6：链接方向分段页签（原型 .gi-tabs button[role=tab]）。
+   * 出链 = 18vp 实线小样例；反链 = 18vp 点状小样例（3 个圆点，对应 3px dotted）。
+   */
+  @Builder
+  DirectionTab(kind: string, label: string, count: number) {
+    Row({ space: Space.s2 }) {
+      if (kind === 'back') {
+        Row({ space: Graph.detailSwatchDotGap }) {
+          Circle({ width: Graph.detailSwatchBackWidth, height: Graph.detailSwatchBackWidth })
+            .fill(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+          Circle({ width: Graph.detailSwatchBackWidth, height: Graph.detailSwatchBackWidth })
+            .fill(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+          Circle({ width: Graph.detailSwatchBackWidth, height: Graph.detailSwatchBackWidth })
+            .fill(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+        }
+        .width(Graph.detailSwatchW)
+        .justifyContent(FlexAlign.SpaceBetween)
+      } else {
+        Divider()
+          .color(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+          .strokeWidth(Graph.detailSwatchOutWidth)
+          .width(Graph.detailSwatchW)
+      }
+      Text(label)
+        .fontSize(FontSize.caption)
+        .fontColor(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+        .maxLines(1)
+      Text(count.toString())
+        .fontSize(FontSize.caption)
+        .fontWeight(Weight.medium)
+        .fontColor(this.graphInspectorTab === kind ? this.uiInk() : this.uiMuted())
+        .maxLines(1)
+    }
+    .layoutWeight(1)
+    .height(Graph.detailTabMinH)
+    .padding({ left: Space.s2, right: Space.s2 })
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(Radius.full)
+    .backgroundColor(this.uiChipBg(this.graphInspectorTab === kind))
+    .onClick((): void => { this.graphInspectorTab = kind; })
+    .accessibilityRole(AccessibilityRoleType.BUTTON)
+    // SDK 通用属性无 accessibilityState（硬约束 18 已核实），选中态并入朗读文案。
+    .accessibilityText(label + ' ' + count.toString() + ' 条'
+      + (this.graphInspectorTab === kind ? '，当前选中' : ''))
+  }
 
   @Builder
   DetailLinkRow(item: GraphLinkItem, kind: string) {
@@ -2092,57 +2153,23 @@ export struct KnowledgeGraphPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
 
-          Row({ space: Space.s3 }) {
-            Column({ space: Space.s1 }) {
-              Text(this.detailLinks.out.length.toString())
-                .fontSize(FontSize.body1)
-                .fontWeight(Weight.medium)
-                .fontColor(this.uiInk())
-                .maxLines(1)
-              Text('链接到')
-                .fontSize(FontSize.caption)
-                .fontColor(this.uiMuted())
-                .maxLines(1)
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Column({ space: Space.s1 }) {
-              Text(this.detailLinks.back.length.toString())
-                .fontSize(FontSize.body1)
-                .fontWeight(Weight.medium)
-                .fontColor(this.uiInk())
-                .maxLines(1)
-              Text('被引用')
-                .fontSize(FontSize.caption)
-                .fontColor(this.uiMuted())
-                .maxLines(1)
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Column({ space: Space.s1 }) {
-              Text(this.detailWordCount.toString())
-                .fontSize(FontSize.body1)
-                .fontWeight(Weight.medium)
-                .fontColor(this.uiInk())
-                .maxLines(1)
-              Text('字数')
-                .fontSize(FontSize.caption)
-                .fontColor(this.uiMuted())
-                .maxLines(1)
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-          }
-          .width('100%')
-
-          if (this.detailExcerpt.length > 0) {
-            Text(this.detailExcerpt)
+          // v2.35 35.6：删除三格统计，字数并入文件夹徽标同一行（「文件夹 · N 字」）。
+          Row({ space: Space.s2 }) {
+            Circle({ width: Space.s2, height: Space.s2 })
+              .fill(this.toneColor(this.folderToneOf(this.detailNode()?.topFolder ?? '')))
+            Text(this.detailNode()?.topFolder ?? '根目录')
+              .fontSize(FontSize.caption)
+              .fontColor(this.uiInk())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text(this.detailWordCount.toString() + ' 字')
               .fontSize(FontSize.caption)
               .fontColor(this.uiMuted())
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
+              .maxLines(1)
           }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
 
           Row({ space: Space.s2 }) {
             Text('打开笔记')
@@ -2182,23 +2209,26 @@ export struct KnowledgeGraphPage {
           }
           .width('100%')
 
-          if (this.detailLinks.out.length > 0) {
-            Text('链接到 · ' + this.detailLinks.out.length.toString())
-              .fontSize(FontSize.caption)
-              .fontColor(this.uiMuted())
-              .width('100%')
-            ForEach(this.detailLinks.out, (item: GraphLinkItem) => {
-              this.DetailLinkRow(item, 'out')
-            }, (item: GraphLinkItem): string => 'out-' + item.path)
+          // v2.35 35.6：分段页签替代两组列表标题（原型 .gi-tabs role=tablist）。
+          Row({ space: Space.s1 }) {
+            this.DirectionTab('out', '链接到', this.detailLinks.out.length)
+            this.DirectionTab('back', '被引用', this.detailLinks.back.length)
           }
-          if (this.detailLinks.back.length > 0) {
-            Text('被引用 · ' + this.detailLinks.back.length.toString())
+          .width('100%')
+          .padding(Space.s1)
+          .borderRadius(Radius.full)
+          .backgroundColor(this.cosmos ? $r('app.color.graph_line') : $r('app.color.bg_navigation'))
+
+          // v2.35 35.6：一次只渲染当前页签的列表；空列表给「暂无」。
+          if (this.detailTabItems().length > 0) {
+            ForEach(this.detailTabItems(), (item: GraphLinkItem) => {
+              this.DetailLinkRow(item, this.graphInspectorTab)
+            }, (item: GraphLinkItem): string => this.graphInspectorTab + '-' + item.path)
+          } else {
+            Text('暂无')
               .fontSize(FontSize.caption)
               .fontColor(this.uiMuted())
               .width('100%')
-            ForEach(this.detailLinks.back, (item: GraphLinkItem) => {
-              this.DetailLinkRow(item, 'back')
-            }, (item: GraphLinkItem): string => 'back-' + item.path)
           }
         }
         .width('100%')
@@ -2207,8 +2237,11 @@ export struct KnowledgeGraphPage {
       }
       .width(Graph.detailW)
       .constraintSize({
-        maxHeight: (Math.round((this.singleScreen ? Graph.detailMaxHRatio
-          : Graph.detailMaxWideHRatio) * 100)).toString() + '%'
+        // v2.35 35.6：单屏维持比例 44%（detailMaxHRatio）；宽屏改绝对值公式
+        // 画布高 − 顶栏 84vp − s16×3.4（detailWideMaxHeight），保证与右下缩放轨道零重叠。
+        maxHeight: this.singleScreen
+          ? (Math.round(Graph.detailMaxHRatio * 100)).toString() + '%'
+          : this.detailWideMaxHeight()
       })
       .backgroundColor(this.uiFloat())
       .borderRadius(Radius.card)
