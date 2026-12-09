@@ -223,6 +223,47 @@ test('v2.35 35.2：showAllLabels 以 40 节点为界，isPrimaryLabel 复用 35%
   assert.equal(Graph.labelSecondaryInkCosmos, '#9AA7C2');
 });
 
+test('v2.35 35.3：clusterLabelsOf 按顶层文件夹分群（质心横位 / 最高节点上 30vp），hitClusterLabel 胶囊命中', () => {
+  const nodes = [
+    { path: '项目/a.md', title: 'a', folder: '项目', topFolder: '项目', degree: 1, toneIndex: 0 },
+    { path: '项目/b.md', title: 'b', folder: '项目', topFolder: '项目', degree: 1, toneIndex: 0 },
+    { path: '日记/d.md', title: 'd', folder: '日记', topFolder: '日记', degree: 0, toneIndex: 1 },
+    { path: 'r.md', title: 'r', folder: '', topFolder: KGS.rootFolderLabel, degree: 0, toneIndex: 2 },
+  ];
+  const points = new Map([
+    ['项目/a.md', { x: 100, y: 200 }],
+    ['项目/b.md', { x: 300, y: 100 }],
+    ['日记/d.md', { x: 500, y: 400 }],
+    ['r.md', { x: 50, y: 500 }],
+  ]);
+  const labels = KGS.clusterLabelsOf(nodes, points);
+  const byFolder = new Map(labels.map((l) => [l.folder, l]));
+  // 输出按文件夹名排序：日记 < 根目录 < 项目（vm 跨 realm 数组原型不同，逐项断言不用 deepEqual）。
+  assert.equal(labels.length, 3);
+  assert.equal(labels[0].folder, '日记');
+  assert.equal(labels[1].folder, KGS.rootFolderLabel);
+  assert.equal(labels[2].folder, '项目');
+  const proj = byFolder.get('项目');
+  assert.equal(proj.count, 2);
+  assert.equal(proj.x, 200);                 // 质心 (100+300)/2
+  assert.equal(proj.y, 100 - Graph.clusterLabelGapVp);  // 最高节点 y=100 上移 30
+  assert.equal(proj.halfW, Graph.clusterHitW / 2);
+  assert.equal(proj.halfH, Graph.clusterHitH / 2);
+  // 单节点群：质心 = 自身 x。
+  assert.equal(byFolder.get('日记').x, 500);
+  assert.equal(byFolder.get('日记').count, 1);
+  // 命中：胶囊内返回文件夹名，胶囊外返回空；反序遍历不影响单标签结果。
+  assert.equal(KGS.hitClusterLabel(labels, 200, proj.y), '项目');
+  assert.equal(KGS.hitClusterLabel(labels, 200 + proj.halfW, proj.y), '项目'); // 边界含等号
+  assert.equal(KGS.hitClusterLabel(labels, 200 + proj.halfW + 1, proj.y), '');
+  assert.equal(KGS.hitClusterLabel([], 0, 0), '');
+  // 点坐标缺失的节点跳过但仍计篇数；整群无坐标则不入结果。
+  const sparse = KGS.clusterLabelsOf(
+    [{ path: '空群/x.md', title: 'x', folder: '空群', topFolder: '空群', degree: 0, toneIndex: 0 }],
+    new Map());
+  assert.equal(sparse.length, 0);
+});
+
 test('nodeRadius：星图 8–22 / 简洁 5–15 双档钳制（13.20）', () => {
   const mk = (degree) => ({ path: 'a.md', title: 'a', folder: '', topFolder: '根目录',
     degree, toneIndex: 0 });
@@ -957,4 +998,53 @@ test('源级：35.2 小库（≤40）全显标题，主次分级只改字号 / �
   const labelBlock = pageSource.slice(pageSource.indexOf('v2.35 35.2：小库全显'));
   assert.ok(/neighbors\.has\(node\.path\)[\s\S]*?primary/.test(labelBlock),
     '邻居等交互态应把次标题提升为主标题色');
+});
+
+test('源级：35.3 星座标签 —— 聚焦态、他组 14% 降透明、命中优先、读屏按钮与 Esc 取消', () => {
+  // 状态与几何字段。
+  assert.ok(pageSource.includes("@State private graphFolderFocus: string = ''"),
+    '应有文件夹聚焦状态 graphFolderFocus');
+  assert.ok(pageSource.includes('private clusterLabels: GraphClusterLabel[] = []'),
+    '应有世界坐标星座标签几何字段');
+  assert.ok(pageSource.includes('KnowledgeGraphService.clusterLabelsOf(view.nodes, this.points)'),
+    'rebuildView 应按当前视图重算星座标签');
+  // 他组降透明：节点与边都叠乘 clusterFocusDimAlpha（14%）。
+  assert.equal(Graph.clusterFocusDimAlpha, 0.14);
+  assert.ok(pageSource.includes('node.topFolder !== this.graphFolderFocus'),
+    '聚焦时他组节点应降到 14%');
+  assert.ok(pageSource.includes('srcNode.topFolder !== this.graphFolderFocus'),
+    '聚焦时他组 / 跨组边应降到 14%');
+  // 标签命中优先于节点（CLUSTER_HIT_PREFIX 前缀区分路径）。
+  assert.ok(pageSource.includes('KnowledgeGraphService.hitClusterLabel(this.clusterLabels'),
+    'hitTest 应先判星座标签胶囊');
+  assert.ok(pageSource.includes('CLUSTER_HIT_PREFIX'),
+    '标签命中应以前缀与真实笔记路径区分，避免误入节点选中 / 双击链路');
+  // 聚焦切换：再点取消、空白取消、Esc 取消。
+  assert.ok(pageSource.includes('private toggleFolderFocus(folder: string)'),
+    '应有聚焦切换方法（同标签再点取消）');
+  assert.ok(pageSource.includes('this.clearFolderFocus();'),
+    '空白点按应同时退出文件夹聚焦');
+  assert.ok(pageSource.includes('KeyCode.KEYCODE_ESCAPE') &&
+    pageSource.includes('private onStageKey(event: KeyEvent)'),
+    'Esc 应退出文件夹聚焦');
+  assert.ok(pageSource.includes("import { KeyCode } from '@ohos.multimodalInput.keyCode'"),
+    'KeyCode 应显式 import（不 import 编译报 10505001 Cannot find name）');
+  assert.ok(pageSource.includes('.focusable(true)'),
+    'Canvas 需 focusable(true) 才能接收 onKeyEvent 的 Esc');
+  // 读屏：透明 ArkUI 按钮承载，带文件夹 / 篇数 / 聚焦态文案与 BUTTON 角色。
+  assert.ok(/ForEach\(this\.clusterLabelScreens[\s\S]*?accessibilityRole\(AccessibilityRoleType\.BUTTON\)/.test(pageSource),
+    '星座标签应有随投影定位的透明读屏按钮（BUTTON 角色）');
+  assert.ok(pageSource.includes("篇，点按'") &&
+    pageSource.includes("(this.graphFolderFocus === label.folder ? '取消' : '')") &&
+    pageSource.includes("+ '聚焦')"),
+    '读屏 / 按钮文案应含篇数与聚焦 / 取消聚焦三元态');
+  // 选中节点时非聚焦标签 35%。
+  assert.equal(Graph.clusterLabelSelAlpha, 0.35);
+  assert.ok(pageSource.includes('Graph.clusterLabelSelAlpha'),
+    '已选中节点时非聚焦星座标签应降到 35%');
+  // 圆角胶囊不得用未核实的 ctx.roundRect（硬约束 18）；注释提及不算，只禁真实调用。
+  assert.ok(!/ctx\.roundRect\(/.test(pageSource),
+    'Canvas 圆角胶囊应用 arcTo 四段实现，不得调用未核实的 ctx.roundRect');
+  assert.ok((pageSource.match(/ctx\.arcTo\(/g) ?? []).length >= 4,
+    '聚焦胶囊应用四段 arcTo 画圆角矩形');
 });

@@ -500,6 +500,22 @@ export class Graph {
   static readonly labelSecondaryWeight: number = 500;
   /** 次标题颜色（星图 = graph_muted #9AA7C2；简洁外观 = 现有 plainMuted #7C8390）。 */
   static readonly labelSecondaryInkCosmos: string = '#9AA7C2';
+  /**
+   * v2.35 35.3 星座标签：每顶层文件夹群一枚，位于最高节点上方 30vp；
+   * 12px/600、字距 .08em；命中胶囊 120×24（原型 .gc-hit rx12）。
+   */
+  static readonly clusterLabelGapVp: number = 30;
+  static readonly clusterLabelFont: number = 12;
+  static readonly clusterLabelWeight: number = 600;
+  static readonly clusterHitW: number = 120;
+  static readonly clusterHitH: number = 24;
+  /** 聚焦时他组节点 / 边 / 标签降透明（原型 .focus-dim / .folder-dim = 14%）。 */
+  static readonly clusterFocusDimAlpha: number = 0.14;
+  /** 已选中节点时，非聚焦的星座标签降到 35%（原型 .has-sel .graph-cluster:not(.on)）。 */
+  static readonly clusterLabelSelAlpha: number = 0.35;
+  /** 聚焦胶囊底 / 边：tone 16% 填充、tone 55% 描边（Canvas 用预算 rgba 由页面层混色）。 */
+  static readonly clusterCapsuleFillAlpha: number = 0.16;
+  static readonly clusterCapsuleStrokeAlpha: number = 0.55;
   /** 详情卡宽（13.17：约 300vp，宽屏右上浮动）。 */
   static readonly detailW: number = 300;
   /** 单屏底部详情卡最高占 42%（13.2）。 */

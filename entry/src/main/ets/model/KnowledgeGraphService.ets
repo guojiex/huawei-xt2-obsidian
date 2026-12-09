@@ -71,6 +71,24 @@ export interface GraphLinks {
   back: GraphLinkItem[];
 }
 
+/**
+ * v2.35 35.3 星座标签几何（画布世界坐标，随 zoom/pan 投影）。
+ * 每个顶层文件夹群一枚：x = 群内质心横位，y = 最高节点上移 labelGapVp。
+ */
+export interface GraphClusterLabel {
+  /** 分组键（= GraphNode.topFolder；根目录为「根目录」）。 */
+  folder: string;
+  /** 该群篇数（视图内、过滤后）。 */
+  count: number;
+  /** 群内质心 x（世界坐标）。 */
+  x: number;
+  /** 群内最高节点 y 再上移 labelGapVp（世界坐标）。 */
+  y: number;
+  /** 命中区半宽 / 半高（世界坐标，对应原型 120×24 胶囊）。 */
+  halfW: number;
+  halfH: number;
+}
+
 /** 节点 / 边命中测试与渲染都围绕这两个纯函数，半径口径唯一。 */
 export class KnowledgeGraphService {
   /**
@@ -246,6 +264,67 @@ export class KnowledgeGraphService {
    */
   static isPrimaryLabel(node: GraphNode, labelCut: number): boolean {
     return node.degree >= labelCut;
+  }
+
+  /**
+   * v2.35 35.3 星座标签几何：按 topFolder 把当前视图节点分群，
+   * x = 群内质心横位（节点坐标平均），y = 群内最高节点 y − labelGapVp；
+   * 单节点群同样出标签。点坐标缺失的节点跳过；空群不入结果。
+   * 输出顺序按文件夹名（与 legendFolders 同序口径由调用方排序保证）。
+   */
+  static clusterLabelsOf(nodes: GraphNode[], points: Map<string, GraphPoint>): GraphClusterLabel[] {
+    const groups: Map<string, GraphNode[]> = new Map<string, GraphNode[]>();
+    for (let i = 0; i < nodes.length; i++) {
+      const node: GraphNode = nodes[i];
+      const list: GraphNode[] | undefined = groups.get(node.topFolder);
+      if (list === undefined) {
+        groups.set(node.topFolder, [node]);
+      } else {
+        list.push(node);
+      }
+    }
+    const labels: GraphClusterLabel[] = [];
+    const keys: string[] = Array.from(groups.keys()).sort();
+    for (let k = 0; k < keys.length; k++) {
+      const folder: string = keys[k];
+      const list: GraphNode[] = groups.get(folder) ?? [];
+      let sumX: number = 0;
+      let minY: number = Number.POSITIVE_INFINITY;
+      let counted: number = 0;
+      for (let i = 0; i < list.length; i++) {
+        const p: GraphPoint | undefined = points.get(list[i].path);
+        if (p === undefined) {
+          continue;
+        }
+        sumX += p.x;
+        minY = Math.min(minY, p.y);
+        counted++;
+      }
+      if (counted === 0) {
+        continue;
+      }
+      labels.push({
+        folder: folder,
+        count: list.length,
+        x: sumX / counted,
+        y: minY - Graph.clusterLabelGapVp,
+        halfW: Graph.clusterHitW / 2,
+        halfH: Graph.clusterHitH / 2,
+      });
+    }
+    return labels;
+  }
+
+  /** 35.3 标签命中：世界坐标点是否落在某星座标签胶囊内，命中返回分组名。 */
+  static hitClusterLabel(labels: GraphClusterLabel[], worldX: number, worldY: number): string {
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const label: GraphClusterLabel = labels[i];
+      if (Math.abs(worldX - label.x) <= label.halfW
+        && Math.abs(worldY - label.y) <= label.halfH) {
+        return label.folder;
+      }
+    }
+    return '';
   }
 
   /** 半径口径唯一（13.20 星图 8–22；一/二稿简洁外观 5–15 档）。 */

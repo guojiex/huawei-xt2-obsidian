@@ -22,11 +22,12 @@
  *
  * 红线（硬约束 16）：图谱不埋点、不写日志、不上报。
  */
-import { GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNode, GraphPoint,
-  GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
+import { GraphClusterLabel, GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNode,
+  GraphPoint, GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
+import { KeyCode } from '@ohos.multimodalInput.keyCode';
 
 /** 装饰星点（占屏比例坐标，加载时一次生成，不持久化）。 */
 interface GraphStar {
@@ -35,6 +36,9 @@ interface GraphStar {
   r: number;
   a: number;
 }
+
+/** v2.35 35.3：hitTest 对星座标签命中的返回前缀（与真实笔记路径区分；笔记路径不含该字符）。 */
+const CLUSTER_HIT_PREFIX: string = '\u0001cluster:';
 
 @Component
 export struct KnowledgeGraphPage {
@@ -79,6 +83,8 @@ export struct KnowledgeGraphPage {
   @State private detailWordCount: number = 0;
   @State private detailExcerpt: string = '';
   @State private legendFolders: string[] = [];
+  /** v2.35 35.3：星座标签聚焦的文件夹（'' = 未聚焦）；聚焦时他组降透明，再点 / 空白 / Esc 取消。 */
+  @State private graphFolderFocus: string = '';
   /** v2.24 缩放百分比读数：与私有 zoom 同源，applyZoom 统一刷新，点按回 100%。 */
   @State private zoomLabel: string = '100%';
 
@@ -104,6 +110,10 @@ export struct KnowledgeGraphPage {
   private labelCut: number = 0;
   /** v2.35 35.2：当前视图节点 ≤40 时全显标题（主/次分级），大库沿用旧显隐。 */
   private smallLibrary: boolean = false;
+  /** v2.35 35.3：星座标签几何（世界坐标，随 zoom/pan 投影；每次 rebuildView 重算）。 */
+  private clusterLabels: GraphClusterLabel[] = [];
+  /** 35.3：星座标签的屏幕投影（供 ArkUI 隐形读屏按钮定位；drawGraph 末尾刷新）。 */
+  @State private clusterLabelScreens: GraphClusterLabel[] = [];
   private zoom: number = 1;
   private panX: number = 0;
   private panY: number = 0;
@@ -327,6 +337,13 @@ export struct KnowledgeGraphPage {
     this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
     this.smallLibrary = KnowledgeGraphService.showAllLabels(view.nodes);
     this.viewNoteCount = view.nodes.length;
+    // 35.3：星座标签按新视图重算；视图变化后旧聚焦若已不在分组内则清空。
+    this.clusterLabels = KnowledgeGraphService.clusterLabelsOf(view.nodes, this.points);
+    if (this.graphFolderFocus.length > 0
+      && this.clusterLabels.find((label: GraphClusterLabel): boolean =>
+        label.folder === this.graphFolderFocus) === undefined) {
+      this.graphFolderFocus = '';
+    }
     if (intro && !this.reduceMotion && view.nodes.length > 0) {
       this.startIntro();
     } else {
@@ -552,6 +569,31 @@ export struct KnowledgeGraphPage {
     this.detailWordCount = 0;
     this.detailExcerpt = '';
     this.drawGraph();
+  }
+
+  /**
+   * v2.35 35.3 星座标签聚焦：点同一标签取消，点不同标签切换；
+   * 聚焦只改显隐强调（他组降透明），不改视图数据 / 布局 / 镜头。
+   */
+  private toggleFolderFocus(folder: string): void {
+    this.graphFolderFocus = this.graphFolderFocus === folder ? '' : folder;
+    this.drawGraph();
+  }
+
+  /** 35.3：空白处点按同时取消节点选中与文件夹聚焦。 */
+  private clearFolderFocus(): void {
+    if (this.graphFolderFocus.length > 0) {
+      this.graphFolderFocus = '';
+      this.drawGraph();
+    }
+  }
+
+  /** 35.3：键盘 Esc 退出文件夹聚焦（Enter / 空格触发走读屏按钮自身 onClick）。 */
+  private onStageKey(event: KeyEvent): void {
+    if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE
+      && this.graphFolderFocus.length > 0) {
+      this.clearFolderFocus();
+    }
   }
 
   /** 13.14/13.22 镜头飞行：0.56s 平滑飞到目标（ease 1-(1-k)³，缩放 1.15–1.45）；
@@ -814,6 +856,15 @@ export struct KnowledgeGraphPage {
       const edgeKey: string = edge.source + '|' + edge.target;
       const hot: boolean = (selVisible && (edge.source === sel || edge.target === sel))
         || (hov.length > 0 && (edge.source === hov || edge.target === hov));
+      // v2.35 35.3：文件夹聚焦时，跨组 / 他组边降到 14%；两端同属聚焦组的边保持。
+      let focusDimmed: boolean = false;
+      if (this.graphFolderFocus.length > 0) {
+        const srcNode: GraphNode | undefined = this.pathToNode.get(edge.source);
+        const dstNode: GraphNode | undefined = this.pathToNode.get(edge.target);
+        focusDimmed = srcNode === undefined || dstNode === undefined
+          || srcNode.topFolder !== this.graphFolderFocus
+          || dstNode.topFolder !== this.graphFolderFocus;
+      }
       const c: number[] = KnowledgeGraphService.edgeControlPoint(pa.x, pa.y, pb.x, pb.y, edgeKey);
       // 13.14：选中节点的连线 = 流动虚线（cosmos 用选中节点色调，简洁用主题蓝）。
       if (!introOn && selVisible && (edge.source === sel || edge.target === sel)) {
@@ -849,10 +900,13 @@ export struct KnowledgeGraphPage {
       }
       if (this.cosmos) {
         ctx.globalAlpha = hot ? Graph.edgeHotAlpha : (selVisible ? Graph.edgeHoverAlpha : Graph.edgeAlpha);
+        if (focusDimmed) {
+          ctx.globalAlpha *= Graph.clusterFocusDimAlpha;
+        }
         ctx.strokeStyle = Graph.edgeInk;
         ctx.lineWidth = hot ? Graph.edgeHotWidth : Graph.edgeWidth;
       } else {
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = focusDimmed ? Graph.clusterFocusDimAlpha : 1;
         ctx.strokeStyle = hot ? Graph.plainEdgeHot : Graph.plainEdge;
         ctx.lineWidth = hot ? Graph.plainEdgeHotWidth : Graph.plainEdgeWidth;
       }
@@ -907,6 +961,10 @@ export struct KnowledgeGraphPage {
         alpha *= KnowledgeGraphService.matchesQuery(node, query) ? 1 : 0.18;
       } else if (selVisible) {
         alpha *= (node.path === sel || neighbors.has(node.path)) ? 1 : Graph.dimAlpha;
+      }
+      // v2.35 35.3：文件夹聚焦时，他组节点降到 14%（与查询 / 选中降透明叠乘）。
+      if (this.graphFolderFocus.length > 0 && node.topFolder !== this.graphFolderFocus) {
+        alpha *= Graph.clusterFocusDimAlpha;
       }
       const tone: string = this.toneColor(node.toneIndex);
       ctx.globalAlpha = alpha;
@@ -1017,9 +1075,90 @@ export struct KnowledgeGraphPage {
       }
     }
     ctx.globalAlpha = 1;
+    // v2.35 35.3：星座标签画在节点之上、屏幕变换复位前（仍在世界坐标 transform 内）。
+    this.drawClusterLabels(ctx);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // 选中流线 / 当前笔记脉冲需要持续帧：可见即保活，空闲帧由 animTick 自停。
     this.ensureTicker();
+  }
+
+  /** hex（#RRGGBB）+ alpha → rgba() 字符串；35.3 聚焦胶囊 / Canvas 无法引用 $r 资源时用。 */
+  private hexWithAlpha(hex: string, alpha: number): string {
+    const r: number = parseInt(hex.substring(1, 3), 16);
+    const g: number = parseInt(hex.substring(3, 5), 16);
+    const b: number = parseInt(hex.substring(5, 7), 16);
+    return 'rgba(' + r.toString() + ',' + g.toString() + ',' + b.toString() + ','
+      + alpha.toString() + ')';
+  }
+
+  /**
+   * v2.35 35.3 星座标签绘制：每顶层文件夹群一枚「名称 · 篇数」，
+   * 质心横位、最高节点上 30vp；聚焦组出 tone 16% 胶囊底 + tone 55% 描边，
+   * 已选中节点时非聚焦标签降到 35%，未聚焦常态 92% 透明。
+   * 同时把世界坐标投影成屏幕坐标写入 clusterLabelScreens，供 ArkUI 读屏按钮定位。
+   */
+  private drawClusterLabels(ctx: CanvasRenderingContext2D): void {
+    const screens: GraphClusterLabel[] = [];
+    const focusOn: boolean = this.graphFolderFocus.length > 0;
+    for (let i = 0; i < this.clusterLabels.length; i++) {
+      const label: GraphClusterLabel = this.clusterLabels[i];
+      const toneIndex: number = this.folderToneOf(label.folder);
+      const tone: string = this.toneColor(toneIndex);
+      const isFocus: boolean = focusOn && label.folder === this.graphFolderFocus;
+      let alpha: number = 0.92;
+      if (focusOn && !isFocus) {
+        alpha = Graph.clusterFocusDimAlpha;
+      } else if (!focusOn && this.selectedPath.length > 0) {
+        alpha = Graph.clusterLabelSelAlpha;
+      }
+      ctx.globalAlpha = alpha;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = Graph.clusterLabelWeight.toString() + ' '
+        + Graph.clusterLabelFont.toString() + 'px sans-serif';
+      const text: string = label.folder + ' · ' + label.count.toString() + ' 篇';
+      if (isFocus) {
+        // 聚焦胶囊：tone 16% 填充 + tone 55% 描边（原型 .gc-hit 120×24 rx12）。
+        // 不用 ctx.roundRect（Canvas 圆角矩形接口可用性未在 api_notes 核实，硬约束 18）；
+        // 用 arcTo 四段等价实现。
+        ctx.fillStyle = this.hexWithAlpha(tone, Graph.clusterCapsuleFillAlpha);
+        ctx.strokeStyle = this.hexWithAlpha(tone, Graph.clusterCapsuleStrokeAlpha);
+        ctx.lineWidth = 1;
+        const left: number = label.x - label.halfW;
+        const top: number = label.y - label.halfH;
+        const width: number = label.halfW * 2;
+        const height: number = label.halfH * 2;
+        const radius: number = label.halfH;
+        ctx.beginPath();
+        ctx.moveTo(left + radius, top);
+        ctx.arcTo(left + width, top, left + width, top + height, radius);
+        ctx.arcTo(left + width, top + height, left, top + height, radius);
+        ctx.arcTo(left, top + height, left, top, radius);
+        ctx.arcTo(left, top, left + width, top, radius);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      // 文字描深空底保证星图可读性（原型 paint-order: stroke, stroke-width 4）。
+      ctx.lineWidth = Graph.labelStrokeWidth;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = Graph.labelStroke;
+      ctx.strokeText(text, label.x, label.y);
+      ctx.fillStyle = tone;
+      ctx.fillText(text, label.x, label.y);
+      // 屏幕投影（复位 transform 前的世界坐标 → 画布像素，再 /unit 得 vp）。
+      screens.push({
+        folder: label.folder,
+        count: label.count,
+        x: (label.x * this.zoom + this.panX),
+        y: (label.y * this.zoom + this.panY),
+        halfW: label.halfW * this.zoom,
+        halfH: label.halfH * this.zoom,
+      });
+    }
+    ctx.globalAlpha = 1;
+    ctx.textBaseline = 'alphabetic';
+    this.clusterLabelScreens = screens;
   }
 
   /** 二次贝塞尔曲线长度（8 段折线近似），供流动虚线按曲线长度排 dash。 */
@@ -1134,6 +1273,12 @@ export struct KnowledgeGraphPage {
     }
     const wx: number = (x - this.panX) / this.zoom;
     const wy: number = (y - this.panY) / this.zoom;
+    // v2.35 35.3：星座标签命中区优先于节点（标签浮在群上方，先判标签胶囊）。
+    const clusterHit: string =
+      KnowledgeGraphService.hitClusterLabel(this.clusterLabels, wx, wy);
+    if (clusterHit.length > 0) {
+      return CLUSTER_HIT_PREFIX + clusterHit;
+    }
     for (let i = view.nodes.length - 1; i >= 0; i--) {
       const node: GraphNode = view.nodes[i];
       const p: GraphPoint | undefined = this.points.get(node.path);
@@ -1154,6 +1299,16 @@ export struct KnowledgeGraphPage {
   }
 
   private handleTap(x: number, y: number, path: string): void {
+    // v2.35 35.3：星座标签点按 = 聚焦 / 再点取消（不进节点选中链路、不参与双击开笔记）。
+    if (path.startsWith(CLUSTER_HIT_PREFIX)) {
+      const folder: string = path.substring(CLUSTER_HIT_PREFIX.length);
+      this.toggleFolderFocus(folder);
+      this.lastTapTime = Date.now();
+      this.lastTapPath = path;
+      this.lastTapX = x;
+      this.lastTapY = y;
+      return;
+    }
     const now: number = Date.now();
     const isDouble: boolean = now - this.lastTapTime < Graph.doubleTapMs
       && Math.abs(x - this.lastTapX) + Math.abs(y - this.lastTapY) < Graph.doubleTapDist;
@@ -1178,6 +1333,8 @@ export struct KnowledgeGraphPage {
       if (this.selectedPath.length > 0) {
         this.deselect();
       }
+      // 35.3：空白点按同时退出文件夹聚焦。
+      this.clearFolderFocus();
     }
     this.lastTapTime = now;
     this.lastTapPath = path;
@@ -1294,7 +1451,9 @@ export struct KnowledgeGraphPage {
 
   private onStageMouse(event: MouseEvent): void {
     if (event.action === MouseAction.Hover) {
-      const hit: string = this.hitTest(event.x, event.y);
+      const hitRaw: string = this.hitTest(event.x, event.y);
+      // 星座标签命中不进节点 hover（标签有自己的聚焦态；前缀路径也匹配不到任何节点）。
+      const hit: string = hitRaw.startsWith(CLUSTER_HIT_PREFIX) ? '' : hitRaw;
       if (hit !== this.hoverPath) {
         this.hoverPath = hit;
         this.drawGraph();
@@ -2053,10 +2212,29 @@ export struct KnowledgeGraphPage {
           .onMouse((event: MouseEvent): void => { this.onStageMouse(event); })
           .onHover((isHover: boolean): void => { this.onStageHover(isHover); })
           .onAxisEvent((event: AxisEvent): void => { this.onStageAxis(event); })
+          .focusable(true)
+          .onKeyEvent((event: KeyEvent): void => { this.onStageKey(event); })
           .accessibilityText('知识图谱画布，' + this.viewNoteCount.toString()
             + ' 个节点，可拖动、双指缩放，双击节点打开笔记')
         this.StageMessage()
         this.ReplayCaption()
+        // v2.35 35.3：星座标签的读屏层 —— Canvas 文本进不了无障碍树，
+        // 用随帧投影定位的透明按钮承载焦点 / 读屏 / Enter / 空格触发。
+        ForEach(this.clusterLabelScreens, (label: GraphClusterLabel): void => {
+          Button(label.folder + '，' + label.count.toString() + ' 篇，点按'
+            + (this.graphFolderFocus === label.folder ? '取消' : '') + '聚焦')
+            .type(ButtonType.Normal)
+            .fontSize(Graph.clusterLabelFont)
+            .fontColor(Color.Transparent)
+            .backgroundColor(Color.Transparent)
+            .height(label.halfH * 2)
+            .width(label.halfW * 2)
+            .position({ x: label.x - label.halfW, y: label.y - label.halfH })
+            .onClick((): void => { this.toggleFolderFocus(label.folder); })
+            .accessibilityText('文件夹 ' + label.folder + '，' + label.count.toString()
+              + ' 篇，点按' + (this.graphFolderFocus === label.folder ? '取消' : '') + '聚焦')
+            .accessibilityRole(AccessibilityRoleType.BUTTON)
+        }, (label: GraphClusterLabel): string => label.folder)
         if (this.cosmos) {
           this.CosmosTopBar()
         }
