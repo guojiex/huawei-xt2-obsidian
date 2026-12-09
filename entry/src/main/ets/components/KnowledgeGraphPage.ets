@@ -22,8 +22,8 @@
  *
  * 红线（硬约束 16）：图谱不埋点、不写日志、不上报。
  */
-import { GraphClusterLabel, GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNode,
-  GraphPoint, GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
+import { GraphClusterLabel, GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNeighborSets,
+  GraphNode, GraphPoint, GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
@@ -846,6 +846,12 @@ export struct KnowledgeGraphPage {
       const selNode: GraphNode | undefined = this.pathToNode.get(sel);
       selTone = selNode === undefined ? '' : this.toneColor(selNode.toneIndex);
     }
+    // v2.35 35.5：热边方向锚点——选中优先，无选中时用悬停节点；出 / 反链集合按锚点一次算好。
+    const hotAnchor: string = selVisible ? sel : hov;
+    let dirSets: GraphNeighborSets | null = null;
+    if (hotAnchor.length > 0) {
+      dirSets = KnowledgeGraphService.neighborPathSets(view, hotAnchor);
+    }
     for (let i = 0; i < view.edges.length; i++) {
       const edge = view.edges[i];
       const pa: GraphPoint | undefined = this.points.get(edge.source);
@@ -866,26 +872,47 @@ export struct KnowledgeGraphPage {
           || dstNode.topFolder !== this.graphFolderFocus;
       }
       const c: number[] = KnowledgeGraphService.edgeControlPoint(pa.x, pa.y, pb.x, pb.y, edgeKey);
-      // 13.14：选中节点的连线 = 流动虚线（cosmos 用选中节点色调，简洁用主题蓝）。
-      if (!introOn && selVisible && (edge.source === sel || edge.target === sel)) {
-        const len: number = this.quadLengthOf(pa, c, pb);
-        ctx.globalAlpha = 1;
-        if (this.cosmos) {
-          ctx.strokeStyle = selTone;
-          ctx.lineWidth = Graph.flowWidthCosmos;
+      // v2.35 35.5：热边按出链 / 反链分三类（原型 .graph-edge.hot.out/.back/.both）。
+      // 锚点 = 选中节点（无选中时悬停节点）；双向边同时在出 / 反两个邻接集合里。
+      if (!introOn && dirSets !== null && (edge.source === hotAnchor || edge.target === hotAnchor)) {
+        const other: string = edge.source === hotAnchor ? edge.target : edge.source;
+        const isOut: boolean = dirSets.outPaths.has(other);
+        const isBack: boolean = dirSets.backPaths.has(other);
+        // 反链单边把绘制端点对调：让路径起点恒为写链接的一方（锚点），
+        // dashoffset 负向流动方向就恒沿「写链接方 → 被链接方」（原型 data-rev 同口径）。
+        const drawFromAnchor: boolean = isBack && !isOut;
+        const p0: GraphPoint = drawFromAnchor ? pb : pa;
+        const p1: GraphPoint = drawFromAnchor ? pa : pb;
+        const revKey: string = drawFromAnchor ? (edge.target + '|' + edge.source) : edgeKey;
+        const cRev: number[] = KnowledgeGraphService.edgeControlPoint(p0.x, p0.y, p1.x, p1.y, revKey);
+        const len: number = this.quadLengthOf(p0, cRev, p1);
+        const otherNode: GraphNode | undefined = this.pathToNode.get(other);
+        const otherTone: string = otherNode === undefined ? selTone : this.toneColor(otherNode.toneIndex);
+        ctx.strokeStyle = this.cosmos ? otherTone : Graph.flowInkPlain;
+        ctx.lineCap = 'butt';
+        if (isBack && !isOut) {
+          // 反链（被引用）：点线流 2.6px、80% 不透明、圆头、dash .001/.03、周期 1.2s。
+          ctx.globalAlpha = Graph.dirBackAlpha;
+          ctx.lineWidth = Graph.dirBackWidth;
+          ctx.lineCap = 'round';
+          ctx.setLineDash([len * Graph.dirBackDashOn, len * Graph.dirBackDashOff]);
+          ctx.lineDashOffset = this.reduceMotion ? 0
+            : -len * Graph.dirBackOffset * ((now % Graph.dirFlowPeriodMs) / Graph.dirFlowPeriodMs);
         } else {
-          ctx.strokeStyle = Graph.flowInkPlain;
-          ctx.lineWidth = Graph.flowWidthPlain;
+          // 出链（链接到）/ 双向：实线流 2.4px、dash .05/.012、周期 1.2s。
+          ctx.globalAlpha = 1;
+          ctx.lineWidth = Graph.dirOutWidth;
+          ctx.setLineDash([len * Graph.dirOutDashOn, len * Graph.dirOutDashOff]);
+          ctx.lineDashOffset = this.reduceMotion ? 0
+            : -len * Graph.dirOutOffset * ((now % Graph.dirFlowPeriodMs) / Graph.dirFlowPeriodMs);
         }
-        ctx.setLineDash([len * Graph.flowDashOn, len * Graph.flowDashOff]);
-        ctx.lineDashOffset = -len * Graph.flowOffset
-          * ((now % Graph.flowPeriodMs) / Graph.flowPeriodMs);
         ctx.beginPath();
-        ctx.moveTo(pa.x, pa.y);
-        ctx.quadraticCurveTo(c[0], c[1], pb.x, pb.y);
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(cRev[0], cRev[1], p1.x, p1.y);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.lineDashOffset = 0;
+        ctx.lineCap = 'butt';
         continue;
       }
       // 13.13 / 13.15：入场 / 回放期间连线按分数生长（dashoffset 1→0 的 Canvas 等价）。

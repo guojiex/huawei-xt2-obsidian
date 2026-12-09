@@ -647,6 +647,20 @@ export class Graph {
   static readonly flowWidthCosmos: number = 2.2;
   /** 简洁外观热边颜色（原型 --blue = #007DFF；Canvas 不能引用 $r 资源）。 */
   static readonly flowInkPlain: string = '#007DFF';
+  /* ---- v2.35 35.5 链接方向（原型 .graph-edge.hot.out/.back/.both，v4 段）---- */
+  /** 热边分类流统一周期 1.2s（原型 animation: graph-flow(-dot) 1.2s linear infinite）。 */
+  static readonly dirFlowPeriodMs: number = 1200;
+  /** 出链 / 双向（链接到）：实线流 2.4px，dasharray 路径长 × .05/.012，单循环位移 -.062。 */
+  static readonly dirOutWidth: number = 2.4;
+  static readonly dirOutDashOn: number = 0.05;
+  static readonly dirOutDashOff: number = 0.012;
+  static readonly dirOutOffset: number = 0.062;
+  /** 反链（被引用）：点线流 2.6px、80% 不透明、圆头，dasharray 路径长 × .001/.03，位移 -.031。 */
+  static readonly dirBackWidth: number = 2.6;
+  static readonly dirBackDashOn: number = 0.001;
+  static readonly dirBackDashOff: number = 0.03;
+  static readonly dirBackOffset: number = 0.031;
+  static readonly dirBackAlpha: number = 0.8;
   /** 当前笔记脉冲环（graph-pulse：scale .85→1.7、opacity .8→0、2.4s ease-out 循环）。 */
   static readonly pulsePeriodMs: number = 2400;
   static readonly pulseScaleFrom: number = 0.85;

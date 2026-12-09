@@ -3583,3 +3583,15 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 隐藏系统栏后，ArkWeb 预览（沉浸正文）的网页内边距要随显隐同步，避免首行被复出的状态栏遮挡（设计 §5）。
 - ❓ **无独立的系统栏显隐变化事件**：d.ts 无 `on('systemBar…')`，显隐由 App 自身调用驱动，状态在应用内维护；系统侧手势临时唤出系统栏时只能靠 `avoidAreaChange` 间接感知。
 - ❓ 待 XT2 / API26 真机：`setWindowSystemBarEnable([])` 在三折叠 single/double/triple 三形态的实际效果与动画、复出手势、分屏 / 悬浮窗降级、`statusBarContentColor` 在深浅色与星图表面的实际呈现。模拟器可验调用不报错，证据不外推真机。
+
+## AW 组：Canvas 渲染上下文的线帽 / 连接样式是字符串联合，不是 LineCapStyle 枚举（2026-12-09，v2.35 35.5 编译实测，本机 API 26 SDK 声明核对）
+
+> 背景：35.5 反链热边需要圆头点线流，按图形 Shape 组件（`Icons.ets` 的 `.strokeLineCap(LineCapStyle.Round)`）的经验在 Canvas `CanvasRenderingContext2D` 上写 `ctx.lineCap = LineCapStyle.Round`，ArkTS 编译直接报 `10505001 Type 'LineCapStyle' is not assignable to type 'CanvasLineCap'`（3 处）。来源为本机 DevEco Studio SDK `26.0.0.105` 的 `sdk/default/openharmony/ets/component/canvas.d.ts` 声明与一次失败 + 一次通过的构建对照。
+
+### AW1 ✅ Canvas 上下文用字符串字面量联合类型，枚举名属于 ArkUI 组件属性层
+
+- `canvas.d.ts:70` 声明：`declare type CanvasLineCap = "butt" | "round" | "square";`，`:1997` `lineCap: CanvasLineCap;`——Canvas 2D 上下文（`RenderingContextSettings` 配套的 `CanvasRenderingContext2D`）沿用 W3C Canvas 风格，线帽赋**字符串字面量**：`ctx.lineCap = 'butt' | 'round' | 'square'`。
+- `LineCapStyle`（枚举成员 `Butt / Round / Square`）是 ArkUI 通用绘制属性枚举，只用于组件链式属性如 `.strokeLineCap(LineCapStyle.Round)`（见 `entry/src/main/ets/common/Icons.ets:388` Path/Shape 场景），与 Canvas 上下文类型不兼容，互不可赋值。
+- 同族区分（同一 W3C 风格，canvas.d.ts 内均为字符串联合，非枚举）：`CanvasLineJoin = "miter"|"round"|"bevel"`、`CanvasTextAlign = "left"|"right"|"center"|"start"|"end"`、`CanvasTextBaseline`、`CanvasDirection` 等；在 Canvas 上下文上写这些属性一律用字符串，不要凭组件层枚举名猜（硬约束 18 的又一实例：同名概念两套类型）。
+- 实测修复：`KnowledgeGraphPage.ets` 热边分支 `ctx.lineCap = 'round'`（反链点线）/ `'butt'`（出链实线与复位）后 BUILD SUCCESSFUL。
+- ❓ 待真机：圆头在 2.6px 细点线（dash `.001/.03` 比例制）下的实际点形观感、与 Butt 实线流的视觉差异，XT2 随 35.5 验收目视。

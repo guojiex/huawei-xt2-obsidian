@@ -293,6 +293,32 @@ test('linksOf：出链 / 反链按方向分列，天然去重', () => {
   assert.equal(links.out[0].title, 'readme');
 });
 
+test('neighborPathSets：35.5 热边方向分类的轻量邻接集合', () => {
+  // 自定义边：A→B、B→A（双向）、A→C（两条同目标，验证 Set 去重）、D→A（反链）。
+  const files = ['A.md', 'B.md', 'C.md', 'D.md'];
+  const edges = [
+    { source: 'A.md', target: 'B.md' },
+    { source: 'B.md', target: 'A.md' },
+    { source: 'A.md', target: 'C.md' },
+    { source: 'A.md', target: 'C.md' },
+    { source: 'D.md', target: 'A.md' }
+  ];
+  const data = KGS.buildData(files, edges);
+  const sets = KGS.neighborPathSets(data, 'A.md');
+  // 出链：B、C（C 两条边去重成一个路径）；反链：B、D；B 同时在两边 = 双向。
+  assert.deepEqual(plain(Array.from(sets.outPaths).sort()), ['B.md', 'C.md']);
+  assert.deepEqual(plain(Array.from(sets.backPaths).sort()), ['B.md', 'D.md']);
+  assert.ok(sets.outPaths.has('B.md') && sets.backPaths.has('B.md'), 'B 应同时在出 / 反集合（双向）');
+  // 孤立 / 不存在路径：两个空集合。
+  const empty = KGS.neighborPathSets(data, 'C.md');
+  assert.equal(empty.outPaths.size, 0);
+  assert.equal(empty.backPaths.size, 1);
+  assert.ok(empty.backPaths.has('A.md'));
+  const missing = KGS.neighborPathSets(KGS.buildData([], []), 'x.md');
+  assert.equal(missing.outPaths.size, 0);
+  assert.equal(missing.backPaths.size, 0);
+});
+
 test('excerptOf：剥 frontmatter 与块级标记，压空白后截 90 字', () => {
   const raw = '---\ntitle: t\n---\n# 标题\n> 引用\n正文 `code` 与 ^block-id 标记\n继续';
   assert.equal(KGS.excerptOf(raw), '标题 引用 正文 code 与 标记 继续');
@@ -597,6 +623,17 @@ test('Graph 动效常量切片：与原型数值一致（防漂移）', () => {
   assert.equal(Graph.flowWidthPlain, 2);
   assert.equal(Graph.flowWidthCosmos, 2.2);
   assert.equal(Graph.flowInkPlain, '#007DFF');
+  // v2.35 35.5 链接方向（原型 .graph-edge.hot.out/.back/.both，v4 段）。
+  assert.equal(Graph.dirFlowPeriodMs, 1200);
+  assert.equal(Graph.dirOutWidth, 2.4);
+  assert.equal(Graph.dirOutDashOn, 0.05);
+  assert.equal(Graph.dirOutDashOff, 0.012);
+  assert.equal(Graph.dirOutOffset, 0.062);
+  assert.equal(Graph.dirBackWidth, 2.6);
+  assert.equal(Graph.dirBackDashOn, 0.001);
+  assert.equal(Graph.dirBackDashOff, 0.03);
+  assert.equal(Graph.dirBackOffset, 0.031);
+  assert.equal(Graph.dirBackAlpha, 0.8);
   assert.equal(Graph.pulsePeriodMs, 2400);
   assert.equal(Graph.pulseScaleFrom, 0.85);
   assert.equal(Graph.pulseScaleTo, 1.7);
@@ -690,13 +727,37 @@ test('源级：回放角标文案与帧进度（13.15）', () => {
 test('源级：13.14 流动虚线 / 脉冲环 / 镜头飞行接线', () => {
   assert.ok(pageSource.includes('setLineDash'), '流动虚线 setLineDash 缺失');
   assert.ok(pageSource.includes('lineDashOffset'), 'lineDashOffset 缺失');
-  assert.ok(pageSource.includes('Graph.flowPeriodMs'), '流线周期常量未引用');
+  assert.ok(pageSource.includes('Graph.dirFlowPeriodMs'), '35.5 热边流线周期常量未引用');
   assert.ok(pageSource.includes('Graph.pulsePeriodMs'), '脉冲周期常量未引用');
   assert.ok(pageSource.includes('Graph.flyDurMs'), '飞行时长常量未引用');
   assert.ok(pageSource.includes('KnowledgeGraphService.flyEaseAt'), '飞行缓动未接服务层');
   // 手势打断飞行：拖拽 / 捏合 / 缩放按钮 / 重置 / 缩略图跳转。
   const cancels = (pageSource.match(/this\.flyActive = false;/g) || []).length;
   assert.ok(cancels >= 7, `飞行打断点不足（期望 ≥7 处，实际 ${cancels}）`);
+});
+
+test('源级：35.5 链接方向 —— 热边出 / 反 / 双向三分类与端点对调', () => {
+  // 服务层邻接集合接入页面热边锚点（选中优先，无选中用悬停）。
+  assert.ok(pageSource.includes('KnowledgeGraphService.neighborPathSets'),
+    '未接 neighborPathSets');
+  assert.ok(/const hotAnchor: string = selVisible \? sel : hov;/.test(pageSource),
+    '热边锚点未按「选中优先、悬停兜底」取值');
+  // 分类判定：出 / 反两集合查对端，双向 = 同时在两集合。
+  assert.ok(pageSource.includes('const isOut: boolean = dirSets.outPaths.has(other);'),
+    '出链分类缺失');
+  assert.ok(pageSource.includes('const isBack: boolean = dirSets.backPaths.has(other);'),
+    '反链分类缺失');
+  // 反链单边端点对调，让虚线流动方向恒沿「写链接方 → 被链接方」。
+  assert.ok(/const drawFromAnchor: boolean = isBack && !isOut;/.test(pageSource),
+    '反链端点对调条件缺失（双向不应对调）');
+  // 出链实线流 / 反链点线流（圆头 + 80% 透明）。
+  assert.ok(pageSource.includes('Graph.dirOutDashOn'), '出链 dash 常量未引用');
+  assert.ok(pageSource.includes('Graph.dirBackDashOn'), '反链 dash 常量未引用');
+  assert.ok(pageSource.includes("ctx.lineCap = 'round'"), '反链圆头缺失（CanvasLineCap 字符串联合）');
+  assert.ok(pageSource.includes('Graph.dirBackAlpha'), '反链 80% 不透明常量未引用');
+  // 减弱动效：停流（offset=0）但保留 dash 形态（原型 reduced-motion 同口径）。
+  assert.ok(/this\.reduceMotion \? 0\s*\n?\s*: -len \* Graph\.dirBackOffset/.test(pageSource),
+    '反链未在 reduceMotion 下停流');
 });
 
 test('源级：Index 把 snapshot.mtimes 传给 buildData（mtime 回退链路）', () => {

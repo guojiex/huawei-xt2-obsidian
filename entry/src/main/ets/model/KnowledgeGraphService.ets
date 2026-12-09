@@ -71,6 +71,12 @@ export interface GraphLinks {
   back: GraphLinkItem[];
 }
 
+/** v2.35 35.5：热边方向分类用的邻接路径集合（out = 我链出去，back = 谁链向我）。 */
+export interface GraphNeighborSets {
+  outPaths: Set<string>;
+  backPaths: Set<string>;
+}
+
 /**
  * v2.35 35.3 星座标签几何（画布世界坐标，随 zoom/pan 投影）。
  * 每个顶层文件夹群一枚：x = 群内质心横位，y = 最高节点上移 labelGapVp。
@@ -369,6 +375,26 @@ export class KnowledgeGraphService {
       }
     }
     return { out: out, back: back };
+  }
+
+  /**
+   * v2.35 35.5：热边方向分类的轻量邻接集合（只存路径，不构 GraphLinkItem）。
+   * outPaths = path 写链接指向的对端（edge.source === path）；
+   * backPaths = 反向引用 path 的对端（edge.target === path）。
+   * 供 Canvas 每帧把热边分成 out / back / both（同时在两个集合）三类，悬停态无需加载详情卡数据。
+   */
+  static neighborPathSets(data: GraphData, path: string): GraphNeighborSets {
+    const outPaths: Set<string> = new Set<string>();
+    const backPaths: Set<string> = new Set<string>();
+    for (let i = 0; i < data.edges.length; i++) {
+      const edge: GraphEdge = data.edges[i];
+      if (edge.source === path) {
+        outPaths.add(edge.target);
+      } else if (edge.target === path) {
+        backPaths.add(edge.source);
+      }
+    }
+    return { outPaths: outPaths, backPaths: backPaths };
   }
 
   private static toLinkItem(node: GraphNode): GraphLinkItem {
