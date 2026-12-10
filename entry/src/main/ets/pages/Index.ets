@@ -17,7 +17,7 @@
  * 数值 `Space/Radius/FontSize/Size/Motion`（common/Tokens.ets）、图标 `Icon()`（common/Icons.ets）。
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { common } from '@kit.AbilityKit';
+import { bundleManager, common, OpenLinkOptions, Want } from '@kit.AbilityKit';
 import { ColorMetrics, KeyboardAvoidMode, LengthMetrics, promptAction, router } from '@kit.ArkUI';
 import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { Breakpoint } from '../model/Breakpoint';
@@ -186,6 +186,12 @@ import { CloudSyncPage, CloudVaultRow } from '../components/CloudSyncPage';
 import { CloudSyncSnapshot, initialCloudSyncSnapshot } from '../model/CloudSyncState';
 import { CloudSyncService } from '../model/CloudSyncService';
 import { createDeviceCloudSyncPorts, DeviceCloudSyncPorts } from '../model/CloudSyncDevice';
+import {
+  buildCloudSystemSettingsTargets,
+  buildSettingsPushParams,
+  CloudSystemSettingsTarget,
+  CLOUD_SETTINGS_FALLBACK_HINT
+} from '../model/CloudSystemSettings';
 import { VaultPathResolver } from '../model/VaultPathResolver';
 import {
   CLOUD_STORAGE_CLOUD,
@@ -1329,6 +1335,11 @@ struct Index {
     if (!enabled && this.cloudService !== null) {
       this.cloudService.detach();
       this.cloudService = null;
+    }
+    if (enabled) {
+      // 用户 m07424：系统侧应用级云同步开关无代开 API，打开应用内开关后必须主动带路，
+      // 直接跳转系统云空间，不让用户自己猜入口；跳转失败由降级链 toast 手动路径。
+      void this.openSystemCloudSettings();
     }
   }
 
@@ -3563,6 +3574,63 @@ struct Index {
     this.cloudService = service;
     this.cloudSyncSnapshot = service.currentSnapshot();
     return service;
+  }
+
+  /**
+   * 引导用户跳转「系统云空间设置」（v2.38 增补，用户 m07424：开关打开后必须主动带路）。
+   * 系统侧应用级云同步开关无代开 API（AN5），只能把用户送到系统页面手动打开。
+   * 按 CloudSystemSettings 的固定降级链逐条尝试：hicloud deeplink → 云空间 App →
+   * 系统设置应用详情页；三档全失败再 toast 手动路径。本方法只在特性打开后的用户动作中触达，
+   * 关闭态永远不会执行到这里。
+   */
+  private async openSystemCloudSettings(): Promise<void> {
+    const context: common.UIAbilityContext = VaultRegistry.get().abilityContext();
+    // 运行时取本应用包名（线上包 / dev 调试包包名不同，不硬编码，硬约束 14 精神）
+    let selfBundleName: string = '';
+    try {
+      const info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+      selfBundleName = info.name;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.warn(DOMAIN, TAG, '读取自身包名失败 code=%{public}d message=%{public}s',
+        err.code, err.message);
+    }
+    const targets: CloudSystemSettingsTarget[] = buildCloudSystemSettingsTargets(selfBundleName);
+    for (const target of targets) {
+      try {
+        if (target.kind === 'deeplink') {
+          // 自定义 scheme 必须关闭 appLinkingOnly，否则只走 https App Linking，深链不触发
+          const options: OpenLinkOptions = { appLinkingOnly: false };
+          await context.openLink(target.uri, options);
+          return;
+        }
+        if (target.kind === 'cloudApp') {
+          const want: Want = {
+            bundleName: target.bundleName,
+            abilityName: target.abilityName
+          };
+          await context.startAbility(want);
+          return;
+        }
+        // settings：系统设置应用详情页，pushParams 带本应用包名直达「应用信息」
+        const want: Want = {
+          bundleName: target.bundleName,
+          abilityName: target.abilityName,
+          uri: target.settingsUri,
+          parameters: buildSettingsPushParams(selfBundleName)
+        };
+        await context.startAbility(want);
+        return;
+      } catch (error) {
+        const err = error as BusinessError;
+        // 16000019 无匹配 ability / 无 deeplink 处理器属预期降级场景，记 warn 后尝试下一档
+        hilog.warn(DOMAIN, TAG,
+          '云空间设置跳转失败 kind=%{public}s code=%{public}d message=%{public}s',
+          target.kind, err.code, err.message);
+      }
+    }
+    promptAction.showToast({ message: CLOUD_SETTINGS_FALLBACK_HINT });
   }
 
   /** 从注册表筛云库并映射为 CloudSyncPage 的行模型（含篇数，取不到给 0）。 */
@@ -12049,7 +12117,8 @@ struct Index {
       windowWidthVp: this.windowWidthVp,
       windowHeightVp: this.windowHeightVp,
       onTriggerSync: (): void => { void this.triggerCloudSync(); },
-      onCreateCloudVault: (): void => { this.createCloudVaultFromSyncPage(); }
+      onCreateCloudVault: (): void => { this.createCloudVaultFromSyncPage(); },
+      onOpenSystemCloudSettings: (): void => { void this.openSystemCloudSettings(); }
     })
       .width('100%')
       .height('100%')

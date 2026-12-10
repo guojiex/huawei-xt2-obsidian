@@ -3273,6 +3273,32 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 与既有决策不冲突：git（libgit2）与本地目录候选保留，本组只把「华为云空间」候选从
   「API 24 待核实」收敛为「能力存在 ✅ + 冲突与前置 ❓」。
 
+### AN6 ⚠️ 引导用户跳「系统云空间设置」：无代开 API，三档降级 want（2026-12-10 SDK 核实 + 社区资料待真机）
+
+- 无应用可调用的「代开本应用云同步开关」接口（承接 AN5）；官方适配指导的体验口径是**提示并
+  引导用户自己跳转**到系统云空间页打开。问答存档：
+  [qa/2026-12-10_云空间设置引导跳转_API26.md](qa/2026-12-10_云空间设置引导跳转_API26.md)。
+- ✅ SDK 已核实（API 26 d.ts）：`UIAbilityContext.openLink(link, options?)` @since 12；自定义
+  scheme 必须 `OpenLinkOptions.appLinkingOnly: false`（true 只走 https App Linking，深链不处理）；
+  `startAbility(want)` @since 9；无处理器时 `openLink` 抛 **16000019**（无匹配 ability）/
+  16000001（ability 不存在）。旧 `@ohos.ability.wantConstant` 已 deprecated，新
+  `@ohos.app.ability.wantConstant` 的 Action 枚举已无应用详情页常量 → **want 一律用字面包名/
+  ability 字符串，禁止引用废弃常量**。运行时包名取 `bundleManager.getBundleInfoForSelfSync().name`
+  （双包共存，禁止硬编码 `com.jxg.huaweiobsidian[.dev]`）。
+- ⚠️ 目标字面量来自华为开发者社区 / 论坛转载，未经 XT2 真机坐实（38.6 探针回填），按固定
+  降级链逐档 try/catch：
+  1. deeplink 档 `openLink('hicloud://cloudDrive/getInfo?path=MainActivity', { appLinkingOnly: false })`；
+  2. 云空间 App 档 `startAbility({ bundleName: 'com.huawei.hmos.clouddrive', abilityName: 'MainAbility' })`；
+  3. 系统设置档 `startAbility({ bundleName: 'com.huawei.hmos.settings',
+     abilityName: 'com.huawei.hmos.settings.MainAbility', uri: 'application_info_entry',
+     parameters: { pushParams: <本应用包名> } })`；三档全失败 → toast 手动路径
+     「系统设置 → 华为账号 → 云空间」。
+- 落码：纯逻辑收口 `entry/src/main/ets/model/CloudSystemSettings.ets`（零 @kit / 零 UI，
+  node vm 单测），设备侧调用在 `Index.ets` `openSystemCloudSettings()`；触发点两处——设置页
+  Toggle 翻 ON 立即引导、云同步页未开启态次按钮「去系统云空间开启」（id
+  `cloud-open-system-settings`，纯渲染组件经回调由装配层注入，不直接 import @kit）。
+- 待真机回填：三档可达性与落地页、dev 包深链行为、未登录 / 未装云空间 App 的实际错误码。
+
 ## AO 组：应用静态快捷方式（长按图标 / X 键，2026-11-21 本地官方文档库核实）
 
 来源：需求池 D 节「应用图标长按静态快捷方式」（[v2.0](../releases/历史版本归档.md#v20-需求文档) 前置核实）。

@@ -22,6 +22,7 @@ import {
   cloudPillText,
   cloudPillTone
 } from '../model/CloudUiText';
+import { CLOUD_OPEN_SYSTEM_SETTINGS_LABEL } from '../model/CloudSystemSettings';
 import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 // 注：本文件只用 Icons.ets SYMBOLS 表已核实的 checkmark / arrow_2_circlepath 两个 sys.symbol
 // （硬约束 18），未核实的 cloud 字形用自绘文字兜底，不凭记忆写资源 id。
@@ -108,6 +109,11 @@ export struct CloudSyncPage {
   onTriggerSync: () => void = () => {};
   /** 「新建云空间库」：关闭本页 → 库管理 → 新建对话框并预选云空间（设计 §3）。 */
   onCreateCloudVault: () => void = () => {};
+  /**
+   * 未开启态「去系统云空间开启」：装配层按 deeplink → 云空间 App → 系统设置降级链跳转
+   * （用户 m07424：打开应用内开关后必须主动带路到系统侧开关）。
+   */
+  onOpenSystemCloudSettings: () => void = () => {};
 
   private navClearanceVp(): number {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
@@ -199,6 +205,24 @@ export struct CloudSyncPage {
         .onClick(() => {
           this.onTriggerSync();
         })
+      if (buildCloudStateCard(this.snapshot, this.cloudVaults.length).showGuide) {
+        // 未开启态次按钮：直接带去系统云空间开系统侧开关（用户 m07424），与三步引导并列
+        Text(CLOUD_OPEN_SYSTEM_SETTINGS_LABEL)
+          .fontSize(FontSize.body2)
+          .fontWeight(Weight.medium)
+          .fontColor($r('app.color.brand'))
+          .height(Size.buttonH)
+          .width('100%')
+          .textAlign(TextAlign.Center)
+          .borderRadius(Radius.full)
+          .border({ width: 1, color: $r('app.color.brand') })
+          .backgroundColor($r('app.color.bg_card'))
+          .margin({ top: Space.s3 })
+          .id('cloud-open-system-settings')
+          .onClick(() => {
+            this.onOpenSystemCloudSettings();
+          })
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
