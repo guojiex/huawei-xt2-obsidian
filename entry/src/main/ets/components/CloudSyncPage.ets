@@ -17,6 +17,12 @@ import {
   buildCloudStateCard,
   CLOUD_GUIDE_STEPS,
   CLOUD_NOTICE_LINES,
+  CLOUD_SCOPE_TITLE,
+  CLOUD_SCOPE_SYNC_HEAD,
+  CLOUD_SCOPE_SYNC_LINES,
+  CLOUD_SCOPE_LOCAL_HEAD,
+  CLOUD_SCOPE_LOCAL_LINES,
+  CLOUD_SCOPE_FOOTNOTE,
   CloudPillTone,
   CloudCardIcon,
   cloudPillText,
@@ -232,6 +238,63 @@ export struct CloudSyncPage {
     .backgroundColor($r('app.color.bg_card'))
   }
 
+  /**
+   * 同步范围一组（小标题 + 条目列表）。headColor 区分「上云（品牌蓝）/ 仅本机（弱化灰）」，
+   * 颜色全部走资源 token（硬约束 17），组件不散写 hex。
+   */
+  @Builder
+  ScopeGroup(head: string, lines: string[], headColor: ResourceColor, marker: string) {
+    Text(head)
+      .fontSize(FontSize.body3)
+      .fontWeight(Weight.medium)
+      .fontColor(headColor)
+      .width('100%')
+      .margin({ top: Space.s2, bottom: Space.s1 })
+    ForEach(lines, (line: string) => {
+      Row({ space: Space.s2 }) {
+        Text(marker)
+          .fontSize(FontSize.body3)
+          .fontColor(headColor)
+        Text(line)
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_secondary'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top)
+    }, (line: string) => line)
+  }
+
+  /**
+   * 同步范围卡（用户 m07708：文案必须说清到底同步什么）。恒定展示、与四态无关——
+   * 未开启态也让用户在打开前就知道上云边界。条目只描述数据类别，不含笔记内容（硬约束 16）。
+   */
+  @Builder
+  ScopeCard() {
+    Column({ space: Space.s1 }) {
+      Text(CLOUD_SCOPE_TITLE)
+        .fontSize(FontSize.body2)
+        .fontWeight(Weight.medium)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+        .margin({ bottom: Space.s1 })
+      this.ScopeGroup(CLOUD_SCOPE_SYNC_HEAD, CLOUD_SCOPE_SYNC_LINES,
+        $r('app.color.brand'), '↑')
+      this.ScopeGroup(CLOUD_SCOPE_LOCAL_HEAD, CLOUD_SCOPE_LOCAL_LINES,
+        $r('app.color.text_tertiary'), '—')
+      Text(CLOUD_SCOPE_FOOTNOTE)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_tertiary'))
+        .width('100%')
+        .margin({ top: Space.s2 })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(Space.s4)
+    .borderRadius(Radius.card)
+    .backgroundColor($r('app.color.bg_secondary'))
+  }
+
   @Builder
   VaultListCard() {
     Column() {
@@ -327,6 +390,7 @@ export struct CloudSyncPage {
     Scroll() {
       Column({ space: Space.s4 }) {
         this.StateCard()
+        this.ScopeCard()
         this.VaultListCard()
         this.NoticeCard()
       }

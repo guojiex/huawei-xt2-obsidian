@@ -1165,7 +1165,7 @@ export struct SettingsView {
             Text('启用华为云空间同步')
               .fontSize(FontSize.body1)
               .fontColor($r('app.color.text_primary'))
-            Text('开启后可把新建知识库存入系统云空间，在同账号设备间自动同步；关闭后入口与云库创建路径全部隐藏')
+            Text('开启后，新建时选择「华为云空间」的库，其笔记正文、图片附件与改动会同步到华为云空间，同账号设备自动一致；应用设置、令牌、本地历史与其余库不上云。关闭后入口与云库创建路径全部隐藏')
               .fontSize(FontSize.caption)
               .fontColor($r('app.color.text_secondary'))
           }

@@ -42,6 +42,29 @@ export const CLOUD_GUIDE_STEPS: string[] = [
   '回到这里新建云空间库'
 ];
 
+/**
+ * 同步范围卡（2026-12-10 用户 m07708：文案没说清到底同步什么）。
+ * 显式讲清「上云的内容」与「永远只留本机的内容」，边界与需求文档 §5 数据隔离一致：
+ * 只有云空间库（cloudFileDir 子树）的文件受系统协同，preferences / 令牌 / 历史 /
+ * 搜索索引 / 回收站等 App 私有数据不进云目录。两组均只描述数据类别，不含任何笔记内容
+ * （硬约束 16）。
+ */
+export const CLOUD_SCOPE_TITLE: string = '同步范围';
+export const CLOUD_SCOPE_SYNC_HEAD: string = '会同步到华为云空间';
+export const CLOUD_SCOPE_SYNC_LINES: string[] = [
+  '你标记为「华为云空间」的笔记库：其中的全部 Markdown 笔记正文',
+  '笔记里引用的图片、附件等库内文件',
+  '笔记的新建、修改、删除、重命名等目录变更'
+];
+export const CLOUD_SCOPE_LOCAL_HEAD: string = '只保留在本机，不会上云';
+export const CLOUD_SCOPE_LOCAL_LINES: string[] = [
+  '本机库、外部目录库、Git 库的全部内容',
+  '应用设置与库注册表、Git 账号令牌',
+  '本地笔记历史、搜索索引、回收站'
+];
+export const CLOUD_SCOPE_FOOTNOTE: string =
+  '只有新建时选择「华为云空间」的库才会同步；已有本机库不会被自动迁移或上传。';
+
 /** 使用注意卡四条（设计 §2，恒定不变）。 */
 export const CLOUD_NOTICE_LINES: string[] = [
   '避免在多台设备上同时编辑同一篇笔记，减少多端冲突。',
@@ -164,7 +187,7 @@ export function cloudConnectedSummary(snapshot: CloudSyncSnapshot, cloudVaultCou
 export function cloudStateBody(status: CloudSyncStatus, snapshot: CloudSyncSnapshot,
   cloudVaultCount: number): string {
   if (status === 'disabled') {
-    return '按下面三步开启后，登录同一华为账号的设备会自动保持笔记一致。';
+    return '开启并新建云空间库后，库里的笔记正文、图片附件与改动会同步到华为云空间，同账号设备自动一致（详见下方「同步范围」）。';
   }
   if (status === 'connected') {
     return cloudConnectedSummary(snapshot, cloudVaultCount);
@@ -251,7 +274,7 @@ export function cloudCreateDialogTitle(choice: CloudStorageChoice): string {
 /** 对话框说明随存储位置切换（设计 §4）。 */
 export function cloudCreateDialogDescription(choice: CloudStorageChoice): string {
   if (choice === CLOUD_STORAGE_CLOUD) {
-    return '存入华为云空间，登录同一华为账号的设备会自动出现这个库并保持同步。';
+    return '这个库的笔记正文、图片附件与所有改动都会存入华为云空间，登录同一华为账号的设备自动出现并保持同步；应用设置、令牌与本地历史等不上云。';
   }
   return '在 vaults/ 下新建一个目录，不参与同步，与现有库互不影响。';
 }

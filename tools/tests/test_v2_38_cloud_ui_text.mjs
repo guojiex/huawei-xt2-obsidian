@@ -152,6 +152,26 @@ test('使用注意卡四条恒定，且明确云库不参与 Git', () => {
   assert.ok(ui.CLOUD_NOTICE_LINES.some((line) => line.includes('联网取回')));
 });
 
+test('同步范围卡（用户 m07708）：讲清上云内容与只留本机的内容，边界与 §5 数据隔离一致', () => {
+  assert.equal(ui.CLOUD_SCOPE_TITLE, '同步范围');
+  assert.equal(ui.CLOUD_SCOPE_SYNC_LINES.length, 3);
+  assert.equal(ui.CLOUD_SCOPE_LOCAL_LINES.length, 3);
+  // 上云：只覆盖云库子树（正文 / 附件 / 目录变更）
+  assert.ok(ui.CLOUD_SCOPE_SYNC_LINES.some((line) => line.includes('Markdown 笔记正文')));
+  assert.ok(ui.CLOUD_SCOPE_SYNC_LINES.some((line) => line.includes('图片、附件')));
+  assert.ok(ui.CLOUD_SCOPE_SYNC_LINES.some((line) => line.includes('新建、修改、删除、重命名')));
+  // 不上云：其余库 + App 私有数据（注册表 / 令牌 / 历史 / 索引 / 回收站）
+  assert.ok(ui.CLOUD_SCOPE_LOCAL_LINES.some((line) => line.includes('本机库、外部目录库、Git 库')));
+  assert.ok(ui.CLOUD_SCOPE_LOCAL_LINES.some((line) => line.includes('库注册表、Git 账号令牌')));
+  assert.ok(ui.CLOUD_SCOPE_LOCAL_LINES.some((line) => line.includes('笔记历史、搜索索引、回收站')));
+  // 脚注：已有本机库不自动迁移
+  assert.ok(ui.CLOUD_SCOPE_FOOTNOTE.includes('不会被自动迁移或上传'));
+  // 未开启态正文与新建云库说明都指向同步范围，不再只说「自动保持一致」
+  const disabledCard = ui.buildCloudStateCard(snapshot({ status: 'disabled' }), 0);
+  assert.ok(disabledCard.body.includes('笔记正文、图片附件'));
+  assert.ok(ui.cloudCreateDialogDescription(ui.CLOUD_STORAGE_CLOUD).includes('不上云'));
+});
+
 test('源码断言：零 @kit / 零 UI import，颜色只出语义键不出 hex', () => {
   const source = readSourceFile(
     new URL('../../entry/src/main/ets/model/CloudUiText.ets', import.meta.url));

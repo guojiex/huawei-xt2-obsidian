@@ -142,6 +142,30 @@ function fixture(initial = {}) {
   return { get, run, context, flush() { while (pending.length) pending.shift()(); } };
 }
 
+test('scope card states exactly what uploads and what stays local (user m07708)', () => {
+  const f = fixture();
+  let content = f.get('cloudSyncContent').innerHTML;
+  // 同步范围卡位于状态卡之后、库列表卡之前（渲染链顺序）。
+  assert.ok(content.indexOf('cloud-scope') < content.indexOf('cloud-vault-row'));
+  assert.match(content, /<h3>同步范围<\/h3>/);
+  assert.match(content, /会同步到华为云空间/);
+  assert.match(content, /只保留在本机，不会上云/);
+  // 上云三条：正文 / 附件 / 目录变更；只留本机三条：其余库 / 注册表令牌 / 历史索引回收站。
+  assert.match(content, /Markdown 笔记正文/);
+  assert.match(content, /图片、附件等库内文件/);
+  assert.match(content, /新建、修改、删除、重命名等目录变更/);
+  assert.match(content, /本机库、外部目录库、Git 库的全部内容/);
+  assert.match(content, /应用设置与库注册表、Git 账号令牌/);
+  assert.match(content, /本地笔记历史、搜索索引、回收站/);
+  assert.match(content, /已有本机库不会被自动迁移或上传/);
+  // 恒定展示：切到未开启态，同步范围卡仍在（用户打开前就该知道上云边界）。
+  f.get('cloudSyncDemoLinks').onclick({ target: { dataset: { cloudDemo: 'off' } }, closest: null });
+  content = f.get('cloudSyncContent').innerHTML;
+  assert.match(content, /未开启华为云空间同步/);
+  assert.match(content, /<h3>同步范围<\/h3>/);
+  assert.match(content, /只保留在本机，不会上云/);
+});
+
 test('connected state renders status, vault rows and notes; entry card agrees', () => {
   const f = fixture();
   assert.match(f.get('cloudSyncContent').innerHTML, /已连接华为云空间/);
