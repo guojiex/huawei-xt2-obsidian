@@ -34,6 +34,8 @@ local-signing.json
 *.log
 *.hprof
 *.dmp
+# DevEco Profiler 采集文件（单份数十 MB，只做本地分析）
+*.insight
 .DS_Store
 Thumbs.db
 
