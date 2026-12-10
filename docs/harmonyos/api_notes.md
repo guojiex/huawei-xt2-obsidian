@@ -1814,6 +1814,18 @@ SwipeEdgeEffect { None, Spring, FolderLockMode }
 - 同轮第二个坑（独立）：参数式 `TextInput({ text: item.body })` 在首帧绑定时会**同步触发一次 onChange**，回调值与当前 body 相同。面板的 onChange 会把「正文已修改」标记 InlineStale 置真，导致面板刚打开、用户还没输入就显示「正文已修改，内联项停用」。修法：onChange 入口加相等短路（新值 === 当前项 body 直接 return）。onClick 类手势事件无此首帧行为，不用加。
 - 边界：本条是 ArkUI 框架 diff/回调时序行为，非本仓业务逻辑；与 L-7（@Builder 按值传参是调用时快照）同属「ArkUI 首帧/复用不随状态直觉刷新」家族但机制不同——L-7 是 builder 实参快照，本条是 ForEach key 标识与 TextInput 首帧回调。模拟器证据不外推 XT2 真机；Node 层用 esbuild+vm 单测覆盖 rowId 身份语义（增删改后 id 不重排、stringify 不含 rowId）。
 
+### L-27 ⚠️ `ForEach.onMove(from,to)` 是组件级长按拖拽重排（since 12），框架不动数据——回调里自行 splice（本机 API26 SDK 声明核对，2026-12-10，v2.39；真机手势待验）
+
+- 背景：v2.36 设置-格式栏排序用「上移/下移」两个箭头按钮，用户要求改成拖动（m00001）。v2.39 选型核实 ArkUI 的拖拽重排能力。
+- 声明位置：`component/for_each.d.ts` 的 ForEachAttribute 上挂 `onMove(handler: OnMoveHandler): ForEachAttribute`，`type OnMoveHandler = (from: number, to: number) => void`，`@since 12`（API26 SDK 内 common.d.ts 另有 DynamicNode 同名定义）。这是**挂在 ForEach 上的通用属性**，不是 List 专属；但官方拖拽排序示例都把它放在 List 的 ForEach 上，且要求每个迭代项包一个 ListItem。
+- 语义要点（SDK 声明 + 官方示例）：
+  - 触发方式为**长按 ListItem 后拖动**，框架在拖动过程中给落位动画；**没有「只允许从某个手柄起拖」的限定 API**——要手柄语义只能把手柄做成视觉提示（本仓自绘六点 `Icon('dragHandle')`），整条 ListItem 仍是长按热区。
+  - 离手后回调给**原始索引 from 与目标索引 to**；框架**只移动了组件位置，不改数据源**，必须自己 `splice`（先 `splice(from,1)` 再 `splice(to,0,moved)`），下次渲染才与组件位序一致。本仓纯函数 `reorderFormatDockActions(orderedIds,from,to)` 封装该 splice 并对越界/同位/空数组做 no-op 拷贝。
+  - 不支持跨 ListItemGroup 拖动；分组列表的组间排序用不了它。
+  - 备选老接口 `List.onItemMove(from,to)`（since 7，配合 `editMode(true)`/`onItemDragStart` 等编辑态 API）能力更老、需要显式进编辑态，v2.39 不采用；若 onMove 在真机有兼容问题再退回它。
+- 本仓落地（`entry/src/main/ets/components/SettingsView.ets`）：List > ForEach(this.visibleFormatDockRows()).onMove(...)，每个迭代是 ListItem；key 只用稳定 id（`row => row.id`，呼应 L-26：index 不进 key，onMove 重排后 key 仍稳定）。仅**可见行**进这个 List 且可拖；隐藏项放在 List 外按出厂序沉底置灰、不参与拖拽。行序数据源 `formatDockSettingRows(actions)` 是 Policy 纯函数（可见按偏好序在前 + 隐藏按出厂序追加），与原型 `renderFormatDockSettings` 同构——保证「设置里看到的顺序 = 编辑格式栏真实顺序」。
+- 边界：本条为 SDK 声明级结论（⚠️ 未真机），长按起拖手感、落位动画与与 Toggle 子控件的触摸竞争留 XT2/模拟器目视验收；Node 层 esbuild+vm 覆盖 Policy 的 reorder/settingRows 语义，源码断言锁 `.onMove((from: number, to: number)` 与旧箭头符号零残留。与 AH 组（统一拖放 allowDrop/UDMF）的区别：AH 是跨组件/跨应用数据投递，本条是**同一列表内的原地重排手势**，两套 API 不混用。
+
 ---
 
 

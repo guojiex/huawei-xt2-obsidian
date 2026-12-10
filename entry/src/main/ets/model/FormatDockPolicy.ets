@@ -1,5 +1,5 @@
 /**
- * FormatDockPolicy.ets —— 格式栏按钮自定义纯逻辑（v2.36）。
+ * FormatDockPolicy.ets —— 格式栏按钮自定义纯逻辑（v2.36；v2.39 排序改拖拽）。
  *
  * 可自定义范围：Aa 菜单触发器之外的七颗动作按钮（与 FormatDockPanel 的 kind 字符串同源）。
  * 偏好只存「可见且有序」的 id 数组：被隐藏的 id 不进数组，空数组是合法的「全隐藏」态
@@ -106,15 +106,42 @@ export function writeFormatDockActions(actions: string[], write: (value: string)
   }
 }
 
-/** 完整七行（设置页用）在某动作上移 / 下移后的新序列；越界返回原数组拷贝。 */
-export function moveFormatDockAction(orderedIds: string[], id: string, direction: string): string[] {
-  const index: number = orderedIds.indexOf(id);
-  const target: number = direction === 'up' ? index - 1 : index + 1;
-  if (index < 0 || target < 0 || target >= orderedIds.length) {
-    return orderedIds.slice();
-  }
+/**
+ * v2.39：拖拽重排（对齐 ArkUI ForEach.onMove 的索引语义——离手后回调原始 / 目标索引）。
+ * 先删 from 再插到 to；from===to、索引越界或空数组时返回输入拷贝且不改输入。
+ */
+export function reorderFormatDockActions(orderedIds: string[], from: number, to: number): string[] {
   const next: string[] = orderedIds.slice();
-  const moved: string = next.splice(index, 1)[0];
-  next.splice(target, 0, moved);
+  if (from === to || from < 0 || to < 0 || from >= next.length || to >= next.length) {
+    return next;
+  }
+  const moved: string = next.splice(from, 1)[0];
+  next.splice(to, 0, moved);
   return next;
+}
+
+/** 设置页一行：动作 id + 当前是否可见（可见行在前可拖拽，隐藏行沉底不可拖，v2.39）。 */
+export interface FormatDockSettingRow {
+  id: FormatDockActionId;
+  visible: boolean;
+}
+
+/**
+ * v2.39：推导设置页「格式栏」分组的完整行序。
+ * 可见项严格按偏好序列 visibleOrderedIds 排在前面（即格式栏真实顺序），
+ * 隐藏项按出厂 ALL_FORMAT_DOCK_ACTIONS 顺序沉底；未知 id 不入结果。
+ */
+export function formatDockSettingRows(visibleOrderedIds: string[]): FormatDockSettingRow[] {
+  const rows: FormatDockSettingRow[] = [];
+  const visible: FormatDockActionId[] = normalizeFormatDockActions(visibleOrderedIds);
+  for (let i = 0; i < visible.length; i++) {
+    rows.push({ id: visible[i], visible: true });
+  }
+  for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
+    const id: FormatDockActionId = ALL_FORMAT_DOCK_ACTIONS[i];
+    if (visible.indexOf(id) < 0) {
+      rows.push({ id, visible: false });
+    }
+  }
+  return rows;
 }

@@ -100,7 +100,8 @@ import {
   ALL_FORMAT_DOCK_ACTIONS,
   DEFAULT_FORMAT_DOCK_ACTIONS,
   FormatDockActionId,
-  normalizeFormatDockActions
+  normalizeFormatDockActions,
+  reorderFormatDockActions
 } from '../model/FormatDockPolicy';
 import { VaultStatsPreferenceStore } from '../model/VaultStatsPreferenceStore';
 import { ScreenSaverPreferenceStore } from '../model/ScreenSaverPreferenceStore';
@@ -1514,47 +1515,13 @@ struct Index {
     this.saveFormatDockActions(next);
   }
 
-  /** 排序：在完整七行上移动，隐藏项位置固定不参与位移。 */
-  private moveFormatDockAction(id: FormatDockActionId, direction: string): void {
-    const current: FormatDockActionId[] = this.formatDockActions;
-    if (current.indexOf(id) < 0) {
-      return;
-    }
-    const full: FormatDockActionId[] = [];
-    for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
-      full.push(ALL_FORMAT_DOCK_ACTIONS[i]);
-    }
-    const index: number = full.indexOf(id);
-    // 找完整序列里相邻的可见项作为交换目标（跳过隐藏项）。
-    if (direction === 'up') {
-      let target: number = index - 1;
-      while (target >= 0 && current.indexOf(full[target]) < 0) {
-        target--;
-      }
-      if (target < 0) {
-        return;
-      }
-      const tmp: FormatDockActionId = full[index];
-      full[index] = full[target];
-      full[target] = tmp;
-    } else {
-      let target: number = index + 1;
-      while (target < full.length && current.indexOf(full[target]) < 0) {
-        target++;
-      }
-      if (target >= full.length) {
-        return;
-      }
-      const tmp: FormatDockActionId = full[index];
-      full[index] = full[target];
-      full[target] = tmp;
-    }
-    const next: FormatDockActionId[] = [];
-    for (let i = 0; i < full.length; i++) {
-      if (current.indexOf(full[i]) >= 0) {
-        next.push(full[i]);
-      }
-    }
+  /**
+   * v2.39 拖拽重排：ForEach.onMove 回调原始/目标索引（索引与可见有序序列同源），
+   * 纯函数 splice 出新序列后走统一保存；越界 / 同位由 Policy 兜底。
+   */
+  private reorderFormatDockAction(from: number, to: number): void {
+    const next: FormatDockActionId[] =
+      reorderFormatDockActions(this.formatDockActions, from, to) as FormatDockActionId[];
     this.saveFormatDockActions(next);
   }
 
@@ -12223,13 +12190,13 @@ struct Index {
       onCloudSyncFeatureChange: (enabled: boolean): void => { this.setCloudSyncFeatureEnabled(enabled); },
       onScreenSaverIntervalChange: (ms: number): void => { this.setScreenSaverInterval(ms); },
       onExperienceModeChange: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); },
-      // v2.36 格式栏按钮自定义：完整七行显隐 / 排序 / 恢复默认，动作 id 由 Policy 约束。
+      // v2.39 格式栏按钮自定义：完整七行显隐 / 拖拽重排 / 恢复默认，动作 id 由 Policy 约束。
       formatDockActions: this.formatDockActions,
       onFormatDockActionVisibleChange: (id: FormatDockActionId, visible: boolean): void => {
         this.setFormatDockActionVisible(id, visible);
       },
-      onFormatDockActionMove: (id: FormatDockActionId, direction: string): void => {
-        this.moveFormatDockAction(id, direction);
+      onFormatDockActionReorder: (from: number, to: number): void => {
+        this.reorderFormatDockAction(from, to);
       },
       onFormatDockReset: (): void => { this.resetFormatDockActions(); }
     })

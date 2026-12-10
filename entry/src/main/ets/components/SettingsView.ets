@@ -48,7 +48,9 @@ import {
   ALL_FORMAT_DOCK_ACTIONS,
   DEFAULT_FORMAT_DOCK_ACTIONS,
   FormatDockActionId,
-  formatDockActionLabel
+  FormatDockSettingRow,
+  formatDockActionLabel,
+  formatDockSettingRows
 } from '../model/FormatDockPolicy';
 import {
   AppUpdateCheckOutcome,
@@ -83,7 +85,7 @@ export struct SettingsView {
   @Prop experienceMode: EditorExperienceMode = 'simple';
   /**
    * v2.36：格式栏「可见且有序」的动作 id（Aa 固定首位不参与）。
-   * 设置页按 ALL_FORMAT_DOCK_ACTIONS 展示完整七行，用本序列推导显隐与上下移禁用态。
+   * v2.39：设置页可见行严格按本序列渲染（即格式栏真实顺序，可拖拽），隐藏行沉底不可拖。
    */
   @Prop formatDockActions: FormatDockActionId[] = DEFAULT_FORMAT_DOCK_ACTIONS.slice();
   @StorageProp('appTheme') appTheme: string = 'light';
@@ -121,11 +123,11 @@ export struct SettingsView {
   onCloudSyncFeatureChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onScreenSaverIntervalChange: (ms: number) => void = (_ms: number) => {};
   onExperienceModeChange: (mode: EditorExperienceMode) => void = (_mode: EditorExperienceMode) => {};
-  /** v2.36 格式栏自定义：显隐 / 上下移（direction 'up' | 'down'）/ 恢复出厂。 */
+  /** v2.39 格式栏自定义：显隐 / 拖拽重排（ForEach.onMove 的原始/目标索引）/ 恢复出厂。 */
   onFormatDockActionVisibleChange: (id: FormatDockActionId, visible: boolean) => void =
     (_id: FormatDockActionId, _visible: boolean) => {};
-  onFormatDockActionMove: (id: FormatDockActionId, direction: string) => void =
-    (_id: FormatDockActionId, _direction: string) => {};
+  onFormatDockActionReorder: (from: number, to: number) => void =
+    (_from: number, _to: number) => {};
   onFormatDockReset: () => void = () => {};
 
   @State versionName: string = '—';
@@ -652,34 +654,36 @@ export struct SettingsView {
       .margin({ top: Space.s5, bottom: Space.s2, left: Space.s4, right: Space.s4 })
   }
 
-  /** v2.36：动作是否在可见序列中。 */
-  private isFormatDockActionVisible(id: FormatDockActionId): boolean {
-    return this.formatDockActions.indexOf(id) >= 0;
+  /**
+   * v2.39：设置页完整行序——可见项按偏好序列在前（即格式栏真实顺序，可拖拽），
+   * 隐藏项按出厂序沉底（不可拖）。展示规则收口到 Policy 纯函数，单一真源。
+   */
+  private formatDockRows(): FormatDockSettingRow[] {
+    return formatDockSettingRows(this.formatDockActions);
   }
 
-  /**
-   * v2.36：上移 / 下移禁用态。完整七行按 ALL_FORMAT_DOCK_ACTIONS 排列，
-   * 仅在相邻可见项之间可移动——首 / 末可见项对应方向禁用，隐藏项两个方向都禁用。
-   */
-  private formatDockMoveDisabled(id: FormatDockActionId, direction: string): boolean {
-    if (!this.isFormatDockActionVisible(id)) {
-      return true;
-    }
-    const fullIndex: number = ALL_FORMAT_DOCK_ACTIONS.indexOf(id);
-    if (direction === 'up') {
-      for (let i = fullIndex - 1; i >= 0; i--) {
-        if (this.isFormatDockActionVisible(ALL_FORMAT_DOCK_ACTIONS[i])) {
-          return false;
-        }
-      }
-      return true;
-    }
-    for (let i = fullIndex + 1; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
-      if (this.isFormatDockActionVisible(ALL_FORMAT_DOCK_ACTIONS[i])) {
-        return false;
+  /** v2.39：可见行（拖拽 List 的数据源，索引与 formatDockActions 同源）。 */
+  private visibleFormatDockRows(): FormatDockSettingRow[] {
+    const rows: FormatDockSettingRow[] = this.formatDockRows();
+    const visible: FormatDockSettingRow[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].visible) {
+        visible.push(rows[i]);
       }
     }
-    return true;
+    return visible;
+  }
+
+  /** v2.39：隐藏行（沉底静态列，出厂序）。 */
+  private hiddenFormatDockRows(): FormatDockSettingRow[] {
+    const rows: FormatDockSettingRow[] = this.formatDockRows();
+    const hidden: FormatDockSettingRow[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i].visible) {
+        hidden.push(rows[i]);
+      }
+    }
+    return hidden;
   }
 
   /** v2.36：与出厂序列（全显示 + 默认序）是否一致，决定恢复按钮禁用态。 */
@@ -695,62 +699,86 @@ export struct SettingsView {
     return true;
   }
 
-  /** v2.36：格式栏自定义一整行（显隐开关 + 上移 / 下移）。 */
+  /**
+   * v2.39：可见动作行（ListItem 内使用）。长按整行起拖（ForEach.onMove），
+   * 左侧手柄仅作视觉暗示——ArkUI 无「仅手柄起拖」公开 API，结论见 api_notes。
+   */
   @Builder
-  FormatDockRow(id: FormatDockActionId) {
+  FormatDockVisibleRow(row: FormatDockSettingRow) {
     Row({ space: Space.s3 }) {
-      Text(formatDockActionLabel(id))
+      // 手柄占位与隐藏行的透明方块同宽，保证两列文字左缘对齐。
+      Row() {
+        Icon('dragHandle', Size.treeChevron, $r('app.color.text_secondary'))
+      }
+      .width(Size.touch)
+      .height(Size.touch)
+      .justifyContent(FlexAlign.Center)
+      .id('settings-format-dock-handle-' + row.id)
+      .accessibilityText('拖动排序' + formatDockActionLabel(row.id))
+      Text(formatDockActionLabel(row.id))
         .fontSize(FontSize.body1)
-        .fontColor(this.isFormatDockActionVisible(id)
-          ? $r('app.color.text_primary')
-          : $r('app.color.text_tertiary'))
+        .fontColor($r('app.color.text_primary'))
         .layoutWeight(1)
-      // 上移 / 下移：Size.touch 触摸方块（与仓库图标位按钮一致），禁用时降透明度；
-      // 箭头用仓库已核实的 chevron 符号（Icon 是全局 @Builder 函数，颜色必填）。
-      Button() {
-        Icon('chevronUp', Size.treeChevron, $r('app.color.text_secondary'))
-      }
-        .type(ButtonType.Normal)
-        .width(Size.touch)
-        .height(Size.touch)
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .enabled(!this.formatDockMoveDisabled(id, 'up'))
-        .opacity(this.formatDockMoveDisabled(id, 'up') ? 0.35 : 1)
-        .accessibilityText('上移' + formatDockActionLabel(id))
-        .id('settings-format-dock-up-' + id)
-        .onClick((): void => { this.onFormatDockActionMove(id, 'up'); })
-      Button() {
-        Icon('chevronDown', Size.treeChevron, $r('app.color.text_secondary'))
-      }
-        .type(ButtonType.Normal)
-        .width(Size.touch)
-        .height(Size.touch)
-        .padding(0)
-        .backgroundColor(Color.Transparent)
-        .enabled(!this.formatDockMoveDisabled(id, 'down'))
-        .opacity(this.formatDockMoveDisabled(id, 'down') ? 0.35 : 1)
-        .accessibilityText('下移' + formatDockActionLabel(id))
-        .id('settings-format-dock-down-' + id)
-        .onClick((): void => { this.onFormatDockActionMove(id, 'down'); })
-      Toggle({ type: ToggleType.Switch, isOn: this.isFormatDockActionVisible(id) })
-        .accessibilityText('显示' + formatDockActionLabel(id))
-        .id('settings-format-dock-toggle-' + id)
-        .onChange((visible: boolean): void => { this.onFormatDockActionVisibleChange(id, visible); })
+      Toggle({ type: ToggleType.Switch, isOn: true })
+        .accessibilityText('显示' + formatDockActionLabel(row.id))
+        .id('settings-format-dock-toggle-' + row.id)
+        .onChange((visible: boolean): void => { this.onFormatDockActionVisibleChange(row.id, visible); })
     }
     .width('100%')
     .constraintSize({ minHeight: Size.hsRowMinH })
     .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
   }
 
-  /** v2.36：格式栏自定义分组卡片（完整七行 + 恢复默认）。 */
+  /** v2.39：隐藏动作行（沉底、置灰、无手柄、不参与拖拽）。 */
+  @Builder
+  FormatDockHiddenRow(row: FormatDockSettingRow) {
+    Row({ space: Space.s3 }) {
+      // 与可见行手柄同宽的透明占位，维持文字 / 开关两列对齐。
+      Row()
+        .width(Size.touch)
+        .height(Size.touch)
+      Text(formatDockActionLabel(row.id))
+        .fontSize(FontSize.body1)
+        .fontColor($r('app.color.text_tertiary'))
+        .layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: false })
+        .accessibilityText('显示' + formatDockActionLabel(row.id))
+        .id('settings-format-dock-toggle-' + row.id)
+        .onChange((visible: boolean): void => { this.onFormatDockActionVisibleChange(row.id, visible); })
+    }
+    .width('100%')
+    .constraintSize({ minHeight: Size.hsRowMinH })
+    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+  }
+
+  /** v2.39：格式栏自定义分组卡片（可见区拖拽 List + 隐藏区沉底 + 恢复默认）。 */
   @Builder
   FormatDockGroup() {
     this.GroupTitle('格式栏')
     Column() {
-      ForEach(ALL_FORMAT_DOCK_ACTIONS, (id: FormatDockActionId): void => {
-        this.FormatDockRow(id)
-      }, (id: FormatDockActionId): string => id)
+      // 嵌套在设置页 Scroll>Column 内，List 必须给确定高度（可见行数 × 行高），
+      // 否则默认高度塌陷；内容不超出自身高度，关闭内部滚动与滚动条不抢外层手势。
+      List() {
+        ForEach(this.visibleFormatDockRows(), (row: FormatDockSettingRow): void => {
+          ListItem() {
+            this.FormatDockVisibleRow(row)
+          }
+        }, (row: FormatDockSettingRow): string => row.id)
+          .onMove((from: number, to: number): void => {
+            // 索引与 formatDockActions（可见有序序列）同源；Index 侧 splice 后持久化。
+            this.onFormatDockActionReorder(from, to);
+          })
+      }
+      .width('100%')
+      .height(this.formatDockActions.length * Size.hsRowMinH)
+      .scrollBar(BarState.Off)
+      .backgroundColor(Color.Transparent)
+      // 可见项不足七颗时渲染隐藏区：按出厂序沉底，普通 Column 不可拖。
+      if (this.formatDockActions.length < ALL_FORMAT_DOCK_ACTIONS.length) {
+        ForEach(this.hiddenFormatDockRows(), (row: FormatDockSettingRow): void => {
+          this.FormatDockHiddenRow(row)
+        }, (row: FormatDockSettingRow): string => row.id)
+      }
       Divider()
         .color($r('app.color.line'))
         .margin({ left: Space.s4, right: Space.s4 })
@@ -774,7 +802,8 @@ export struct SettingsView {
     .borderRadius(Radius.card)
     .border({ width: 1, color: $r('app.color.line') })
     .backgroundColor($r('app.color.bg_card'))
-    Text('控制编辑栏文字按钮的显示与顺序；Aa 菜单始终固定在首位。')
+    .clip(true)
+    Text('拖动手柄调整编辑栏按钮顺序，开关控制显示；Aa 菜单始终固定在首位。')
       .fontSize(FontSize.caption)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')

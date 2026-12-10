@@ -66,6 +66,8 @@ const P_SHARE: string = 'M14 4L22 12L14 20L14 15L11 15L8 16L5 18L2 21L3 15L5 12L
 const P_IMAGE: string = 'M3 4h18v16H3zM4 17l5-5 4 4 3-3 4 4';
 const P_TASK: string = 'M3 5h6v6H3zM4.5 8l1.5 1.5L10 5.5M13 8h8M13 16h8M3 16h6';
 const P_MORE: string = 'M12 5v.01M12 12v.01M12 19v.01';
+// 拖拽手柄（v2.39）：2 列 × 3 行六点栅格，零长线段 + Round 线帽画圆点（同 P_MORE 画法）
+const P_DRAG_HANDLE: string = 'M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01';
 // 排序（v1.49）：三条递减横线 + 右侧下箭头（纯直线命令，无弧线）
 const P_SORT: string = 'M4 6h11M4 12h8M4 18h5M18 4v13M14 13l4 4 4-4';
 // 置顶图钉（v1.50）：斜 45° 图钉——菱形钉头 + 针（纯直线命令，无弧线）
@@ -243,6 +245,8 @@ function pathOf(name: string): string {
     return P_ENHANCE;
   } else if (name === 'theme') {
     return P_THEME;
+  } else if (name === 'dragHandle') {
+    return P_DRAG_HANDLE;
   }
   return '';
 }
