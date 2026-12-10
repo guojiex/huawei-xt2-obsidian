@@ -180,6 +180,20 @@ export struct KnowledgeGraphPage {
   private replayOrder: string[] = [];
   @State private replayCaption: string = '';
   @State private replayCaptionVisible: boolean = false;
+  // 2026-12-10 卡顿修复（profiler：Frame_LAP-AL10 …T215539，主线程 51% CPU、
+  // 一帧内触摸 120Hz 与 16ms 定时器叠加全量重绘 2–3 次）——重绘合并 + 帧内缓存。
+  /** 主图置脏：手势 / 查找 / 选项等多点触发合并为 animTick 内一帧一次全量重绘。 */
+  private drawDirty: boolean = false;
+  /** 缩略图置脏：仅镜头变化（拖拽 / 缩放 / 平移 / 视图切换）需要，选中态不重画缩略图。 */
+  private minimapDirty: boolean = false;
+  /** 背景离屏位图（星图渐变 + 90 星点 + 暗角 / 简洁底 + 点阵），尺寸或外观变化才重渲。 */
+  private bgBitmap: ImageBitmap | null = null;
+  /** 背景位图失效标记：canvas onReady / 舞台尺寸变化 / 星图开关翻转时置位。 */
+  private bgDirty: boolean = true;
+  /** 边弯曲方向符号缓存（边键 → hashOf 奇偶 ±1）：符号只随边集变化，不再每帧每边全串哈希。 */
+  private edgeBendSign: Map<string, number> = new Map<string, number>();
+  /** 星核柔光 sprite 缓存（色调 × 半径 → 离屏位图）：替代每节点每帧 createRadialGradient。 */
+  private glowSprites: Map<string, ImageBitmap> = new Map<string, ImageBitmap>();
 
   aboutToAppear(): void {
     // 13.5：从笔记入口进来 → 本篇视角 + 预选中；从「⋯」应用组进来 → 全库视角不预选。
@@ -233,6 +247,11 @@ export struct KnowledgeGraphPage {
   aboutToDisappear(): void {
     this.disposed = true;
     this.stopTicker();
+    // 2026-12-10 卡顿修复：释放离屏缓存（背景位图为屏级 RGBA；柔光 sprite 与边符号随组件回收）。
+    this.bgBitmap = null;
+    this.bgDirty = true;
+    this.glowSprites.clear();
+    this.edgeBendSign.clear();
   }
 
   /* ---- 取值 ---- */
@@ -344,6 +363,8 @@ export struct KnowledgeGraphPage {
     }
     this.viewData = view;
     this.points = points;
+    // 2026-12-10 卡顿修复：边集随视图变化，方向符号缓存整表失效（key 稳定可重算）。
+    this.edgeBendSign.clear();
     KnowledgeGraphService.fitToViewport(this.points, view.nodes, this.stageW, this.stageH, this.cosmos);
     this.applyZoom(1);
     this.panX = 0;
@@ -364,10 +385,8 @@ export struct KnowledgeGraphPage {
       if (intro) {
         this.introPlayed = true;
       }
-      this.drawGraph();
-      this.drawMinimap();
+      this.requestDraw(true);
     }
-    this.ensureTicker();
   }
 
   /**
@@ -416,9 +435,7 @@ export struct KnowledgeGraphPage {
     this.animT0 = Date.now();
     this.introActive = true;
     this.introPlayed = true;
-    this.ensureTicker();
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   /** 13.15 生长回放：清空选中，按创建时间（回退 mtime）逐篇点亮 + 顶部角标。 */
@@ -445,9 +462,7 @@ export struct KnowledgeGraphPage {
     this.replayActive = true;
     this.animT0 = Date.now();
     this.introActive = true;
-    this.ensureTicker();
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   /** 中断回放（筛选 / 入场重播 / 手动停止）；画布终态由调用方重绘。 */
@@ -519,7 +534,25 @@ export struct KnowledgeGraphPage {
     }
   }
 
-  /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线与脉冲环持续重绘，空闲即停。 */
+  /**
+   * 统一重绘调度（2026-12-10 卡顿修复）：只置脏并保活帧驱动，
+   * 由 animTick 在 16ms 节拍内消费——同一帧内 120Hz 触摸 Move 与定时器动画
+   * 不再各自全量重绘（此前一个 vsync 最多画 2–3 次全图）。
+   * @param needMinimap true 时缩略图一并置脏（镜头变化才需要；纯选中 / 悬停不重画缩略图）。
+   */
+  private requestDraw(needMinimap: boolean): void {
+    if (this.disposed) {
+      return;
+    }
+    this.drawDirty = true;
+    if (needMinimap) {
+      this.minimapDirty = true;
+    }
+    this.ensureTicker();
+  }
+
+  /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线与脉冲环持续重绘；
+   * 手势 / 查找 / 选项的置脏请求在帧内合并消费（一帧最多一次全量重绘），空闲即停。 */
   private animTick(): void {
     if (this.disposed) {
       this.stopTicker();
@@ -528,7 +561,7 @@ export struct KnowledgeGraphPage {
     const animating: boolean = this.introActive || this.flyActive || this.replayActive;
     const looping: boolean = (this.selectedPath.length > 0 && this.points.has(this.selectedPath))
       || (this.currentNotePath.length > 0 && this.points.has(this.currentNotePath));
-    if (!animating && !looping) {
+    if (!animating && !looping && !this.drawDirty) {
       this.stopTicker();
       return;
     }
@@ -544,13 +577,143 @@ export struct KnowledgeGraphPage {
       this.panY = this.flyFromY + (this.flyToY - this.flyFromY) * e;
       if (k >= 1) {
         this.flyActive = false;
-        this.drawMinimap();
+        this.minimapDirty = true;
       }
     }
     if (this.replayActive) {
       this.replayTick(now);
     }
-    this.drawGraph();
+    if (this.drawDirty || animating || looping) {
+      this.drawDirty = false;
+      this.drawGraph();
+    }
+    if (this.minimapDirty) {
+      this.minimapDirty = false;
+      this.drawMinimap();
+    }
+  }
+
+  /** 边弯曲方向符号（边键哈希奇偶 ±1）缓存：符号只随边集变化，
+   * 每帧重绘不再对每条边做全串 hashOf（profiler：hashOf 多调用点合计 ~0.65s/19.3s）。
+   * 视图重建（applyFilters）时整表清空；miss 即回源计算并记忆。 */
+  private edgeBendSignOf(edgeKey: string): number {
+    const cached: number | undefined = this.edgeBendSign.get(edgeKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const sign: number = (KnowledgeGraphService.hashOf(edgeKey) & 1) === 1 ? 1 : -1;
+    this.edgeBendSign.set(edgeKey, sign);
+    return sign;
+  }
+
+  /** edgeControlPoint 的页面版：几何（中点垂直偏移，min(edgeBend*len, edgeBendMax)）逐位同源，
+   * 仅把方向符号换成缓存查询——端点会随拖拽 / 松弛移动，坐标每帧照算，方向不重算。 */
+  private controlPointOf(ax: number, ay: number, bx: number, by: number, edgeKey: string): number[] {
+    const mx: number = (ax + bx) / 2;
+    const my: number = (ay + by) / 2;
+    const dx: number = bx - ax;
+    const dy: number = by - ay;
+    const len: number = Math.sqrt(dx * dx + dy * dy);
+    if (len <= 0) {
+      return [mx, my];
+    }
+    const offset: number = Math.min(Graph.edgeBend * len, Graph.edgeBendMax)
+      * this.edgeBendSignOf(edgeKey);
+    return [mx - (dy / len) * offset, my + (dx / len) * offset];
+  }
+
+  /**
+   * 背景离屏位图（星图渐变 + 星点 + 暗角 / 简洁底 + 点阵），整层只随尺寸 / 外观变化重渲，
+   * 每帧一次 drawImage 替代逐笔重画（profiler：背景渐变 + 90 星点每帧重画占主线程显著份额）。
+   * OffscreenCanvas → getContext('2d') → transferToImageBitmap → drawImage 链路已按
+   * SDK d.ts 核实（全部 @since 8，api_notes AP3）；getContext 拿不到时返回 null，
+   * 调用方回落原直接绘制路径，视觉不变。
+   */
+  private renderBackgroundBitmap(unit: number): ImageBitmap | null {
+    const off: OffscreenCanvas = new OffscreenCanvas(this.canvasCtx.width, this.canvasCtx.height);
+    const octx: OffscreenCanvasRenderingContext2D | undefined = off.getContext('2d');
+    if (octx === undefined) {
+      return null;
+    }
+    const w: number = off.width;
+    const h: number = off.height;
+    if (this.cosmos) {
+      const cx: number = w * 0.5;
+      const cy: number = h * 0.46;
+      const bg: CanvasGradient = octx.createRadialGradient(cx, cy, 0, cx, cy,
+        Math.max(w, h) * 0.85);
+      bg.addColorStop(0, Graph.spaceGradient[0]);
+      bg.addColorStop(0.52, Graph.spaceGradient[1]);
+      bg.addColorStop(1, Graph.spaceGradient[2]);
+      octx.fillStyle = bg;
+      octx.fillRect(0, 0, w, h);
+      octx.fillStyle = Graph.starInk;
+      for (let i = 0; i < this.stars.length; i++) {
+        const star: GraphStar = this.stars[i];
+        octx.globalAlpha = star.a;
+        octx.beginPath();
+        octx.arc(star.fx * w, star.fy * h, star.r * unit, 0, Math.PI * 2);
+        octx.fill();
+      }
+      octx.globalAlpha = 1;
+      const vg: CanvasGradient = octx.createRadialGradient(cx, h * 0.5,
+        Math.min(w, h) * 0.35, cx, h * 0.5, Math.max(w, h) * 0.72);
+      vg.addColorStop(0, '#00000000');
+      vg.addColorStop(1, Graph.vignette);
+      octx.fillStyle = vg;
+      octx.fillRect(0, 0, w, h);
+    } else {
+      octx.fillStyle = Graph.plainBg;
+      octx.fillRect(0, 0, w, h);
+      octx.fillStyle = Graph.plainGrid;
+      const step: number = Graph.plainGridStep * unit;
+      const dot: number = Math.max(1, unit * 0.5);
+      for (let gx = step; gx < w; gx += step) {
+        for (let gy = step; gy < h; gy += step) {
+          octx.fillRect(gx, gy, dot, dot);
+        }
+      }
+    }
+    return off.transferToImageBitmap();
+  }
+
+  /**
+   * 星核柔光 sprite（色调 × 半径 → 离屏位图）：替代每节点每帧 createRadialGradient。
+   * 常态半径按 nodeRadius 量化（度数 ≤9 档），缓存键命中率高；入场缩放 / 悬停留中的
+   * 非常态半径不查缓存（避免一次性 key 堆积），调用方回落原渐变画法。上限 64 张兜底。
+   */
+  private glowSpriteOf(tone: string, r: number): ImageBitmap | null {
+    if (r <= 0) {
+      return null;
+    }
+    const key: string = tone + '@' + r.toFixed(1);
+    const cached: ImageBitmap | undefined = this.glowSprites.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const glowR: number = r + Graph.coreGlowExtend;
+    const supersample: number = 2;
+    const size: number = Math.ceil(glowR * 2) * supersample;
+    const off: OffscreenCanvas = new OffscreenCanvas(size, size);
+    const octx: OffscreenCanvasRenderingContext2D | undefined = off.getContext('2d');
+    if (octx === undefined) {
+      return null;
+    }
+    const center: number = size / 2;
+    const glow: CanvasGradient = octx.createRadialGradient(center, center,
+      r * 0.5 * supersample, center, center, glowR * supersample);
+    glow.addColorStop(0, tone);
+    glow.addColorStop(1, '#00000000');
+    octx.fillStyle = glow;
+    octx.beginPath();
+    octx.arc(center, center, glowR * supersample, 0, Math.PI * 2);
+    octx.fill();
+    const sprite: ImageBitmap = off.transferToImageBitmap();
+    if (this.glowSprites.size >= 64) {
+      this.glowSprites.clear();
+    }
+    this.glowSprites.set(key, sprite);
+    return sprite;
   }
 
   private loadDetail(path: string): void {
@@ -571,7 +734,7 @@ export struct KnowledgeGraphPage {
     this.selectedPath = path;
     this.loadDetail(path);
     this.flyTo(path);
-    this.drawGraph();
+    this.requestDraw(false);
   }
 
   private deselect(): void {
@@ -582,7 +745,7 @@ export struct KnowledgeGraphPage {
     this.detailLinks = { out: [], back: [] };
     this.detailWordCount = 0;
     this.graphInspectorTab = 'out';
-    this.drawGraph();
+    this.requestDraw(false);
   }
 
   /**
@@ -591,14 +754,14 @@ export struct KnowledgeGraphPage {
    */
   private toggleFolderFocus(folder: string): void {
     this.graphFolderFocus = this.graphFolderFocus === folder ? '' : folder;
-    this.drawGraph();
+    this.requestDraw(false);
   }
 
   /** 35.3：空白处点按同时取消节点选中与文件夹聚焦。 */
   private clearFolderFocus(): void {
     if (this.graphFolderFocus.length > 0) {
       this.graphFolderFocus = '';
-      this.drawGraph();
+      this.requestDraw(false);
     }
   }
 
@@ -628,7 +791,7 @@ export struct KnowledgeGraphPage {
       this.panX = toX;
       this.panY = toY;
       this.flyActive = false;
-      this.drawMinimap();
+      this.requestDraw(true);
       return;
     }
     this.flyFromZoom = this.zoom;
@@ -656,8 +819,7 @@ export struct KnowledgeGraphPage {
     this.applyZoom(target);
     this.panX = x - wx * target;
     this.panY = y - wy * target;
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   private zoomStep(factor: number): void {
@@ -697,8 +859,7 @@ export struct KnowledgeGraphPage {
     this.flyActive = false;
     this.panX += horiz;
     this.panY += vert;
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   private resetView(): void {
@@ -706,8 +867,7 @@ export struct KnowledgeGraphPage {
     this.applyZoom(1);
     this.panX = 0;
     this.panY = 0;
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   private searchEnter(): void {
@@ -744,9 +904,10 @@ export struct KnowledgeGraphPage {
       this.applyFilters(false);
     } else if (key === 'labels') {
       this.allLabels = !this.allLabels;
-      this.drawGraph();
+      this.requestDraw(false);
     } else if (key === 'cosmos') {
       this.cosmos = !this.cosmos;
+      this.bgDirty = true;
       this.applyFilters(false);
     }
   }
@@ -796,7 +957,16 @@ export struct KnowledgeGraphPage {
     const unit: number = ctx.width / this.stageW;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.width, ctx.height);
-    if (this.cosmos) {
+    // 2026-12-10 卡顿修复：背景整层离屏缓存——尺寸 / 外观变化才重渲，
+    // 每帧一次 drawImage 替代逐笔重画（渐变 + 90 星点 + 暗角 / 点阵）；
+    // OffscreenCanvas 拿不到 2d 上下文时回落原直接绘制，视觉不变（api_notes AP3）。
+    if (this.bgDirty || this.bgBitmap === null) {
+      this.bgBitmap = this.renderBackgroundBitmap(unit);
+      this.bgDirty = false;
+    }
+    if (this.bgBitmap !== null) {
+      ctx.drawImage(this.bgBitmap, 0, 0);
+    } else if (this.cosmos) {
       const cx: number = ctx.width * 0.5;
       const cy: number = ctx.height * 0.46;
       const bg: CanvasGradient = ctx.createRadialGradient(cx, cy, 0, cx, cy,
@@ -885,7 +1055,9 @@ export struct KnowledgeGraphPage {
           || srcNode.topFolder !== this.graphFolderFocus
           || dstNode.topFolder !== this.graphFolderFocus;
       }
-      const c: number[] = KnowledgeGraphService.edgeControlPoint(pa.x, pa.y, pb.x, pb.y, edgeKey);
+      // 2026-12-10 卡顿修复：控制点几何照旧逐帧算（端点随拖拽 / 松弛移动），
+      // 弯曲方向符号走边键缓存，不再每边每帧全串 hashOf。
+      const c: number[] = this.controlPointOf(pa.x, pa.y, pb.x, pb.y, edgeKey);
       // v2.35 35.5：热边按出链 / 反链分三类（原型 .graph-edge.hot.out/.back/.both）。
       // 锚点 = 选中节点（无选中时悬停节点）；双向边同时在出 / 反两个邻接集合里。
       if (!introOn && dirSets !== null && (edge.source === hotAnchor || edge.target === hotAnchor)) {
@@ -898,7 +1070,7 @@ export struct KnowledgeGraphPage {
         const p0: GraphPoint = drawFromAnchor ? pb : pa;
         const p1: GraphPoint = drawFromAnchor ? pa : pb;
         const revKey: string = drawFromAnchor ? (edge.target + '|' + edge.source) : edgeKey;
-        const cRev: number[] = KnowledgeGraphService.edgeControlPoint(p0.x, p0.y, p1.x, p1.y, revKey);
+        const cRev: number[] = this.controlPointOf(p0.x, p0.y, p1.x, p1.y, revKey);
         const len: number = this.quadLengthOf(p0, cRev, p1);
         const otherNode: GraphNode | undefined = this.pathToNode.get(other);
         const otherTone: string = otherNode === undefined ? selTone : this.toneColor(otherNode.toneIndex);
@@ -1013,15 +1185,24 @@ export struct KnowledgeGraphPage {
         // v2.35 35.1 扁平星核：柔光（drop-shadow(0 0 7px tone70%) 的径向近似）+ 实心核心 +
         // 2vp 偏亮描边；去掉旧的白色高光径向渐变（玻璃弹珠质感）。
         const glowR: number = r + Graph.coreGlowExtend;
-        const glow: CanvasGradient = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, glowR);
-        glow.addColorStop(0, tone);
-        glow.addColorStop(1, '#00000000');
+        // 2026-12-10 卡顿修复：常态半径（非入场缩放 / 非悬停留）的柔光走
+        // tone×r 离屏 sprite 缓存，每帧 drawImage 替代每节点 createRadialGradient；
+        // 未命中（非常态半径 / 缓存异常）回落原渐变画法，视觉不变。
+        const glowSprite: ImageBitmap | null =
+          (introScale === 1 && node.path !== hov) ? this.glowSpriteOf(tone, r) : null;
         ctx.globalAlpha = alpha
           * (node.degree === 0 ? Graph.coreGlowAlphaOrphan : Graph.coreGlowAlpha);
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
-        ctx.fill();
+        if (glowSprite !== null) {
+          ctx.drawImage(glowSprite, p.x - glowR, p.y - glowR, glowR * 2, glowR * 2);
+        } else {
+          const glow: CanvasGradient = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, glowR);
+          glow.addColorStop(0, tone);
+          glow.addColorStop(1, '#00000000');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.globalAlpha = alpha;
         const isCurrent: boolean = node.path === this.currentNotePath;
         // 当前笔记反相：白芯 + 4vp 色调环（白芯仍保留脉冲环提示，见下方 current 分支）。
@@ -1119,8 +1300,8 @@ export struct KnowledgeGraphPage {
     // v2.35 35.3：星座标签画在节点之上、屏幕变换复位前（仍在世界坐标 transform 内）。
     this.drawClusterLabels(ctx);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // 选中流线 / 当前笔记脉冲需要持续帧：可见即保活，空闲帧由 animTick 自停。
-    this.ensureTicker();
+    // 2026-12-10 卡顿修复：帧驱动保活移交 requestDraw（调用方置脏时 ensureTicker）；
+    // 本方法只在 animTick 帧内消费，不再自持帧循环。
   }
 
   /** hex（#RRGGBB）+ alpha → rgba() 字符串；35.3 聚焦胶囊 / Canvas 无法引用 $r 资源时用。 */
@@ -1301,8 +1482,7 @@ export struct KnowledgeGraphPage {
     const wy: number = (py - this.mmOffY) / this.mmScale;
     this.panX = this.stageW / 2 - wx * this.zoom;
     this.panY = this.stageH / 2 - wy * this.zoom;
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   /* ---- 命中与手势 ---- */
@@ -1363,7 +1543,7 @@ export struct KnowledgeGraphPage {
         this.selectNode(path);
       } else {
         this.flyTo(path);
-        this.drawGraph();
+        this.requestDraw(false);
       }
     } else {
       if (isDouble && this.lastTapPath.length === 0) {
@@ -1437,8 +1617,7 @@ export struct KnowledgeGraphPage {
       this.panX = this.gPanOrigX + dx;
       this.panY = this.gPanOrigY + dy;
     }
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   private movePinch(t1: TouchObject, t2: TouchObject): void {
@@ -1453,8 +1632,7 @@ export struct KnowledgeGraphPage {
     this.applyZoom(target);
     this.panX = mx - this.gAnchorX * target;
     this.panY = my - this.gAnchorY * target;
-    this.drawGraph();
-    this.drawMinimap();
+    this.requestDraw(true);
   }
 
   private onStageTouch(event: TouchEvent): void {
@@ -1497,7 +1675,7 @@ export struct KnowledgeGraphPage {
       const hit: string = hitRaw.startsWith(CLUSTER_HIT_PREFIX) ? '' : hitRaw;
       if (hit !== this.hoverPath) {
         this.hoverPath = hit;
-        this.drawGraph();
+        this.requestDraw(false);
       }
     } else if (event.action === MouseAction.Press) {
       this.flyActive = false;
@@ -1531,8 +1709,7 @@ export struct KnowledgeGraphPage {
         this.panX = this.mPanOrigX + dx;
         this.panY = this.mPanOrigY + dy;
       }
-      this.drawGraph();
-      this.drawMinimap();
+      this.requestDraw(true);
     } else if (event.action === MouseAction.Release) {
       if (this.mMode === 1 && this.mMoved < Graph.dragSlop) {
         this.handleTap(this.mStartX, this.mStartY, this.mDragPath);
@@ -1545,7 +1722,7 @@ export struct KnowledgeGraphPage {
   private onStageHover(isHover: boolean): void {
     if (!isHover && this.hoverPath.length > 0) {
       this.hoverPath = '';
-      this.drawGraph();
+      this.requestDraw(false);
     }
   }
 
@@ -1555,6 +1732,10 @@ export struct KnowledgeGraphPage {
     const gx: number = Number(newArea.globalPosition.x ?? 0);
     const gy: number = Number(newArea.globalPosition.y ?? 0);
     const changed: boolean = Math.abs(w - this.stageW) > 0.5 || Math.abs(h - this.stageH) > 0.5;
+    if (changed) {
+      // 舞台尺寸变化 → 背景位图（按画布物理尺寸渲染）整层失效，下一帧重渲。
+      this.bgDirty = true;
+    }
     this.stageW = w;
     this.stageH = h;
     this.stageGlobalX = gx;
@@ -1562,8 +1743,7 @@ export struct KnowledgeGraphPage {
     if (this.fullData !== null && changed && w > 0 && h > 0) {
       this.applyFilters(!this.introPlayed);
     } else {
-      this.drawGraph();
-      this.drawMinimap();
+      this.requestDraw(true);
     }
   }
 
@@ -1618,7 +1798,7 @@ export struct KnowledgeGraphPage {
       TextInput({ placeholder: '查找笔记', text: this.searchQuery })
         .onChange((value: string): void => {
           this.searchQuery = value;
-          this.drawGraph();
+          this.requestDraw(false);
         })
         .onSubmit((): void => { this.searchEnter(); })
         .backgroundColor(Color.Transparent)
@@ -1642,7 +1822,7 @@ export struct KnowledgeGraphPage {
         .borderRadius(Radius.full)
         .onClick((): void => {
           this.searchQuery = '';
-          this.drawGraph();
+          this.requestDraw(false);
         })
         .accessibilityText('清除查找')
       }
@@ -2270,7 +2450,8 @@ export struct KnowledgeGraphPage {
           .height('100%')
           .onReady((): void => {
             this.canvasReady = true;
-            this.drawGraph();
+            this.bgDirty = true;
+            this.requestDraw(false);
           })
           .onAreaChange((oldArea: Area, newArea: Area): void => { this.onStageArea(oldArea, newArea); })
           .onTouch((event: TouchEvent): void => { this.onStageTouch(event); })

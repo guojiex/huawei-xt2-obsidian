@@ -3352,9 +3352,17 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 
 - ⚠️ `NodeContainer` 卸载销毁是 **Web 节点**的结论（[B2](#b2-隐藏的计算型-web-组件--常驻用-visibilityhidden不要用-nodecontainer-卸载)）；普通节点树管理用途不同，不沿用该结论。
 
-### AP3 ⚠️ OffscreenCanvas「独立线程离屏渲染」完整链路未逐条坐实
+### AP3 ✅ OffscreenCanvas 离屏渲染主链路已按 SDK d.ts 坐实（2026-12-10 图谱卡顿修复落码）
 
-- 仅 SDK 声明确认 `OffscreenCanvas` 存在（`@since 12`）；「`OffscreenCanvasRenderingContext2D` + worker 转移 + `transferToImageBitmap`」这条独立线程渲染链路在 ArkUI API 24 是否完整可用、性能收益如何，未逐条坐实 → 原生实现前再补核实。
+- ~~「独立线程离屏渲染」完整链路未逐条坐实~~（2026-12-10 更新）：主线程离屏缓存链路（不含 worker 转移）已按本机 API 26 SDK 声明逐条核实（`sdk/default/openharmony/ets/component/canvas.d.ts`，全部 `@since 8`，远低于兼容下限 API 26）：
+  - `new OffscreenCanvas(width: number, height: number)`；实例属性 `width` / `height` 可读写。
+  - `offscreen.getContext('2d', options?: RenderingContextSettings): OffscreenCanvasRenderingContext2D` —— 返回类型声明**不含 undefined 联合**，但官方文档注明可能失败；调用侧按「`const octx: T | undefined = …` 收窄 + 判空回落直接绘制」落码，编译与运行时都安全。
+  - `OffscreenCanvasRenderingContext2D extends CanvasRenderer`：`globalAlpha` / `fillStyle` / `createRadialGradient` / `fillRect` / `arc` 等绘制方法齐全（继承 CanvasRenderer 公共渲染面）。
+  - `offscreen.transferToImageBitmap(): ImageBitmap`；`CanvasRenderingContext2D.drawImage(image: ImageBitmap | PixelMap, dx, dy, dw, dh)` 五参重载接受 ImageBitmap。
+  - `ImageBitmap` 为全局类型（无需 import），与 `OffscreenCanvas` / `OffscreenCanvasRenderingContext2D` 一样在组件 d.ts 全局声明。
+- ⚠️ **运行时性能收益未测**：声明级 ✅；真机帧率对比待图谱卡顿修复验收时一并记录。
+- ❓ **未覆盖**：`transferToImageBitmap` 后旧画布内容是否清空（本次实现每次 miss 都新建 OffscreenCanvas，不依赖该语义）；worker 转移 / 独立线程渲染仍未核实（当前方案全部在主线程，不涉及）。
+- 落码位置：`KnowledgeGraphPage.renderBackgroundBitmap`（背景整层缓存）/ `glowSpriteOf`（星核柔光 sprite），miss / getContext 失败一律回落原直接绘制路径，视觉不变。
 
 ### AP4 ❓ 「Canvas 宽/高超 8000px 性能下降、官方推荐改 RenderNode」为 AI 转述，官方文档未坐实
 
