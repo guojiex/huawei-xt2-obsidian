@@ -55,7 +55,7 @@ for (const file of walkEtsFiles(ETS_ROOT)) {
     scanned.push(found);
   }
 }
-assert.ok(scanned.length >= 13, '扫描到的 PREF_NAME 声明数量异常');
+assert.ok(scanned.length >= 14, '扫描到的 PREF_NAME 声明数量异常');
 
 const classToName = new Map(scanned.map((s) => [s.cls, s.name]));
 for (const [cls, name] of classToName) {
@@ -67,7 +67,7 @@ const registrySource = readSourceFile(new URL(
 const arrayBody = /export const PREFERENCE_STORE_NAMES: string\[\] = \[([\s\S]*?)\];/.exec(registrySource);
 assert.ok(arrayBody !== null, '注册表缺少 PREFERENCE_STORE_NAMES 数组');
 const arrayClasses = [...arrayBody[1].matchAll(/(\w+)\.PREF_NAME/g)].map((m) => m[1]);
-assert.ok(arrayClasses.length >= 13, '注册表数组条目数量异常');
+assert.ok(arrayClasses.length >= 14, '注册表数组条目数量异常');
 const registryNames = arrayClasses.map((cls) => {
   assert.ok(classToName.has(cls), `注册表引用的 ${cls} 没有 PREF_NAME 声明`);
   return classToName.get(cls);
@@ -81,10 +81,11 @@ test('注册表店名无重复且与全部 PREF_NAME 声明一致（新增 Store
   }
 });
 
-test('注册表店名清单与既定备份范围一致（13 家，增删须有意为之）', () => {
+test('注册表店名清单与既定备份范围一致（14 家，增删须有意为之）', () => {
   assert.deepEqual([...registryNames].sort(), [
     'agent_settings',
     'app_update_check',
+    'cloud_feature_preferences',
     'editor_preferences',
     'file_tree_state',
     'pane_layout',

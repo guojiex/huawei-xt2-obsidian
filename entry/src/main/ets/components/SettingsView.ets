@@ -73,6 +73,11 @@ export struct SettingsView {
   @Prop showLineNumbers: boolean = false;
   /** v1.58 开关：写作统计总开关（默认开）。关闭时隐藏入口、连写条并跳过后台重算。 */
   @Prop statsEnabled: boolean = false;
+  /**
+   * v2.38 华为云空间同步特性开关（运行时配置，preferences 持久化，默认关）。
+   * 关闭时库管理无云入口卡、新建库无存储位置段选、云工厂分支与服务均不装配。
+   */
+  @Prop cloudSyncFeatureEnabled: boolean = false;
   /** v1.65 65.5：屏保名言轮换间隔（ms），0 = 不轮换。 */
   @Prop screenSaverIntervalMs: number = ScreenSaver.defaultIntervalMs;
   @Prop experienceMode: EditorExperienceMode = 'simple';
@@ -112,6 +117,8 @@ export struct SettingsView {
   onShowLineNumbersChange: (show: boolean) => void = (_show: boolean) => {};
   onShowXiaoyiDialogEntryChange: (show: boolean) => void = (_show: boolean) => {};
   onStatsEnabledChange: (enabled: boolean) => void = (_enabled: boolean) => {};
+  /** v2.38 云空间特性开关翻转（Index 负责持久化 preferences + 注入 CloudFeature 模块态）。 */
+  onCloudSyncFeatureChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onScreenSaverIntervalChange: (ms: number) => void = (_ms: number) => {};
   onExperienceModeChange: (mode: EditorExperienceMode) => void = (_mode: EditorExperienceMode) => {};
   /** v2.36 格式栏自定义：显隐 / 上下移（direction 'up' | 'down'）/ 恢复出厂。 */
@@ -1151,6 +1158,38 @@ export struct SettingsView {
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
       this.FormatDockGroup()
+      this.GroupTitle('华为云空间')
+      Column() {
+        Row({ space: Space.s3 }) {
+          Column({ space: Space.s1 }) {
+            Text('启用华为云空间同步')
+              .fontSize(FontSize.body1)
+              .fontColor($r('app.color.text_primary'))
+            Text('开启后可把新建知识库存入系统云空间，在同账号设备间自动同步；关闭后入口与云库创建路径全部隐藏')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          Toggle({ type: ToggleType.Switch, isOn: this.cloudSyncFeatureEnabled })
+            .accessibilityText('启用华为云空间同步')
+            .id('settings-cloud-sync-toggle')
+            .onChange((enabled: boolean): void => { this.onCloudSyncFeatureChange(enabled); })
+        }
+        .width('100%')
+        .constraintSize({ minHeight: Size.hsRowMinH })
+        .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+      }
+      .width('100%')
+      .borderRadius(Radius.card)
+      .border({ width: 1, color: $r('app.color.line') })
+      .backgroundColor($r('app.color.bg_card'))
+      Text('需在系统「设置 → 云空间」中允许本应用同步；关闭不影响已有的本机、外部目录与 Git 知识库。')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({ left: Space.s4, right: Space.s4 })
+        .margin({ top: Space.s2 })
       this.GroupTitle('写作统计')
       Column() {
         Row({ space: Space.s3 }) {

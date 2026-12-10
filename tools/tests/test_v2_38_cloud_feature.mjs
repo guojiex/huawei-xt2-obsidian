@@ -25,19 +25,33 @@ function loadModule() {
 
 const cf = loadModule();
 
-test('特性默认关闭：所有入口判定默认值都是 false', () => {
+test('特性默认关闭：模块运行态初始值 false，所有入口判定默认值都是 false', () => {
   assert.equal(cf.cloudSyncFeatureEnabled(), false);
   assert.equal(cf.cloudEntryVisible(), false);
   assert.equal(cf.cloudRouteReachable(), false);
   assert.equal(cf.cloudStorageOptionEnabled(), false);
 });
 
-test('override 可显式打开，且只影响当次调用（默认常量不被改写）', () => {
+test('setCloudSyncFeatureEnabled 翻转模块运行态，无参调用读取运行态（模拟设置页开关）', () => {
+  cf.setCloudSyncFeatureEnabled(true);
+  assert.equal(cf.cloudSyncFeatureEnabled(), true);
+  assert.equal(cf.cloudEntryVisible(), true);
+  assert.equal(cf.cloudRouteReachable(), true);
+  assert.equal(cf.cloudStorageOptionEnabled(), true);
+  assert.equal(cf.cloudFactoryDecision('cloud'), 'cloud');
+  // 关回去，后续用例回到默认隐身态
+  cf.setCloudSyncFeatureEnabled(false);
+  assert.equal(cf.cloudSyncFeatureEnabled(), false);
+  assert.equal(cf.cloudFactoryDecision('cloud'), 'block');
+});
+
+test('override 可显式打开，且只影响当次调用（不污染模块运行态）', () => {
+  assert.equal(cf.cloudSyncFeatureEnabled(), false);
   assert.equal(cf.cloudSyncFeatureEnabled(true), true);
   assert.equal(cf.cloudEntryVisible(true), true);
   assert.equal(cf.cloudRouteReachable(true), true);
   assert.equal(cf.cloudStorageOptionEnabled(true), true);
-  // 再取默认值仍是 false：override 不是全局状态翻转
+  // 再取运行态仍是 false：override 不是全局状态翻转
   assert.equal(cf.cloudSyncFeatureEnabled(), false);
   assert.equal(cf.cloudSyncFeatureEnabled(false), false);
 });
@@ -78,4 +92,17 @@ test('源码断言：开关模块零 @kit / 零 UI import，保持 node vm 可�
   assert.ok(!/from\s+'@ohos\./.test(source), 'CloudFeature 不得 import @ohos.*');
   assert.ok(!/import\s+\{[^}]*\}\s+from\s+'\.\.\/(components|pages|common\/Tokens)'/.test(source),
     'CloudFeature 不得依赖 UI 层');
+});
+
+test('源码断言：偏好 Store 默认关闭、只存一个布尔键、不携带笔记内容字段', () => {
+  const source = readSourceFile(
+    new URL('../../entry/src/main/ets/model/CloudFeaturePreferenceStore.ets', import.meta.url));
+  assert.ok(/DEFAULT_CLOUD_SYNC_ENABLED:\s*boolean\s*=\s*false/.test(source),
+    '出厂默认必须 false（默认隐身）');
+  assert.ok(/cloud_sync_enabled/.test(source), '偏好键名应为 cloud_sync_enabled');
+  assert.ok(/extends BasePreferenceStore/.test(source), '应复用 BasePreferenceStore 的落盘/兜底');
+  assert.ok(!/from\s+'\.\.\/(components|pages)/.test(source), 'Store 不得依赖 UI 层');
+  // 隐私红线（硬约束 16）：只允许布尔开关，禁止正文 / 标题 / 路径 / 字数字段
+  assert.ok(!/(content|title|filePath|noteCount|wordCount)/.test(source),
+    '云特性偏好不得携带笔记内容类字段');
 });

@@ -178,8 +178,10 @@ import {
   cloudEntryVisible,
   cloudRouteReachable,
   cloudStorageOptionEnabled,
-  cloudSyncFeatureEnabled
+  cloudSyncFeatureEnabled,
+  setCloudSyncFeatureEnabled
 } from '../model/CloudFeature';
+import { CloudFeaturePreferenceStore } from '../model/CloudFeaturePreferenceStore';
 import { CloudSyncPage, CloudVaultRow } from '../components/CloudSyncPage';
 import { CloudSyncSnapshot, initialCloudSyncSnapshot } from '../model/CloudSyncState';
 import { CloudSyncService } from '../model/CloudSyncService';
@@ -429,10 +431,13 @@ struct Index {
   @State gitsyncReturnView: string = 'note';
   @State gitsyncEntryId: string = '';
   /**
-   * v2.38 华为云空间同步。特性开关在进程内恒定（CloudFeature 默认 false），
-   * 进入应用时算一次缓存，开关三处（装配/路由/入口可见性）都读它，不在 UI 里散落调用。
+   * v2.38 华为云空间同步。特性开关是运行时配置（preferences 持久化，设置 → 通用 翻转）：
+   * 冷启动从 CloudFeaturePreferenceStore 读回并注入 CloudFeature 模块态，本 @State 是
+   * UI 侧的同源镜像，驱动入口卡 / 段选 / 路由的条件渲染；装配、路由、入口可见性三处只认它。
    */
-  private readonly cloudFeatureOn: boolean = cloudSyncFeatureEnabled();
+  @State cloudFeatureOn: boolean = cloudSyncFeatureEnabled();
+  /** 云特性偏好持久化（懒初始化，null = 尚未读盘，setter 先 ensure 再写）。 */
+  private cloudFeaturePreferenceStore: CloudFeaturePreferenceStore | null = null;
   @State cloudReturnView: string = 'note';
   /** 云同步状态机快照副本：triggerSync 后从服务回灌，驱动 CloudSyncPage 与入口卡刷新。 */
   @State cloudSyncSnapshot: CloudSyncSnapshot = initialCloudSyncSnapshot();
@@ -1303,6 +1308,30 @@ struct Index {
     }
   }
 
+  // ===== v2.38 云空间特性开关（运行时配置，preferences 持久化）=====
+
+  private ensureCloudFeaturePreferenceStore(): void {
+    if (this.cloudFeaturePreferenceStore === null) {
+      this.cloudFeaturePreferenceStore =
+        new CloudFeaturePreferenceStore(VaultRegistry.get().abilityContext());
+    }
+  }
+
+  /**
+   * 设置页开关回调：持久化 + 同步 CloudFeature 模块态 + 刷新 UI 镜像。
+   * 关闭时若云同步服务已懒装配，拆订阅并释放，保证关闭态零回调、零设备端口常驻。
+   */
+  private setCloudSyncFeatureEnabled(enabled: boolean): void {
+    this.ensureCloudFeaturePreferenceStore();
+    (this.cloudFeaturePreferenceStore as CloudFeaturePreferenceStore).saveCloudSyncEnabled(enabled);
+    setCloudSyncFeatureEnabled(enabled);
+    this.cloudFeatureOn = enabled;
+    if (!enabled && this.cloudService !== null) {
+      this.cloudService.detach();
+      this.cloudService = null;
+    }
+  }
+
   private ensureScreenSaverPreferenceStore(): void {
     if (this.screenSaverPreferenceStore === null) {
       this.screenSaverPreferenceStore = new ScreenSaverPreferenceStore(VaultRegistry.get().abilityContext());
@@ -1336,6 +1365,12 @@ struct Index {
       }
       this.ensureVaultStatsPreferenceStore();
       this.statsEnabled = (this.vaultStatsPreferenceStore as VaultStatsPreferenceStore).statsEnabled();
+      // v2.38 云特性开关：读偏好 → 注入 CloudFeature 模块态 → 同步 UI 镜像（默认 false 安全缺省）。
+      this.ensureCloudFeaturePreferenceStore();
+      const cloudEnabled: boolean =
+        (this.cloudFeaturePreferenceStore as CloudFeaturePreferenceStore).cloudSyncEnabled();
+      setCloudSyncFeatureEnabled(cloudEnabled);
+      this.cloudFeatureOn = cloudEnabled;
       this.ensureScreenSaverPreferenceStore();
       this.screenSaverIntervalMs = (this.screenSaverPreferenceStore as ScreenSaverPreferenceStore).intervalMs();
       // statsEnabled 在空闲任务才确定：若为开启，此时补排首次统计扫描（原本在
@@ -3823,6 +3858,7 @@ struct Index {
     this.splitLayoutStore = null;
     this.editorPreferenceStore = null;
     this.vaultStatsPreferenceStore = null;
+    this.cloudFeaturePreferenceStore = null;
     this.screenSaverPreferenceStore = null;
     this.xiaoyiEntryPreferenceStore = null;
     this.editorExperienceStore = null;
@@ -3842,6 +3878,11 @@ struct Index {
     const statsStore: VaultStatsPreferenceStore = new VaultStatsPreferenceStore(appContext);
     this.vaultStatsPreferenceStore = statsStore;
     this.statsEnabled = statsStore.statsEnabled();
+    const cloudFeatureStore: CloudFeaturePreferenceStore = new CloudFeaturePreferenceStore(appContext);
+    this.cloudFeaturePreferenceStore = cloudFeatureStore;
+    const cloudEnabledAfterRestore: boolean = cloudFeatureStore.cloudSyncEnabled();
+    setCloudSyncFeatureEnabled(cloudEnabledAfterRestore);
+    this.cloudFeatureOn = cloudEnabledAfterRestore;
     const screenSaverStore: ScreenSaverPreferenceStore = new ScreenSaverPreferenceStore(appContext);
     this.screenSaverPreferenceStore = screenSaverStore;
     this.screenSaverIntervalMs = screenSaverStore.intervalMs();
@@ -12109,6 +12150,8 @@ struct Index {
       onShowLineNumbersChange: (show: boolean): void => { this.setShowLineNumbers(show); },
       onShowXiaoyiDialogEntryChange: (show: boolean): void => { this.setShowXiaoyiDialogEntry(show); },
       onStatsEnabledChange: (enabled: boolean): void => { this.setStatsEnabled(enabled); },
+      cloudSyncFeatureEnabled: this.cloudFeatureOn,
+      onCloudSyncFeatureChange: (enabled: boolean): void => { this.setCloudSyncFeatureEnabled(enabled); },
       onScreenSaverIntervalChange: (ms: number): void => { this.setScreenSaverInterval(ms); },
       onExperienceModeChange: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); },
       // v2.36 格式栏按钮自定义：完整七行显隐 / 排序 / 恢复默认，动作 id 由 Policy 约束。

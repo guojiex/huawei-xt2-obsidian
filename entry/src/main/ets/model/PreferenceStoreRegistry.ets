@@ -19,6 +19,7 @@
  */
 import { AgentConfigStore } from './AgentConfigStore';
 import { AppUpdateCheckStore } from './AppUpdateCheck';
+import { CloudFeaturePreferenceStore } from './CloudFeaturePreferenceStore';
 import { EditorPreferenceStore } from './EditorPreferenceStore';
 import { ExpandStore } from './FileTree';
 import { RecentErrorStore } from './RecentErrorStore';
@@ -42,6 +43,7 @@ export const PREFERENCE_STORE_NAMES: string[] = [
   ScreenSaverPreferenceStore.PREF_NAME,
   ShareImagePreferenceStore.PREF_NAME,
   VaultStatsPreferenceStore.PREF_NAME,
+  CloudFeaturePreferenceStore.PREF_NAME,
   XiaoyiEntryPreferenceStore.PREF_NAME,
   AgentConfigStore.PREF_NAME,
   RecentErrorStore.PREF_NAME,
