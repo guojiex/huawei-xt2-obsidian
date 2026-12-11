@@ -23,6 +23,7 @@
 - **开工前先同步**：动代码前先 `git pull`（有冲突先解决再写），避免在过期基线上落码。
 - **写完即提交**：每完成一个可验证的改动（构建 / 测试通过）就 `git commit` 并 `git push`，不攒大提交。提交规范、暂存范围与部分暂存规则仍按 [`xt2-release-delivery`](.agents/skills/xt2-release-delivery/SKILL.md) §退出执行。
 - **提交后有问题再改再回滚**：小问题直接新提交修复；需要撤销时优先 `git revert`，禁止 force-push。
+- **多会话并行：禁止 `git reset --hard` / `git checkout .` 等会整体丢弃工作树未提交改动的操作**（2026-12-11 实测踩坑）。同一仓库可能有多个会话同时在不同文件上干活，一次 `git reset --hard HEAD` 会把**所有**会话未提交的工作一起抹掉，当天曾两次因此丢失另一会话的完整改动。只清自己的改动时用 `git restore -- <显式 pathspec>` / `git stash push -- <显式 pathspec>`，永远带文件路径、不用裸 `--hard`。自己的可验证改动要小步快跑、尽快 `git commit` 落库——提交一旦入库，他人的 reset 就抹不掉；提交时只 `git add -- <自己的文件>`，禁止 `git add -A` / `git add .` 把别人的在途改动裹进自己的提交。
 - 该规则即视为对 push 的持续授权，Skill 中「不操作真实 Git 远端」以本节为准放宽到 `git pull` / `git push`；发布、商店审核等其余边界不变。
 
 ## 开工前读什么
