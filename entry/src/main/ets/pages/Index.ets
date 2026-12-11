@@ -9823,7 +9823,9 @@ struct Index {
     }
     .width('100%')
     .height(Size.touch)
-    .padding({ left: this.workspaceGutter(), right: this.workspaceGutter() })
+    // v2.44：左内距 Space.s3（12vp）+ 胶囊自身 Space.s1（4vp）= 胶囊边框左缘 16vp = K；
+    // 右侧保留断点 gutter。PaneTitle 路径文字恒 Space.s4=16vp，三条可见内容落同一关键线。
+    .padding({ left: Space.s3, right: this.workspaceGutter() })
     .alignItems(VerticalAlign.Center)
     .border({ width: { bottom: 2 }, color: this.activePane === $$.pane
       ? $r('app.color.brand') : $r('app.color.line') })
@@ -10723,9 +10725,12 @@ struct Index {
     // v2.34 34.1：顶栏表面延伸进状态栏后方（根 Stack TOP expandSafeArea 铺色），
     // 控件整体下让出状态栏几何区；视觉行高仍是 appbarHeightVp，顶部多出 statusBarClearance。
     .height(this.appbarHeightVp() + this.statusBarClearanceVp())
+    // v2.44：水平内距恒 Space.s1（4vp），与原型 .topbar 对齐。48vp 触控容器左缘 = 4vp，
+    // 内部 20vp 图标居中 → 字形左缘 = 4 + (48-20)/2 = 18vp，逼近统一关键线 K=16vp；
+    // 2vp 残差是原生图标 20vp 与原型 24px 的既有视觉尺寸差，4vp 栅格内最优，禁止散写硬凑。
     .padding({
-      left: this.workspaceGutter(),
-      right: this.workspaceGutter(),
+      left: Space.s1,
+      right: Space.s1,
       top: this.statusBarClearanceVp()
     })
     .alignItems(VerticalAlign.Center)
