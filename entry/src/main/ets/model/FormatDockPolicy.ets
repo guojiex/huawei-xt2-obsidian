@@ -48,6 +48,50 @@ export function isFormatDockActionId(id: string): boolean {
 }
 
 /**
+ * v2.46：动作在格式栏里的视觉形态分类。
+ * 'glyph' = 文字字形（Text：B/I/≡）；'icon' = 自绘图标（Icons.ets pathOf 路径名）。
+ * 设置页排序行与 FormatDockPanel 共用此分类，避免两处各写一份 id 分支。
+ */
+export function formatDockActionVisualKind(id: FormatDockActionId): string {
+  if (id === 'bold' || id === 'italic' || id === 'list') {
+    return 'glyph';
+  }
+  return 'icon';
+}
+
+/**
+ * v2.46：文字字形动作的字面量，与 FormatDockPanel.FormatAction 的 Text 入参逐字一致
+ * （bold='B'、italic='I'、list='≡'）。仅对 visualKind === 'glyph' 的 id 有意义。
+ */
+export function formatDockActionGlyph(id: FormatDockActionId): string {
+  if (id === 'bold') {
+    return 'B';
+  }
+  if (id === 'italic') {
+    return 'I';
+  }
+  return '≡';
+}
+
+/**
+ * v2.46：图标动作在 Icons.ets pathOf 中的路径名，与 FormatDockPanel 现有 Icon 实参逐字一致。
+ * table 刻意复用 'plus'（格式栏表格按钮现状就是 plus 图标，不引入新语义 / 新资源）。
+ * 仅对 visualKind === 'icon' 的 id 有意义。
+ */
+export function formatDockActionIconName(id: FormatDockActionId): string {
+  if (id === 'task') {
+    return 'task';
+  }
+  if (id === 'table') {
+    return 'plus';
+  }
+  if (id === 'image') {
+    return 'image';
+  }
+  return 'camera';
+}
+
+/**
  * 规整候选序列：剔除未知 id、按首次出现去重并保序。
  * 空数组原样返回——「七颗全隐藏」是合法用户态，由调用方持久化与渲染，不回落默认。
  */

@@ -18,7 +18,10 @@ const code = transformSync(`${policySource.replace(/^export /gm, '')}\nmodule.ex
   readFormatDockActions,
   writeFormatDockActions,
   reorderFormatDockActions,
-  formatDockSettingRows
+  formatDockSettingRows,
+  formatDockActionVisualKind,
+  formatDockActionGlyph,
+  formatDockActionIconName
 };`, {
   loader: 'ts',
   format: 'cjs'
@@ -63,6 +66,33 @@ test('labels cover all seven ids with Chinese names', () => {
     assert.equal(Policy.formatDockActionLabel(id), expected[id]);
   }
   assert.equal(Policy.formatDockActionLabel('unknown'), '');
+});
+
+test('v2.46 visual kind splits the seven ids into three text glyphs and four icons', () => {
+  const glyphIds = Policy.ALL_FORMAT_DOCK_ACTIONS
+    .filter((id) => Policy.formatDockActionVisualKind(id) === 'glyph');
+  const iconIds = Policy.ALL_FORMAT_DOCK_ACTIONS
+    .filter((id) => Policy.formatDockActionVisualKind(id) === 'icon');
+  assert.deepEqual(host(glyphIds), ['bold', 'italic', 'list']);
+  assert.deepEqual(host(iconIds), ['task', 'table', 'image', 'camera']);
+  // 只返回两个具名字面量，无第三种形态
+  for (const id of Policy.ALL_FORMAT_DOCK_ACTIONS) {
+    assert.ok(['glyph', 'icon'].includes(Policy.formatDockActionVisualKind(id)));
+  }
+});
+
+test('v2.46 glyph literals match the FormatDockPanel Text inputs (B/I/≡)', () => {
+  assert.equal(Policy.formatDockActionGlyph('bold'), 'B');
+  assert.equal(Policy.formatDockActionGlyph('italic'), 'I');
+  assert.equal(Policy.formatDockActionGlyph('list'), '≡');
+});
+
+test('v2.46 icon names reuse existing Icons pathOf names, table maps to plus', () => {
+  assert.equal(Policy.formatDockActionIconName('task'), 'task');
+  // 表格在编辑格式栏现状就是 plus 图标，设置行必须同款，不引入新资源
+  assert.equal(Policy.formatDockActionIconName('table'), 'plus');
+  assert.equal(Policy.formatDockActionIconName('image'), 'image');
+  assert.equal(Policy.formatDockActionIconName('camera'), 'camera');
 });
 
 test('normalize drops unknown ids, dedupes while keeping first-seen order', () => {
@@ -229,6 +259,43 @@ test('settings renders preference-ordered draggable visible rows with handles, n
   assert.doesNotMatch(settingsSource, /ForEach\(ALL_FORMAT_DOCK_ACTIONS/);
   assert.doesNotMatch(settingsSource, /onFormatDockActionMove/);
   assert.doesNotMatch(settingsSource, /formatDockMoveDisabled/);
+});
+
+test('v2.46 settings rows render the dock action visual between handle and label', () => {
+  // 三个 Policy 视觉映射被 import 与调用
+  assert.match(settingsSource, /formatDockActionVisualKind/);
+  assert.match(settingsSource, /formatDockActionGlyph/);
+  assert.match(settingsSource, /formatDockActionIconName/);
+  // 专用 Builder 存在，且可见 / 隐藏两行各引用一次（muted=false / muted=true）
+  assert.match(settingsSource, /@Builder\s+FormatDockActionVisual\(id: FormatDockActionId, muted: boolean\)/);
+  const visualCallCount = (settingsSource.match(/this\.FormatDockActionVisual\(row\.id, (false|true)\)/g) || []).length;
+  assert.equal(visualCallCount, 2);
+  assert.match(settingsSource, /this\.FormatDockActionVisual\(row\.id, false\)/);
+  assert.match(settingsSource, /this\.FormatDockActionVisual\(row\.id, true\)/);
+  // token only：图标列宽 Size.touch、图标尺寸 Space.s5、字形字号 FontSize.s3
+  assert.match(settingsSource, /FontSize\.s3/);
+  assert.match(settingsSource, /Icon\(formatDockActionIconName\(id\), Space\.s5/);
+  // 颜色只走两个既有文本 token，可见 secondary / 隐藏 tertiary
+  assert.match(settingsSource, /app\.color\.text_secondary/);
+  assert.match(settingsSource, /app\.color\.text_tertiary/);
+  // 字重 / 字形与 FormatDockPanel.FormatAction 同规则
+  assert.match(settingsSource, /id === 'bold' \? FontWeight\.Bold : FontWeight\.Normal/);
+  assert.match(settingsSource, /id === 'italic' \? FontStyle\.Italic : FontStyle\.Normal/);
+  // 红线：设置页不引入任何 sys.symbol，也不新增自绘路径常量（复用 Icons 既有分支）
+  assert.doesNotMatch(settingsSource, /sys\.symbol/);
+  assert.doesNotMatch(settingsSource, /\bP_[A-Z_]+/);
+});
+
+test('v2.46 format panel rendering stays untouched: existing four visual forms intact', () => {
+  // 三颗文字字形仍走 Text(label) + 字重 / 字形分支
+  assert.match(panelSource, /this\.FormatAction\('B', 'bold', pane\)/);
+  assert.match(panelSource, /this\.FormatAction\('I', 'italic', pane\)/);
+  assert.match(panelSource, /this\.FormatAction\('≡', 'list', pane\)/);
+  // 四颗图标仍走既有 Icon 路径名（table 保持 plus）
+  assert.match(panelSource, /Icon\('task', Space\.s5/);
+  assert.match(panelSource, /Icon\('plus', Space\.s5/);
+  assert.match(panelSource, /Icon\('image', Space\.s5/);
+  assert.match(panelSource, /Icon\('camera', Space\.s5/);
 });
 
 test('icons define a self-drawn six-dot drag handle without touching symbol mappings', () => {

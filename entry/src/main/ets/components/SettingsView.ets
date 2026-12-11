@@ -49,7 +49,10 @@ import {
   DEFAULT_FORMAT_DOCK_ACTIONS,
   FormatDockActionId,
   FormatDockSettingRow,
+  formatDockActionGlyph,
+  formatDockActionIconName,
   formatDockActionLabel,
+  formatDockActionVisualKind,
   formatDockSettingRows
 } from '../model/FormatDockPolicy';
 import {
@@ -700,8 +703,39 @@ export struct SettingsView {
   }
 
   /**
+   * v2.46：排序行内的动作按钮图形，逐位复刻编辑格式栏（FormatDockPanel）长相——
+   * bold/italic/list 是文字字形 B/I/≡（FontSize.s3，bold 加粗、italic 斜体），
+   * task/table/image/camera 是自绘图标（Icons.ets 既有路径，Space.s5）。
+   * 固定 Size.touch 宽列保证七行纵向对齐；muted=true 为隐藏沉底行置灰。
+   * muted 是构建期不变的行级布尔，颜色在分支内给出，不做按值颜色实参（L-7 规避）。
+   */
+  @Builder
+  FormatDockActionVisual(id: FormatDockActionId, muted: boolean) {
+    Row() {
+      if (formatDockActionVisualKind(id) === 'glyph') {
+        Text(formatDockActionGlyph(id))
+          .fontSize(FontSize.s3)
+          .fontWeight(id === 'bold' ? FontWeight.Bold : FontWeight.Normal)
+          .fontStyle(id === 'italic' ? FontStyle.Italic : FontStyle.Normal)
+          .fontColor(muted ? $r('app.color.text_tertiary') : $r('app.color.text_secondary'))
+      } else {
+        if (muted) {
+          Icon(formatDockActionIconName(id), Space.s5, $r('app.color.text_tertiary'))
+        } else {
+          Icon(formatDockActionIconName(id), Space.s5, $r('app.color.text_secondary'))
+        }
+      }
+    }
+    .width(Size.touch)
+    .height(Size.touch)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
+  }
+
+  /**
    * v2.39：可见动作行（ListItem 内使用）。长按整行起拖（ForEach.onMove），
    * 左侧手柄仅作视觉暗示——ArkUI 无「仅手柄起拖」公开 API，结论见 api_notes。
+   * v2.46：手柄与动作名之间插入动作按钮图形（FormatDockActionVisual）。
    */
   @Builder
   FormatDockVisibleRow(row: FormatDockSettingRow) {
@@ -715,6 +749,7 @@ export struct SettingsView {
       .justifyContent(FlexAlign.Center)
       .id('settings-format-dock-handle-' + row.id)
       .accessibilityText('拖动排序' + formatDockActionLabel(row.id))
+      this.FormatDockActionVisual(row.id, false)
       Text(formatDockActionLabel(row.id))
         .fontSize(FontSize.body1)
         .fontColor($r('app.color.text_primary'))
@@ -729,7 +764,7 @@ export struct SettingsView {
     .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
   }
 
-  /** v2.39：隐藏动作行（沉底、置灰、无手柄、不参与拖拽）。 */
+  /** v2.39：隐藏动作行（沉底、置灰、无手柄、不参与拖拽）。v2.46：同步显示置灰动作图形。 */
   @Builder
   FormatDockHiddenRow(row: FormatDockSettingRow) {
     Row({ space: Space.s3 }) {
@@ -737,6 +772,7 @@ export struct SettingsView {
       Row()
         .width(Size.touch)
         .height(Size.touch)
+      this.FormatDockActionVisual(row.id, true)
       Text(formatDockActionLabel(row.id))
         .fontSize(FontSize.body1)
         .fontColor($r('app.color.text_tertiary'))
