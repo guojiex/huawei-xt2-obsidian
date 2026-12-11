@@ -56,6 +56,11 @@ export struct KnowledgeGraphPage {
 
   /** v2.34 34.1：顶部状态栏避让高度（px，TYPE_SYSTEM 动态发布，三形态高度未记载禁硬编码）。 */
   @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
+  /**
+   * v2.42：系统栏沉浸态门控。图谱页挂载即 enter('hidden')，正常恒为 true；
+   * 同门控用于防御取票晚于首帧布局的时序窗口，并与 Index / VaultSidebar 语义统一。
+   */
+  @StorageProp('systemBarsImmersive') systemBarsImmersive: boolean = false;
   loadGraphData: () => Promise<GraphData | null> = (): Promise<GraphData | null> => {
     return Promise.resolve(null);
   };
@@ -257,8 +262,15 @@ export struct KnowledgeGraphPage {
 
   /* ---- 取值 ---- */
 
-  /** v2.34 34.1：状态栏避让（vp），顶栏 padding.top 叠加此值，控件不被状态栏图标压住。 */
+  /**
+   * v2.34 34.1：状态栏避让（vp），顶栏 padding.top 叠加此值，控件不被状态栏图标压住。
+   * v2.42：门控为仅沉浸态生效；图谱页正常恒沉浸，非沉浸（首帧取票前等时序窗口）回落 0，
+   * 交由 ArkUI 默认安全区，避免与默认避让双重叠加。
+   */
   private statusBarClearanceVp(): number {
+    if (!this.systemBarsImmersive) {
+      return 0;
+    }
     return px2vp(Math.max(0, this.statusBarHeightPx));
   }
 

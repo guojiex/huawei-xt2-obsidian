@@ -41,6 +41,14 @@ export interface SystemBarPort {
   setBarEnable(names: Array<'status' | 'navigation'>): Promise<void>;
   /** 设置状态栏外观（内容色 / 背景）。 */
   setBarProperties(appearance: SystemBarAppearance): Promise<void>;
+  /**
+   * v2.42：沉浸态变化外发。immersive=true 仅当生效档位为 hidden（状态栏也被隐藏），
+   * full / statusOnly 均为 false（状态栏仍在，ArkUI 默认安全区避让仍生效）。
+   * 控制器在 applyCurrent 内同步回调、同值去重；可选，测试 fake 可不实现。
+   * 设备侧（SystemBarDevice.ets）把它桥接到 AppStorage('systemBarsImmersive')，
+   * 本控制器仍保持零 @kit import。
+   */
+  onImmersiveChange?(immersive: boolean): void;
 }
 
 /** 显隐档位 —— 按「保留哪些栏」建模，直接映射 setWindowSystemBarEnable 入参。 */
@@ -76,6 +84,12 @@ export class SystemBarController {
   private appliedVisibility: SystemBarVisibility | null = null;
   /** 最近一次已派发的外观签名，同上同步记账 + 失败回滚。 */
   private appliedAppearanceKey: string = '';
+  /**
+   * v2.42：最近一次经端口外发的沉浸态；null = 尚未外发过（initialize 后的首笔必发）。
+   * 与 appliedVisibility 分开记账：显隐 IPC 去重只看档位，沉浸态外发只看本字段，
+   * reject 回滚 appliedVisibility 时同步回发旧态，保证端口侧 UI 账本不脱节。
+   */
+  private publishedImmersive: boolean | null = null;
   /** 设备调用失败只记一次降级标记，不抛给页面（多窗场景属预期降级）。 */
   private degraded: boolean = false;
 
@@ -211,11 +225,19 @@ export class SystemBarController {
 
     if (this.appliedVisibility !== visibility) {
       const names: Array<'status' | 'navigation'> = SystemBarController.visibilityToNames(visibility);
+      const previousApplied: SystemBarVisibility | null = this.appliedVisibility;
       this.appliedVisibility = visibility;
+      // v2.42：先按「意图生效」外发沉浸态（与 appliedVisibility 同步记账同口径），
+      // 页面据此门控手动 clearance；IPC reject 时在 catch 里回滚并回发「设备实际仍停留」的旧态。
+      this.publishImmersive(visibility === 'hidden', port);
       port.setBarEnable(names).catch((): void => {
         this.degraded = true;
         // 回滚派发标记：失败后下一次诉求会重试同一档位。
         this.appliedVisibility = null;
+        // 回滚沉浸态外发：IPC 失败意味着设备侧系统栏仍是 previousApplied 旧档，
+        // 清本字段后按旧档重发（null 视为全显 false），UI 门控与设备实际保持一致。
+        this.publishedImmersive = null;
+        this.publishImmersive(previousApplied === 'hidden', port);
       });
     }
     const key: string = SystemBarController.appearanceKey(appearance);
@@ -225,6 +247,20 @@ export class SystemBarController {
         this.degraded = true;
         this.appliedAppearanceKey = '';
       });
+    }
+  }
+
+  /**
+   * v2.42：沉浸态外发（同值去重）。端口未提供回调时只记账不调用；
+   * publishedImmersive 为 null（首笔 / reject 回滚后）时无论何值都发一次。
+   */
+  private publishImmersive(immersive: boolean, port: SystemBarPort): void {
+    if (this.publishedImmersive !== null && this.publishedImmersive === immersive) {
+      return;
+    }
+    this.publishedImmersive = immersive;
+    if (port.onImmersiveChange !== undefined) {
+      port.onImmersiveChange(immersive);
     }
   }
 }

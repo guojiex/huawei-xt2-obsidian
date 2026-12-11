@@ -15,9 +15,21 @@ import { SystemBarAppearance, SystemBarColors, SystemBarPort } from './SystemBar
 
 export class DeviceSystemBarPort implements SystemBarPort {
   private readonly win: window.Window;
+  /**
+   * v2.42：沉浸态变化桥接到 AppStorage('systemBarsImmersive') 的回调，由 EntryAbility 注入。
+   * 控制器保持纯逻辑零 @kit，AppStorage 调用只出现在装配层与本端口之间。
+   */
+  private readonly immersiveChange?: (immersive: boolean) => void;
 
-  constructor(win: window.Window) {
+  constructor(win: window.Window, onImmersiveChange?: (immersive: boolean) => void) {
     this.win = win;
+    this.immersiveChange = onImmersiveChange;
+  }
+
+  onImmersiveChange(immersive: boolean): void {
+    if (this.immersiveChange !== undefined) {
+      this.immersiveChange(immersive);
+    }
   }
 
   setBarEnable(names: Array<'status' | 'navigation'>): Promise<void> {

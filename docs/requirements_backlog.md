@@ -810,6 +810,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AU-02 | `OptionsAndLegend` 去掉文件夹卡片的 `!this.singleScreen` 守卫（`legendFolders.length>0` 守卫保留），单屏/宽屏共用同一套 LegendChip/toggleFolder/hiddenFolders，不新写控件；单屏面板几何复核防溢出/防与缩放轨道重叠，必要时加 maxHeight+滚动；缩略图 singleScreen 守卫不动；v2.40 致空重置按钮单屏链路随之打通 | ✅ 已实现 · [v2.41](releases/v2.41/需求文档.md)（41.2，面板外层改 Scroll + maxHeight 60% 防溢出） |
 | AU-03 | 原型收窄 phone 态两条 `.graph-legend{display:none}` 规则使 tools-open 时图例可见（非 tools-open 仍隐藏）；graphLocalTab 禁用态补提示；`test_knowledge_graph.mjs` 加 onFocusChipClick/toast 文案/图例守卫移除/缩略图守卫保留/红线不扩大断言，`test_prototype_graph.mjs` 加 CSS 与提示接线断言；全仓 Node 回归与 HEAD `54ca1de8` 基线逐名比对零新增、签名 HAP 构建通过 | ✅ 已实现 · [v2.41](releases/v2.41/需求文档.md)（41.3/41.4，全仓 1981 测 18 败与基线逐名一致；原型禁用态同步由 disabled 改 aria-disabled，避免 click 被吞） |
 
+## AV. 顶部双重避让修复（2026-12-11）
+
+背景：用户 XT2 真机反馈「为什么最上面的这个横栏，就是汉堡按钮这个栏，不是靠近屏幕最上方的？比以前往下挪了」。hdc `uitest dumpLayout` 取证（XT2 LAP-AL10 单屏，窗口 [0,0,1140,2442]，密度≈3px/vp，系统状态栏窗口高 117px）：应用内容根布局边界默认止于安全区内沿 y=117（ArkUI 默认安全区避让，`expandSafeArea` 仅延伸绘制层不移动布局，api_notes AE4）；Appbar 容器 [0,117][1140,402] 高 285px，汉堡按钮 `workspace-navigation-button` 顶 y=245px，而单默认避让下应≈129px，偏差 116px≈一个状态栏。根因=v2.34（34.1）在默认避让之上又无条件叠加 `statusBarClearanceVp()`（Appbar 高度+padding、VaultSidebar 库名行 margin、KnowledgeGraphPage 双顶栏 padding、沉浸浮层 margin 共 5 类引用点），常显表面双重下让；系统栏被 App 主动隐藏（沉浸阅读/图谱/看图器，`setWindowSystemBarEnable([])`）时默认避让回收，手动 clearance 才是必要保障，不能整体删除。用户拍板修复，独立开 v2.42。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AV-01 | 新增 AppStorage 键 `systemBarsImmersive: boolean`（= `currentVisibility()==='hidden'`，full/statusOnly 均 false）；DeviceSystemBarPort 注入 `onImmersiveChange` 回调保持控制器零 @kit import，applyCurrent 同步发布、reject 按 previousApplied 回滚旧态；EntryAbility 初始化后发布初始 false；控制器票据状态机语义零改动 | ✅ 已实现（本地）· [v2.42](releases/v2.42/需求文档.md)（42.1，真机验收待用户） |
+| AV-02 | Index.ets / VaultSidebar.ets 的 `statusBarClearanceVp()` 加 `@StorageProp('systemBarsImmersive')` 门控：常显 return 0（默认安全区单独负责）、沉浸才 px2vp 动态高度；Appbar 高度/padding、库名行 margin、沉浸浮层胶囊 margin 表达式不变，靠门控值自动回落；statusBarHeightPx 发布链与全部 expandSafeArea 铺色表面保留 | ✅ 已实现（本地）· [v2.42](releases/v2.42/需求文档.md)（42.2，核心修复，目标汉堡按钮顶 y 245→≈129px，真机验收待用户） |
+| AV-03 | KnowledgeGraphPage 同门控对齐（防御取票/首帧时序窗口）；test_status_bar_fusion.mjs 按新语义改写（门控分支断言替代无条件叠加断言）、test_system_bar_controller.mjs 加回调序列/去重/reject 回滚用例；全仓 Node 与 HEAD `a1520892` 基线剥编号归一化逐名比对零新增（1987 测 18 败=基线 18 败）；api_notes AV5 补「默认避让+expandSafeArea 绘制层关系」与待复测项；签名 HAP 构建通过；真机 dump 四组节点 y 前后对照 | ✅ 已实现（本地）· [v2.42](releases/v2.42/需求文档.md)（42.3/42.4/42.5，模拟器与 XT2 真机验收待用户） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。

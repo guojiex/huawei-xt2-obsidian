@@ -219,6 +219,11 @@ const GIT_ENTRY_UI_ENABLED: boolean = true;
  * 取值依据（x86 模拟器）：aboutToAppear→首帧提交实测 577–931ms，delay=1000 时
  * 定时器与首帧最薄仅差 15ms，1500 可保住余量（最薄 ~515ms）；首帧 2.59s→1.74s，
  * 内容就绪约 +0.5s（遮罩内，不可交互期不变）。XT2 真机数值待用户实测后再调。
+ *
+ * v2.43（2026-12-11）：冷启动点击跳过启动页时，StartupMask.onColdStartSkip 直接走
+ * mountWorkspaceWebs() 提前挂载并清掉本定时器——用户主动跳过即要求立即进入工作区，
+ * 此时首帧（启动遮罩）已提交，不再有 WMS 等可见 Web 首帧的问题；未点击的自然淡出
+ * 路径仍严格按本延迟挂载，首帧优化零变化。
  */
 const WORKSPACE_WEB_MOUNT_DELAY_MS: number = 1500;
 
@@ -401,6 +406,13 @@ struct Index {
    * 三折叠三形态高度未记载，一律动态值页面侧 px2vp，禁止硬编码（api_notes AV3，Size.statusbarH 仅设计参考）。
    */
   @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
+  /**
+   * v2.42：系统栏是否处于 App 主动隐藏的沉浸态（hidden 档）。
+   * 常显（full / statusOnly）时 ArkUI 默认安全区避让已把控件放到安全区内沿，
+   * 手动再叠加 clearance 会双重下让（顶栏多移一个状态栏高度）；仅沉浸态默认避让回收，
+   * 才需要 statusBarClearanceVp() 手动下让。键由 SystemBarController 经端口发布。
+   */
+  @StorageProp('systemBarsImmersive') systemBarsImmersive: boolean = false;
   /** 库列表（单一数据源 VaultRegistry；CRUD 后 refreshFromRegistry） */
   @State vaults: VaultEntry[] = [];
   @State vaultManagerShareSummaries: VaultManagerShareSummary[] = [];
@@ -932,11 +944,11 @@ struct Index {
     // retain the initial content in memory until their first page is ready.
     void this.initializeWorkspaceSession();
     // 性能修复（2026-11-15）：工作区 Web 延后到首帧提交之后再挂载，
-    // 见 WORKSPACE_WEB_MOUNT_DELAY_MS 注释。
+    // 见 WORKSPACE_WEB_MOUNT_DELAY_MS 注释。v2.43：冷启动点击跳过会提前触发同一个
+    // 幂等挂载入口（mountWorkspaceWebs），定时器到点与跳过两条路径互不去重失效。
     this.workspaceWebMountTimer = setTimeout((): void => {
       this.workspaceWebMountTimer = -1;
-      this.workspaceWebsMounted = true;
-      hilog.info(DOMAIN, TAG, '工作区 Web 完成延迟挂载');
+      this.mountWorkspaceWebs();
     }, WORKSPACE_WEB_MOUNT_DELAY_MS);
     this.startExternalVaultPolling();
     this.cleanupZipImportStaging();
@@ -952,6 +964,26 @@ struct Index {
     this.scheduleIdleStatsRefresh();
     // v2.13 验收反馈：冷启动同样空闲确认库内有无双链（图谱入口显隐）。
     this.scheduleWikiLinkPresenceRefresh();
+  }
+
+  /**
+   * 工作区 Web 挂载的唯一幂等入口（v2.43）：延迟定时器到点与冷启动点击跳过
+   * （StartupMask.onColdStartSkip）都走这里。已挂载则直接返回；跳过路径抢先触发时
+   * 清掉未到点的延迟定时器，避免定时器回调二次置位（@State 赋同值虽无副作用，
+   * 显式清定时器保证两条路径语义互斥、日志只打一次）。
+   * 跳过发生在首帧（启动遮罩）提交之后，不再有 WMS 等可见 Web surface 首帧的问题，
+   * 提前挂载只是把 ArkWeb 初始化与 240ms 淡出动画并行，桥接队列补发逻辑不变。
+   */
+  private mountWorkspaceWebs(): void {
+    if (this.workspaceWebsMounted) {
+      return;
+    }
+    if (this.workspaceWebMountTimer >= 0) {
+      clearTimeout(this.workspaceWebMountTimer);
+      this.workspaceWebMountTimer = -1;
+    }
+    this.workspaceWebsMounted = true;
+    hilog.info(DOMAIN, TAG, '工作区 Web 完成挂载');
   }
 
   aboutToDisappear(): void {
@@ -10125,8 +10157,16 @@ struct Index {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
   }
 
-  /** v2.34 34.1：顶部状态栏避让高度（vp）；顶栏 / 侧栏头部据此下让出状态栏几何区。 */
+  /**
+   * v2.34 34.1：顶部状态栏避让高度（vp）；顶栏 / 侧栏头部据此下让出状态栏几何区。
+   * v2.42：门控为仅沉浸态生效——系统栏常显时 ArkUI 默认安全区已完成避让，
+   * 返回 0 交给默认安全区单独负责，消除「默认避让 + 手动叠加」的双重下让；
+   * App 主动隐藏系统栏（沉浸阅读 hidden 档）后默认避让回收，才返回动态高度。
+   */
   private statusBarClearanceVp(): number {
+    if (!this.systemBarsImmersive) {
+      return 0;
+    }
     return px2vp(Math.max(0, this.statusBarHeightPx));
   }
 

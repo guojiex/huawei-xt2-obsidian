@@ -246,7 +246,12 @@ export default class EntryAbility extends UIAbility {
       // v2.34 34.1：loadContent 前补发初始状态栏高度，页面首帧即可正确避让。
       this.publishStatusBarInset(this.mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM));
       // v2.34：系统栏显隐 / 内容色唯一收口，注入主窗口端口（全应用共用此句柄，不新建窗口服务）。
-      SystemBarController.get().initialize(new DeviceSystemBarPort(this.mainWindow));
+      // v2.42：先发布初始沉浸态 false（应用启动默认全显），再注入端口回调；
+      // 控制器后续在档位变化时经 onImmersiveChange 同步该键，页面据此门控手动 clearance。
+      AppStorage.setOrCreate('systemBarsImmersive', false);
+      SystemBarController.get().initialize(new DeviceSystemBarPort(this.mainWindow, (immersive: boolean): void => {
+        AppStorage.setOrCreate('systemBarsImmersive', immersive);
+      }));
     } catch (error) {
       const err = error as BusinessError;
       hilog.error(DOMAIN, TAG, '断点监听注册失败 code=%{public}d', err.code);

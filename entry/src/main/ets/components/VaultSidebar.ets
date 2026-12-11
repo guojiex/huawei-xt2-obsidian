@@ -84,6 +84,11 @@ export struct VaultSidebar {
   @StorageProp('navIndicatorHeightPx') navIndicatorHeightPx: number = 0;
   /** v2.34 34.1：顶部状态栏避让高度（px，EntryAbility 随 TYPE_SYSTEM 动态发布，禁止硬编码）。 */
   @StorageProp('statusBarHeightPx') statusBarHeightPx: number = 0;
+  /**
+   * v2.42：系统栏是否处于 App 主动隐藏的沉浸态。常显时 ArkUI 默认安全区已完成避让，
+   * 库名行不再手动叠加 clearance（否则与默认避让双重下让）；仅沉浸态返回动态高度。
+   */
+  @StorageProp('systemBarsImmersive') systemBarsImmersive: boolean = false;
   /** 切库回调（点下拉菜单中的库项） */
   onSwitchVault: (id: string) => void = (id: string) => {};
   /** 「管理库」回调（父级切换到库管理视图） */
@@ -531,8 +536,14 @@ export struct VaultSidebar {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
   }
 
-  /** v2.34 34.1：顶部状态栏避让高度（vp），侧栏表面延伸进状态栏后方、内容下让。 */
+  /**
+   * v2.34 34.1：顶部状态栏避让高度（vp），侧栏表面延伸进状态栏后方、内容下让。
+   * v2.42：门控为仅沉浸态生效；常显时默认安全区单独负责，返回 0 消除双重避让。
+   */
   private statusBarClearanceVp(): number {
+    if (!this.systemBarsImmersive) {
+      return 0;
+    }
     return px2vp(Math.max(0, this.statusBarHeightPx));
   }
 

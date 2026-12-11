@@ -185,3 +185,82 @@ test('SystemBarColors 内容色按风格切换且为 hex', () => {
   assert.match(SystemBarColors.contentDefault, /^#[0-9A-Fa-f]{8}$/)
   assert.equal(SystemBarColors.transparent, '#00000000')
 })
+
+// ===== v2.42：onImmersiveChange 沉浸态外发（systemBarsImmersive 发布链的控制器侧）=====
+
+function fakePortWithImmersive() {
+  const port = fakePort()
+  port.immersiveEvents = []
+  port.onImmersiveChange = (immersive) => port.immersiveEvents.push(immersive)
+  return port
+}
+
+function freshControllerWithImmersive() {
+  SystemBarController.resetForTest()
+  const controller = SystemBarController.get()
+  const port = fakePortWithImmersive()
+  controller.initialize(port)
+  return { controller, port }
+}
+
+test('v2.42：沉浸态回调序列——hidden 发 true，exit 恢复发 false；statusOnly 同值去重', () => {
+  const { controller, port } = freshControllerWithImmersive()
+  const hiddenTicket = controller.enter('hidden', lightAppearance)
+  assert.deepEqual(port.immersiveEvents, [true], '首笔 hidden 必须立即同步发 true')
+  controller.exit(hiddenTicket)
+  assert.deepEqual(port.immersiveEvents, [true, false], '退出回全显必须发 false')
+  const statusTicket = controller.enter('statusOnly', defaultAppearance)
+  assert.deepEqual(port.immersiveEvents, [true, false],
+    'statusOnly 沉浸态=false 与已发布值相同，同值去重不重发（语义仍为 false）')
+  controller.exit(statusTicket)
+  assert.deepEqual(port.immersiveEvents, [true, false], '再回全显仍是 false，继续去重')
+  // hidden 与 statusOnly 直接相邻切换时 false→true 必须能发出来（验证不是永久卡死）
+  const t1 = controller.enter('hidden', lightAppearance)
+  assert.deepEqual(port.immersiveEvents, [true, false, true])
+  controller.exit(t1)
+  assert.deepEqual(port.immersiveEvents, [true, false, true, false])
+})
+
+test('v2.42：同值去重——同档连续 enter 不重复回调；reassert 重发 IPC 不重发沉浸态', async () => {
+  const { controller, port } = freshControllerWithImmersive()
+  controller.enter('hidden', lightAppearance)
+  controller.enter('hidden', lightAppearance)
+  assert.deepEqual(port.immersiveEvents, [true], '同档位第二次 enter 去重，不重复回调')
+  await flush()
+  controller.reassert()
+  await flush()
+  assert.deepEqual(port.immersiveEvents, [true], 'reassert 重发 enable IPC 但沉浸态同值不重复回调')
+})
+
+test('v2.42：enable reject 后回滚沉浸态外发到设备实际旧档（首笔失败回 false）', async () => {
+  SystemBarController.resetForTest()
+  const port = fakePortWithImmersive()
+  const controller = SystemBarController.get()
+  controller.initialize(port)
+  port.failures.enable = true
+  const hiddenTicket = controller.enter('hidden', lightAppearance)
+  await flush()
+  assert.equal(controller.isDegraded(), true)
+  assert.deepEqual(port.immersiveEvents, [true, false],
+    '先按意图发 true，IPC reject 后必须回滚到旧档（全显）对应的 false')
+  // 端口恢复：回售票据回全显（回调同值 false 去重），再重新 enter hidden 必须重新发 true
+  port.failures.enable = false
+  controller.exit(hiddenTicket)
+  await flush()
+  assert.deepEqual(port.immersiveEvents, [true, false], '回全显的 false 与已发布值相同，去重不重发')
+  controller.enter('hidden', lightAppearance)
+  assert.deepEqual(port.immersiveEvents, [true, false, true],
+    '重试路径 appliedVisibility 已回滚，新 hidden 诉求重新下发并重新发 true')
+})
+
+test('v2.42：端口不提供 onImmersiveChange 时安全空转（fake / 旧实现兼容）', () => {
+  SystemBarController.resetForTest()
+  const controller = SystemBarController.get()
+  const plainPort = fakePort() // 无 onImmersiveChange 字段
+  assert.doesNotThrow(() => {
+    controller.initialize(plainPort)
+    const ticket = controller.enter('hidden', lightAppearance)
+    controller.exit(ticket)
+    controller.reassert()
+  })
+})
