@@ -1902,7 +1902,12 @@ export struct KnowledgeGraphPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      this.FocusChips()
+      // v2.45：库本身一篇笔记都没有时，「全库 / 本篇」分段零可操作差异，整体退场；
+      // 必须用全量 fullData 判定——筛选致空（视图计数为 0）时分段仍要保留，
+      // 用户还要靠它与「重置显示筛选」恢复画面。loading / 失败态 fullData 为 null 同样不渲染。
+      if (this.fullData !== null && this.fullData.nodes.length > 0) {
+        this.FocusChips()
+      }
       if (!this.singleScreen) {
         this.SearchField(false)
       }

@@ -836,9 +836,9 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 
 | 编号 | 需求 | 分配 |
 | --- | --- | --- |
-| AX-01 | 原型 `docs/prototype/v2/index.html`：空库（`graphData()` 全量 nodes 为 0）时给 `.graph-tabs`（#graphGlobalTab/#graphLocalTab 容器）加 `.hidden`，有节点即移除；筛选致空（full 有节点、subset 为 0）不隐藏；原型守护测试加显隐断言 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.1） |
-| AX-02 | 原生 KnowledgeGraphPage.ets：BarRow 中 `this.FocusChips()` 加空库守卫（`fullData !== null && fullData.nodes.length > 0` 才渲染），CosmosTopBar / PlainTopBar 两套顶栏经 BarRow 一处全覆盖；loading / loadFailed 态同按无数据处理不显示；筛选致空（viewNoteCount===0 但 fullData 有节点）分段保留；FocusChip / onFocusChipClick / toast 引导逻辑零改动 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.2） |
-| AX-03 | 测试：test_prototype_graph.mjs 加空库隐藏 / 筛选致空保留断言；test_knowledge_graph.mjs 加 BarRow 守卫源级断言（含反向守卫：不得用 viewNoteCount 判定，避免误伤筛选致空）；全仓 Node 与当前 HEAD `d9b02c7f` 基线逐名比对零新增；签名 HAP 构建零 ArkTS error；XT2 空库与有库两态目视待用户 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.3） |
+| AX-01 | 原型 `docs/prototype/v2/index.html`：空库（`graphData()` 全量 nodes 为 0）时给 `.graph-tabs`（#graphGlobalTab/#graphLocalTab 容器）加 `.hidden`，有节点即移除；筛选致空（full 有节点、subset 为 0）不隐藏；原型守护测试加显隐断言 | ✅ 已实现 · [v2.45](releases/v2.45/需求文档.md)（45.1，commit 8aa21719，test_prototype_graph 25/25） |
+| AX-02 | 原生 KnowledgeGraphPage.ets：BarRow 中 `this.FocusChips()` 加空库守卫（`fullData !== null && fullData.nodes.length > 0` 才渲染），CosmosTopBar / PlainTopBar 两套顶栏经 BarRow 一处全覆盖；loading / loadFailed 态同按无数据处理不显示；筛选致空（视图计数为 0 但 fullData 有节点）分段保留；FocusChip / onFocusChipClick / toast 引导逻辑零改动 | ✅ 已实现 · [v2.45](releases/v2.45/需求文档.md)（45.2） |
+| AX-03 | 测试：test_prototype_graph.mjs 加空库隐藏 / 筛选致空保留断言；test_knowledge_graph.mjs 加 BarRow 守卫源级断言（含反向守卫：不得用 viewNoteCount 判定，避免误伤筛选致空）；全仓 Node 与当前 HEAD `d9b02c7f` 基线逐名比对零新增；签名 HAP 构建零 ArkTS error；XT2 空库与有库两态目视待用户 | ✅ 本地交付 · [v2.45](releases/v2.45/需求文档.md)（45.3，全仓 2014 测 18 败与基线逐名一致零新增；test_knowledge_graph 69/69；签名 HAP 26,261,375 字节 22:30 产出；XT2 目视待用户） |
 
 ## 待分配：安全与上架缺口（2026-11-02）
 
