@@ -463,10 +463,11 @@ function applyImageViewerToolContext(image: HTMLImageElement): void {
   const height = image.naturalHeight
   const eligible = width > SUPER_RES_MIN_EDGE && width < SUPER_RES_MAX_EDGE &&
     height > SUPER_RES_MIN_EDGE && height < SUPER_RES_MAX_EDGE
-  superResButton.disabled = !eligible
-  superResButton.title = eligible
-    ? '增强图片清晰度'
-    : `图片尺寸需大于 ${SUPER_RES_MIN_EDGE}px 且小于 ${SUPER_RES_MAX_EDGE}px`
+  // v2.43 43.4：不支持增强（任一边长 ≥2048px 或 ≤16px）时直接隐藏按钮，不做置灰，
+  // 与原生栏内图片视图条件渲染同口径；可用时恢复显示。
+  superResButton.hidden = !eligible
+  superResButton.disabled = false
+  superResButton.title = '增强图片清晰度'
 }
 
 function discardPendingEnhancedImage(): void {

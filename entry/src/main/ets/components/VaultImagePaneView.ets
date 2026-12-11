@@ -61,6 +61,8 @@ export struct VaultImagePaneView {
   @State private ocrText: string = '';
   /** v2.23 23.2：结果面板开合（换图 / 重试即关）。 */
   @State private ocrPanelOpen: boolean = false;
+  /** v2.43 43.4：当前图是否满足超分门槛（16px < 宽/高 < 2048px）；不满足则隐藏增强入口。换图 / 重试随 decodeImage 重置。 */
+  @State private superResAvailable: boolean = false;
   /** v2.23 23.4：超分增强中（工具按钮加载态 + 防重入守卫）。 */
   @State private srRunning: boolean = false;
   /** v2.23 23.4：增强结果预览（data URI + 内存句柄）；换图 / 取消 / 保存即清。 */
@@ -110,6 +112,8 @@ export struct VaultImagePaneView {
     this.pixelMap = null;
     this.failed = false;
     this.zoom = 1;
+    // v2.43 43.4：尺寸资格随解码重算，先隐藏增强入口直到新 PixelMap 元数据确认可用。
+    this.superResAvailable = false;
     // v2.23：换图 / 重试即清工具结果（结果只属于当前这张图；增强句柄同步归还）。
     this.ocrRunning = false;
     this.ocrText = '';
@@ -127,8 +131,17 @@ export struct VaultImagePaneView {
         bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       const source: image.ImageSource = image.createImageSource(buffer);
       source.createPixelMap()
-        .then((pm: image.PixelMap): void => {
+        .then((pm: image.PixelMap): Promise<void> => {
           this.pixelMap = pm;
+          // v2.43 43.4：解码成功后按真实像素尺寸算超分资格（只用内存元数据，不重新读文件）。
+          const requestRelPath: string = this.relPath;
+          return pm.getImageInfo().then((info: image.ImageInfo): void => {
+            if (this.disposed || this.relPath !== requestRelPath) {
+              return;
+            }
+            this.superResAvailable =
+              CoreVisionLogic.isSuperResEligible(info.size.width, info.size.height);
+          });
         })
         .catch((error: BusinessError): void => {
           hilog.error(VIEW_DOMAIN, VIEW_TAG, '图片解码失败：%{public}d', error.code);
@@ -344,26 +357,30 @@ export struct VaultImagePaneView {
           .onClick((): void => { void this.runOcr(); })
           .accessibilityText(this.ocrRunning ? '正在识别文字' : '提取文字')
 
-          Row() {
-            if (this.srRunning) {
-              LoadingProgress()
-                .width(Space.s4)
-                .height(Space.s4)
-                .color($r('app.color.brand'))
-            } else if (this.srPanelOpen) {
-              Icon('enhance', Space.s5, $r('app.color.brand'))
-            } else {
-              Icon('enhance', Space.s5, $r('app.color.text_primary'))
+          // v2.43 43.4：不满足超分门槛（任一边长 ≥2048px 或 ≤16px）时整个按钮不渲染，
+          // 不做置灰——不可用能力不给可点入口，与 Web 查看器 hidden 口径一致。
+          if (this.superResAvailable) {
+            Row() {
+              if (this.srRunning) {
+                LoadingProgress()
+                  .width(Space.s4)
+                  .height(Space.s4)
+                  .color($r('app.color.brand'))
+              } else if (this.srPanelOpen) {
+                Icon('enhance', Space.s5, $r('app.color.brand'))
+              } else {
+                Icon('enhance', Space.s5, $r('app.color.text_primary'))
+              }
             }
+            .width(Size.touch)
+            .height(Size.touch)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .borderRadius(Radius.icon)
+            .enabled(!this.srRunning && !this.srSaving)
+            .onClick((): void => { void this.runSuperRes(); })
+            .accessibilityText(this.srRunning ? '正在增强图片' : '增强清晰度')
           }
-          .width(Size.touch)
-          .height(Size.touch)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(VerticalAlign.Center)
-          .borderRadius(Radius.icon)
-          .enabled(!this.srRunning && !this.srSaving)
-          .onClick((): void => { void this.runSuperRes(); })
-          .accessibilityText(this.srRunning ? '正在增强图片' : '增强清晰度')
         }
         .width('100%')
         .height(Size.touch + Space.s1 * 2)
