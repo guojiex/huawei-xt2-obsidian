@@ -1259,3 +1259,47 @@ test('源级：v2.40 筛选致空空态一键恢复（AT-01）', () => {
     '按钮颜色 / 圆角 / 尺寸只走 token 与既有封装（硬约束 17）');
   assert.ok(!/#[0-9A-Fa-f]{6}/.test(btnSlice), '按钮不得散写 hex 色值');
 });
+
+/* ------------------- v2.41 视角可发现性 + 单屏文件夹筛选（AU-01 / AU-02） ------------------- */
+
+test('源级：v2.41 41.1 禁用「本篇」点击有 toast 引导，且不用 enabled(false) 吞事件（AU-01）', () => {
+  // 统一入口存在，禁用态拦截 toast、启用态走纯切换。
+  assert.ok(/private onFocusChipClick\(key: string, enabled: boolean\): void \{[\s\S]*?if \(!enabled\) \{[\s\S]*?promptAction\.showToast\(\{ message: '请先打开一篇笔记，再查看以该笔记为中心的图谱' \}\);/.test(pageSource),
+    'onFocusChipClick 禁用态必须弹静态引导 toast（文案不含笔记内容，守硬约束 16）');
+  const handlerBody = pageSource.match(/private onFocusChipClick\(key: string, enabled: boolean\): void \{([\s\S]*?)\n  \}/);
+  assert.ok(handlerBody && /this\.switchFocus\(key\);/.test(handlerBody[1]), '启用态应继续调用 switchFocus');
+  assert.ok(pageSource.includes("import { promptAction } from '@kit.ArkUI';"), 'promptAction 应显式 import');
+  // 关键修复：禁用组件在 ArkUI 不派发 onClick，会让 toast 永远不触发——FocusChip 不得再用 .enabled(false)。
+  const chipStart = pageSource.indexOf('FocusChip(label: string, key: string, enabled: boolean)');
+  assert.ok(chipStart >= 0, 'FocusChip 构建器缺失');
+  const chipBody = pageSource.slice(chipStart, pageSource.indexOf('FocusChips() {', chipStart));
+  assert.ok(!/\.enabled\(enabled\)/.test(chipBody), 'FocusChip 不得用 .enabled(enabled)（禁用态不派发 onClick，toast 无法触发）');
+  assert.ok(/\.opacity\(enabled \? 1 : 0\.4\)/.test(chipBody), '禁用视觉应只靠 opacity 表达');
+  assert.ok(/this\.onFocusChipClick\(key, enabled\)/.test(chipBody), '点击必须统一走 onFocusChipClick，不直接内联 switchFocus');
+  // switchFocus 保持纯切换、不得弹 toast（详情卡「以此为中心」复用路径不命中禁用态）。
+  const switchBody = pageSource.match(/private switchFocus\(key: string\): void \{([\s\S]*?)\n  \}/);
+  assert.ok(switchBody && !switchBody[1].includes('promptAction'), 'switchFocus 不得包含 toast');
+  // 无障碍文案保留禁用引导。
+  assert.ok(chipBody.includes('，请先打开一篇笔记'), '禁用态应有读屏引导文案');
+});
+
+test('源级：v2.41 41.2 文件夹图例单屏渲染，缩略图单屏守卫保持不动（AU-02）', () => {
+  // 旧守卫 `!this.singleScreen && this.legendFolders.length > 0` 必须消失。
+  assert.ok(!/!this\.singleScreen && this\.legendFolders\.length > 0/.test(pageSource),
+    '文件夹图例不得再被 singleScreen 整体隐藏（单屏用户反馈 filter 不能动的根因）');
+  assert.ok(/if \(this\.legendFolders\.length > 0\) \{/.test(pageSource),
+    '空文件夹守卫保留：单屏 / 宽屏共用同一套 LegendChip 与 hiddenFolders');
+  // 缩略图 + 缩放轨道的单屏信息密度守卫是 v2.13 刻意决策，本版不扩大，必须原样保留。
+  assert.ok(/if \(this\.toolsOpen && !this\.singleScreen\) \{/.test(pageSource),
+    'MinimapAndZoom 的 singleScreen 守卫不得被本版误删');
+  // 面板改 Scroll 防单屏内容超高，Edges 定位与面板宽度不变。
+  assert.ok(/\.constraintSize\(\{ maxHeight: '60%' \}\)[\s\S]*?\.edgeEffect\(EdgeEffect\.Spring\)[\s\S]*?\.scrollBar\(BarState\.Off\)/.test(pageSource),
+    '选项面板应用 Scroll + 60% 高度约束 + Spring 回弹 + 隐藏滚动条');
+  assert.ok(/\.position\(\{ left: Space\.s4, bottom: Space\.s4 \+ Graph\.floatBtn \+ Space\.s2 \}\)/.test(pageSource),
+    '面板 Edges 定位（left s4 / 底边距 floatBtn+s2）不得改变');
+});
+
+test('源级：v2.41 图谱红线不回归 —— 零 hilog / 零埋点，promptAction 不属于埋点（硬约束 16）', () => {
+  assert.ok(!pageSource.includes('hilog'), '图谱页面不得写日志');
+  assert.ok(!pageSource.includes('hiAppEvent'), '图谱页面不得埋点');
+});

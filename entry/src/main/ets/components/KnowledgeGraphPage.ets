@@ -28,6 +28,7 @@ import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
+import { promptAction } from '@kit.ArkUI';
 
 /** 装饰星点（占屏比例坐标，加载时一次生成，不持久化）。 */
 interface GraphStar {
@@ -881,6 +882,19 @@ export struct KnowledgeGraphPage {
         return;
       }
     }
+  }
+
+  /**
+   * v2.41：视角 chip 统一点击入口。禁用态（仅「本篇」且无中心笔记）不再静默无响应，
+   * 给静态引导 toast——toast 文案不含任何笔记信息 / 文件名 / 路径（硬约束 16）。
+   * switchFocus 保持纯切换、不弹 toast，供详情卡「以此为中心」等复用路径直接调用。
+   */
+  private onFocusChipClick(key: string, enabled: boolean): void {
+    if (!enabled) {
+      promptAction.showToast({ message: '请先打开一篇笔记，再查看以该笔记为中心的图谱' });
+      return;
+    }
+    this.switchFocus(key);
   }
 
   private switchFocus(key: string): void {
@@ -1792,9 +1806,11 @@ export struct KnowledgeGraphPage {
       .borderRadius(Radius.full)
       .backgroundColor(this.uiChipBg(this.viewFocus === key))
       .opacity(enabled ? 1 : 0.4)
-      .enabled(enabled)
-      .accessibilityText(label + (this.viewFocus === key ? '，已选中' : ''))
-      .onClick((): void => { this.switchFocus(key); })
+      // v2.41 41.1：不能用 .enabled(false)——禁用态组件不派发 onClick，点击就彻底无反馈；
+      // 保留点击能力，在 onFocusChipClick 里拦截并 toast 引导。视觉禁用靠 opacity，语义靠无障碍文案。
+      .accessibilityText(label + (this.viewFocus === key ? '，已选中' : '')
+        + (enabled ? '' : '，请先打开一篇笔记'))
+      .onClick((): void => { this.onFocusChipClick(key, enabled); })
   }
 
   @Builder
@@ -2102,51 +2118,62 @@ export struct KnowledgeGraphPage {
   @Builder
   OptionsAndLegend() {
     if (this.toolsOpen) {
-      Column({ space: Space.s2 }) {
-        Column({ space: Space.s1 }) {
-          if (this.viewFocus === 'local') {
-            Row({ space: Space.s2 }) {
-              Text('深度')
-                .fontSize(FontSize.caption)
-                .fontColor(this.uiMuted())
-              this.DepthChip('1', 1)
-              this.DepthChip('2', 2)
-            }
-            .width('100%')
-            .height(Graph.controlH)
-            .alignItems(VerticalAlign.Center)
-          }
-          this.OptionRow('孤立笔记', 'orphans')
-          this.OptionRow('全部标题', 'labels')
-          this.OptionRow('星图外观', 'cosmos')
-          this.ReplayRow()
-        }
-        .width('100%')
-        .padding(Space.s3)
-        .borderRadius(Radius.card)
-        .backgroundColor(this.uiFloat())
-        .border({ width: 1, color: this.uiLine() })
-        if (!this.singleScreen && this.legendFolders.length > 0) {
-          Column({ space: Space.s2 }) {
-            Text('文件夹')
-              .fontSize(FontSize.caption)
-              .fontColor(this.uiMuted())
+      // v2.41：单屏补齐文件夹图例后内容可能超高，外层限高 60% 并可滚动（Spring 回弹），
+      // 底部 Edges 定位不变，几何上仍与左下「显示选项」按钮、右下缩放轨道零重叠。
+      Scroll() {
+        Column({ space: Space.s2 }) {
+          Column({ space: Space.s1 }) {
+            if (this.viewFocus === 'local') {
+              Row({ space: Space.s2 }) {
+                Text('深度')
+                  .fontSize(FontSize.caption)
+                  .fontColor(this.uiMuted())
+                this.DepthChip('1', 1)
+                this.DepthChip('2', 2)
+              }
               .width('100%')
-            Flex({ wrap: FlexWrap.Wrap }) {
-              ForEach(this.legendFolders, (folder: string) => {
-                this.LegendChip(folder)
-              }, (folder: string): string => 'legend-' + folder)
+              .height(Graph.controlH)
+              .alignItems(VerticalAlign.Center)
             }
-            .width('100%')
+            this.OptionRow('孤立笔记', 'orphans')
+            this.OptionRow('全部标题', 'labels')
+            this.OptionRow('星图外观', 'cosmos')
+            this.ReplayRow()
           }
           .width('100%')
           .padding(Space.s3)
           .borderRadius(Radius.card)
           .backgroundColor(this.uiFloat())
           .border({ width: 1, color: this.uiLine() })
+          // v2.41：文件夹图例单屏同样渲染（原 !this.singleScreen 守卫视单屏用户无法按文件夹筛选，
+          // 用户反馈「全库 filter 不能动」的根因之一）；空文件夹守卫保留，单屏/宽屏共用同一套
+          // LegendChip / toggleFolder / hiddenFolders。
+          if (this.legendFolders.length > 0) {
+            Column({ space: Space.s2 }) {
+              Text('文件夹')
+                .fontSize(FontSize.caption)
+                .fontColor(this.uiMuted())
+                .width('100%')
+              Flex({ wrap: FlexWrap.Wrap }) {
+                ForEach(this.legendFolders, (folder: string) => {
+                  this.LegendChip(folder)
+                }, (folder: string): string => 'legend-' + folder)
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding(Space.s3)
+            .borderRadius(Radius.card)
+            .backgroundColor(this.uiFloat())
+            .border({ width: 1, color: this.uiLine() })
+          }
         }
+        .width(Graph.optionW)
       }
       .width(Graph.optionW)
+      .constraintSize({ maxHeight: '60%' })
+      .edgeEffect(EdgeEffect.Spring)
+      .scrollBar(BarState.Off)
       // v2.28：position 与 offset 同用时 offset 被忽略（api_notes L 组），改用 Edges 按底边距定位，
       // 底边距 = 按钮区(s4+floatBtn) + s2 间隙，几何上保证面板与齿轮按钮永不重叠
       .position({ left: Space.s4, bottom: Space.s4 + Graph.floatBtn + Space.s2 })

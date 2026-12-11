@@ -117,7 +117,8 @@ function fixture(initial = {}) {
       querySelectorAll() { return []; },
       // v2.37：renderGraphChrome 把文件夹按钮渲染进 .graph-legend-chips 子容器，桩返回带 innerHTML/querySelectorAll 的最小元素。
       querySelector() { return get('graphLegendChips'); },
-      setAttribute(k, v) { this.attrs[k] = v; },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
       focus() {},
       addEventListener() {},
     });
@@ -527,4 +528,59 @@ test('note pane menus open the graph centered on that pane note', () => {
   assert.equal(f.run('graphFocus'), 'local', 'opens in 本篇 perspective');
   assert.equal(f.run('graphCenter'), 'b', 'the pane note is the BFS center');
   assert.equal(f.run('graphOpen'), true);
+});
+
+/* ------------------- v2.41 视角可发现性 + 单屏文件夹筛选（AU-01 / AU-02） ------------------- */
+
+test('v2.41 AU-01：禁用「本篇」不使用 disabled 属性，改 aria-disabled + toast 引导', () => {
+  // setGraphFocus 不再写 .disabled（禁用按钮浏览器不派发 click，toast 永远不触发）。
+  assert.doesNotMatch(html, /\$\('graphLocalTab'\)\.disabled\s*=/,
+    'graphLocalTab 不得再设置 disabled 属性（否则 click 被浏览器吞掉，无引导反馈）');
+  assert.match(html, /\$\('graphLocalTab'\)\.setAttribute\('aria-disabled',String\(!activeNoteId\(\)&&!graphCenter\)\)/,
+    '禁用语义改用 aria-disabled 表达');
+  assert.match(html, /#graphLocalTab\[aria-disabled="true"\]\{opacity:\.45;cursor:default\}/,
+    '禁用视觉由 aria-disabled CSS 提供（opacity/cursor，token 风格无散写色值）');
+  // 点击接线：禁用态 toast 且不切换；启用态走 setGraphFocus。
+  const bindMatch = html.match(/\$\('graphLocalTab'\)\.onclick=\(\)=>\{([\s\S]*?)\};\$\('graphPage'\)/);
+  assert.ok(bindMatch, 'graphLocalTab onclick 接线存在');
+  assert.match(bindMatch[1], /getAttribute\('aria-disabled'\)==='true'/, '点击先判 aria-disabled');
+  assert.match(bindMatch[1], /toast\('请先打开一篇笔记，再查看以该笔记为中心的图谱',false\)/, '禁用态弹与原生同文案的引导 toast');
+
+  // 行为：无中心笔记时 aria-disabled=true，点击处理器只 toast 不切视角。
+  const f = fixture();
+  f.context.toastCalls = [];
+  f.context.toast = (text) => { f.context.toastCalls.push(text); };
+  f.run("current='';graphCenter='';setGraphFocus('global',false)");
+  assert.equal(f.get('graphLocalTab').getAttribute('aria-disabled'), 'true', '无当前笔记时标记禁用语义');
+  // 处理器体含顶层 return，vm 里包成 IIFE 执行。
+  f.run('(function(){' + bindMatch[1] + '})()');
+  assert.equal(f.context.toastCalls.length, 1, '禁用态点击应触发一次 toast');
+  assert.match(f.context.toastCalls[0], /请先打开一篇笔记/);
+  assert.equal(f.run('graphFocus'), 'global', '禁用态点击不得切到 local');
+
+  // 有当前笔记时 aria-disabled=false，同一点击表达式放行 setGraphFocus。
+  f.run("current='a';setGraphFocus('global',false)");
+  assert.equal(f.get('graphLocalTab').getAttribute('aria-disabled'), 'false', '有笔记时取消禁用语义');
+  f.run('(function(){' + bindMatch[1] + '})()');
+  assert.equal(f.run('graphFocus'), 'local', '启用态点击应切到 local 视角');
+  assert.equal(f.context.toastCalls.length, 1, '启用态点击不弹 toast');
+});
+
+test('v2.41 AU-02：phone 态不再无条件隐藏文件夹图例，tools-open 时随筛选面板展开', () => {
+  // 两条旧的 phone display:none 规则必须消失。
+  assert.doesNotMatch(html, /\.window\.phone \.graph-legend\{display:none\}/,
+    '旧的 phone 无条件隐藏图例规则应删除');
+  assert.doesNotMatch(html, /\.window\.phone \.cosmos\.tools-open \.graph-legend\{display:none\}/,
+    '旧的 phone 星图展开态隐藏图例规则应删除');
+  // 星图（cosmos）显隐仍由既有规则接管：默认隐藏、tools-open 展开。
+  assert.match(html, /\.cosmos \.graph-filters,\.cosmos \.graph-legend,\.cosmos \.graph-minimap\{display:none\}/,
+    '星图外观下图例默认隐藏规则保留');
+  assert.match(html, /\.cosmos\.tools-open \.graph-legend\{display:flex;/,
+    '星图外观展开显示选项时图例 flex 可见');
+  // phone 仅保留宽度约束，不再 display:none。
+  assert.match(html, /\.window\.phone \.graph-legend\{max-width:calc\(100% - var\(--s16\) \* 1\.4\)\}/,
+    'phone 图例保留窄屏 max-width 约束');
+  // 简洁外观（非 cosmos）图例本就常显：graphLegend DOM 与 chips 渲染链不变。
+  assert.match(html, /id="graphLegend" role="group" aria-label="按文件夹筛选"/);
+  assert.match(html, /function renderGraphChrome\(full\)\{[\s\S]*?data-graph-folder/);
 });

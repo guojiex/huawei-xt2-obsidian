@@ -800,6 +800,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AT-01 | 服务层新增纯函数 `KnowledgeGraphService.isFilterEmptying(filter)`（hiddenFolders 非空或 showOrphans=false 即真，与数据解耦）；`KnowledgeGraphPage.StageMessage` 的筛选致空分支（viewNoteCount===0 且 fullData 非空）加胶囊按钮 `graph-filter-reset`「重置显示筛选」，`resetGraphFilters()` 清空 hiddenFolders、孤立开关复位 true 后 `applyFilters(false)`；库无笔记 / 加载中 / 失败三态不显示按钮；视角深度搜索外观等其余状态不重置，token only 不引新 API | ✅ 已实现 · [v2.40](releases/v2.40/需求文档.md)（40.1/40.2，XT2 真机验收待用户） |
 | AT-02 | 原型 `index.html` 同步 `graphResetFilters()` 与 `.graph-empty-reset` 按钮（仅筛选致空出现）；`test_knowledge_graph.mjs` 加纯函数用例与源码断言、`test_prototype_graph.mjs` 加原型契约断言；全仓 Node 回归零新增失败、签名 HAP 构建通过 | ✅ 已实现 · [v2.40](releases/v2.40/需求文档.md)（40.3/40.4，全仓 1976 测 18 败与基线逐名一致） |
 
+## AU. 知识图谱视角可发现性与单屏文件夹筛选（2026-12-11）
+
+背景：v2.40 交付后用户追问「所以现在我没有选笔记的话，进来之后filter直接不能动了。这个全库到底是什么意思？？？」。排查确认两个独立缺陷：① 顶栏「全库 / 本篇」是视角分段而非 filter——「本篇」在未打开笔记时被 `FocusChip` 的 `.enabled(false)` 置灰（`KnowledgeGraphPage.ets:1804`），点击进 `switchFocus` 后静默 `return`（:890-892），零反馈，用户不知道为什么不能动；② 真正会按文件夹整组剔除节点的文件夹图例在单屏被整段隐藏——`OptionsAndLegend` 卡片守卫 `!this.singleScreen && legendFolders.length > 0`（:2129）叠加原型两条 phone CSS（`index.html:392`/`:489`），单屏用户能改的只剩孤立开关。视角语义：全库=整个知识库全部笔记的双链网络图（应用菜单入口默认、不预选节点）；本篇=以当前/选中笔记为中心、深度 1/2 BFS 裁剪的邻域图，必须先有中心笔记。用户拍板修复，独立开 v2.41。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AU-01 | `KnowledgeGraphPage.ets` 引入 `promptAction.showToast`（页面首个 @kit import，全仓既有范式非新 API）；`FocusChip.onClick` 改统一入口 `onFocusChipClick(key)`，disabled 态（仅「本篇」且无中心笔记）弹静态引导 toast「请先打开一篇笔记，再查看以该笔记为中心的图谱」并 return，enabled 态维持 switchFocus；switchFocus 保持纯切换不弹 toast；禁用 chip 补无障碍后缀；「全库」恒可用、视觉零改动；不引笔记内容/文件名/路径进 toast（硬约束 16） | ✅ 已实现 · [v2.41](releases/v2.41/需求文档.md)（41.1，真机验收待用户；关键修正：`.enabled(false)` 会吞 onClick，改为 opacity 视觉禁用 + 统一入口拦截） |
+| AU-02 | `OptionsAndLegend` 去掉文件夹卡片的 `!this.singleScreen` 守卫（`legendFolders.length>0` 守卫保留），单屏/宽屏共用同一套 LegendChip/toggleFolder/hiddenFolders，不新写控件；单屏面板几何复核防溢出/防与缩放轨道重叠，必要时加 maxHeight+滚动；缩略图 singleScreen 守卫不动；v2.40 致空重置按钮单屏链路随之打通 | ✅ 已实现 · [v2.41](releases/v2.41/需求文档.md)（41.2，面板外层改 Scroll + maxHeight 60% 防溢出） |
+| AU-03 | 原型收窄 phone 态两条 `.graph-legend{display:none}` 规则使 tools-open 时图例可见（非 tools-open 仍隐藏）；graphLocalTab 禁用态补提示；`test_knowledge_graph.mjs` 加 onFocusChipClick/toast 文案/图例守卫移除/缩略图守卫保留/红线不扩大断言，`test_prototype_graph.mjs` 加 CSS 与提示接线断言；全仓 Node 回归与 HEAD `54ca1de8` 基线逐名比对零新增、签名 HAP 构建通过 | ✅ 已实现 · [v2.41](releases/v2.41/需求文档.md)（41.3/41.4，全仓 1981 测 18 败与基线逐名一致；原型禁用态同步由 disabled 改 aria-disabled，避免 click 被吞） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
