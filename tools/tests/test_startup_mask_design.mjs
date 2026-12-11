@@ -109,8 +109,9 @@ test('Index mounts the mask persistently and keeps the old plain cover removed (
   // 旧纯色遮罩（空 Column + bg_page + 空 onClick）不再出现
   assert.doesNotMatch(index,
     /if \(!this\.workspaceInitialRenderReady\) \{\s*\n\s*Column\(\) \{\}/);
-  // 常驻挂载 + ready 绑定；置位路径保持 initializeWorkspaceSession 内直接置 true
-  assert.match(index, /StartupMask\(\{ ready: this\.workspaceInitialRenderReady \}\)/);
+  // 常驻挂载 + ready 绑定（v2.43 起冷启动实例额外带 onColdStartSkip，允许跨行）；
+  // 置位路径保持 initializeWorkspaceSession 内直接置 true
+  assert.match(index, /StartupMask\(\{\s*ready: this\.workspaceInitialRenderReady,/);
   assert.match(index, /this\.workspaceInitialRenderReady = true;/);
 });
 
@@ -346,4 +347,24 @@ test('v2.22 cold-start tap exits immediately regardless of ready (2026-12-05 use
   assert.match(mask, /clearTimeout\(this\.exitTimer\);\s*\n\s*this\.exitTimer = -1;/);
   // 既有自然退出路径（就绪 + 编排播完才淡出）零变化
   assert.match(mask, /Math\.max\(this\.holdMs - elapsed, 0\)/);
+});
+
+test('v2.43 cold-start tap notifies the host to mount workspace Webs early', () => {
+  // StartupMask 新增冷启动跳过回调 prop，默认空函数，屏保 onExit 语义保持独立
+  assert.match(mask, /onColdStartSkip: \(\) => void = \(\): void => \{\};/);
+  assert.match(mask, /onExit: \(\) => void = \(\): void => \{\};/);
+  // 仅冷启动点击分支触发：在 screenSaver 分支 return 之后、startExit 之前同步调用
+  const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
+  const saverBranch = onClickBlock.indexOf('this.exitScreenSaver();');
+  const skipHook = onClickBlock.indexOf('this.onColdStartSkip();');
+  const startExitCall = onClickBlock.indexOf('this.startExit();');
+  assert.ok(saverBranch >= 0 && skipHook >= 0 && startExitCall > skipHook,
+    'onColdStartSkip must run on the cold-start branch before startExit');
+  assert.ok(saverBranch < onClickBlock.indexOf('return;'), 'screen saver branch returns before the cold-start hook');
+  // 自然淡出路径（onReadyChange → startExit）不触发跳过回调
+  const readyHandler = mask.match(/private onReadyChange\(\): void \{[\s\S]*?\n  \}/)[0];
+  assert.ok(!readyHandler.includes('onColdStartSkip'), 'natural fade-out must not invoke the skip hook');
+  // 屏保退出路径同样不触发跳过回调，只走 onExit
+  const saverExit = mask.match(/private exitScreenSaver\(\): void \{[\s\S]*?\n  \}/)[0];
+  assert.ok(!saverExit.includes('onColdStartSkip'), 'screen saver exit must not invoke the skip hook');
 });

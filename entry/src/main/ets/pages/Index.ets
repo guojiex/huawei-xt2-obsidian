@@ -9298,7 +9298,12 @@ struct Index {
           .height('100%')
       }
       // v1.41 启动页品牌遮罩：常驻挂载，ready 后组件内部 240ms 淡出并隐藏。
-      StartupMask({ ready: this.workspaceInitialRenderReady })
+      // v2.43：冷启动点击跳过即提前挂载工作区 Web（mountWorkspaceWebs 幂等，
+      // 自然淡出路径不触发该回调，延迟挂载对未点击用户零变化）。
+      StartupMask({
+        ready: this.workspaceInitialRenderReady,
+        onColdStartSkip: (): void => { this.mountWorkspaceWebs(); }
+      })
       // v1.65 65.2：屏保 / 台历覆盖层。条件渲染，退出即销毁并清理全部定时器 / 循环。
       if (this.screenSaverOpen) {
         StartupMask({

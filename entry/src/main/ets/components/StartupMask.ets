@@ -9,6 +9,8 @@
  * 就绪且编排播完才 240ms 淡出并隐藏，入场不被提前打断。
  * v2.22：冷启动点击立即 240ms 淡出，不等 ready（2026-12-05 用户改口径，推翻首版
  * 「未就绪只记跳过意图、就绪即退」）——点击揭开的是恢复中的工作区，恢复完成后内容自行填充。
+ * v2.43：冷启动点击同时经 onColdStartSkip 通知宿主提前挂载工作区 Web（延迟挂载仅对
+ * 未点击的自然淡出路径保留），消除跳过后等待固定 1500ms 挂载的空窗。
  * reduceMotion：直接呈现终态、退出直接切换；系统偏好读取仍未核实（api_notes U1），由宿主传入。
  * v1.65：screenSaver=true 时同一套视觉常驻为屏保 / 台历——不自动淡出、按配置间隔轮换名言、
  * 点击任意处淡出后回调 onExit；默认 false 保持冷启动路径零改动。
@@ -85,6 +87,14 @@ export struct StartupMask {
   @Prop quoteIntervalMs: number = ScreenSaver.defaultIntervalMs;
   /** 屏保点击退出：组件内淡出完成后回调，由宿主卸载覆盖层。 */
   onExit: () => void = (): void => {};
+  /**
+   * 冷启动点击跳过（v2.43 性能修复）：仅冷启动根 onClick 分支触发，先于 startExit 的
+   * 240ms 淡出同步回调一次，宿主据此提前挂载被延迟的工作区 Web——用户主动跳过即表达
+   * 「立即进入工作区」，此时首帧已提交，不再受 WMS 首帧等待约束。
+   * 自然淡出（onReadyChange → startExit）与屏保退出（exitScreenSaver → onExit）均不触发，
+   * 两条既有路径零改动。
+   */
+  onColdStartSkip: () => void = (): void => {};
   @State private maskOpacity: number = 1;
   @State private maskGone: boolean = false;
   @State private ambienceOn: boolean = true;
@@ -413,6 +423,9 @@ export struct StartupMask {
         this.exitScreenSaver();
         return;
       }
+      // v2.43：跳过即让宿主提前挂载工作区 Web，与淡出动画并行，省掉固定 1500ms 延迟挂载
+      // 的空窗（自然淡出路径不经此处，延迟挂载策略对未点击用户零变化）。
+      this.onColdStartSkip();
       this.startExit();
     })
   }

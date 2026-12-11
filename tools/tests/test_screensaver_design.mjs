@@ -36,9 +36,10 @@ test('65.2 screen saver is a conditional full-screen overlay; cold-start mask st
   assert.match(index, /ready: false,/);
   assert.match(index, /quoteIntervalMs: this\.screenSaverIntervalMs,/);
   assert.match(index, /onExit: \(\): void => \{ this\.closeScreenSaver\(\); \}/);
-  // v1.41 41.4 常驻挂载语句保持原样，屏保不替换冷启动遮罩
-  assert.match(index, /StartupMask\(\{ ready: this\.workspaceInitialRenderReady \}\)/);
-  const coldAt = index.indexOf('StartupMask({ ready: this.workspaceInitialRenderReady })');
+  // v1.41 41.4 冷启动遮罩常驻挂载（v2.43 起带 onColdStartSkip，允许跨行），屏保不替换它
+  const coldMaskMatch = index.match(/StartupMask\(\{\s*ready: this\.workspaceInitialRenderReady,/);
+  assert.ok(coldMaskMatch !== null, 'cold-start StartupMask stays mounted with ready binding');
+  const coldAt = coldMaskMatch.index;
   const saverAt = index.indexOf('if (this.screenSaverOpen)');
   assert.ok(saverAt > coldAt, 'screen saver overlay must be above the cold-start mask in the Stack');
   assert.match(index, /private closeScreenSaver\(\): void \{/);

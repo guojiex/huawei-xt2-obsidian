@@ -130,7 +130,8 @@ test('the workspace is covered until restoration completes, without a second loa
   const buildEnd = indexSource.indexOf('\n  /**', buildStart);
   assert.ok(buildStart >= 0 && buildEnd > buildStart, 'could not find Index.build');
   const buildSource = indexSource.slice(buildStart, buildEnd);
-  assert.match(buildSource, /StartupMask\(\{ ready: this\.workspaceInitialRenderReady \}\)/);
+  // v2.43 起冷启动 StartupMask 额外携带 onColdStartSkip，断言放宽为跨行匹配
+  assert.match(buildSource, /StartupMask\(\{\s*ready: this\.workspaceInitialRenderReady,/);
   assert.doesNotMatch(buildSource, /正在恢复工作区|正在加载笔记/);
 });
 
@@ -217,4 +218,34 @@ test('native change messages are accepted only for the current editor document r
   const branch = editorSource.slice(changeBranchStart, changeBranchEnd);
   assert.match(branch, /isCurrentDocumentRevision\(msg\['revision'\] as number\)/);
   assert.match(branch, /this\.onChange\(\(msg\['len'\] as number\) \?\? 0\)/);
+});
+
+test('v2.43 cold-start skip and the delay timer share one idempotent workspace-Web mount entry', () => {
+  // 唯一幂等挂载入口：已挂载直接返回；否则先清未到点定时器再置位，保证两条路径互斥
+  const mountStart = indexSource.indexOf('  private mountWorkspaceWebs(): void {');
+  assert.ok(mountStart >= 0, 'mountWorkspaceWebs entry must exist');
+  const mountEnd = indexSource.indexOf('\n  aboutToDisappear()', mountStart);
+  const mountBody = indexSource.slice(mountStart, mountEnd);
+  assert.match(mountBody, /if \(this\.workspaceWebsMounted\) \{\s*return;\s*\}/);
+  assert.match(mountBody, /if \(this\.workspaceWebMountTimer >= 0\) \{[\s\S]*?clearTimeout\(this\.workspaceWebMountTimer\);/);
+  assert.match(mountBody, /this\.workspaceWebsMounted = true;/);
+
+  // 延迟定时器到点只调用同一个入口，不再自行置位（旧的直接置 true 路径已删除）
+  const timerStart = indexSource.indexOf('this.workspaceWebMountTimer = setTimeout');
+  assert.ok(timerStart >= 0);
+  const timerBlock = indexSource.slice(timerStart, indexSource.indexOf('}, WORKSPACE_WEB_MOUNT_DELAY_MS);', timerStart));
+  assert.match(timerBlock, /this\.mountWorkspaceWebs\(\);/);
+  assert.doesNotMatch(timerBlock, /this\.workspaceWebsMounted = true;/);
+
+  // 冷启动 StartupMask 接上跳过回调；屏保实例不携带该回调
+  const skipWiring = indexSource.indexOf('onColdStartSkip: (): void => { this.mountWorkspaceWebs(); }');
+  assert.ok(skipWiring >= 0, 'cold-start mask must forward skip to mountWorkspaceWebs');
+  // 先定位 screenSaver: true 再回溯到所属 StartupMask 块，避免跨块匹配到冷启动实例
+  const saverPropAt = indexSource.indexOf('screenSaver: true,');
+  assert.ok(saverPropAt >= 0, 'screen saver StartupMask must exist');
+  const saverBlockStart = indexSource.lastIndexOf('StartupMask({', saverPropAt);
+  const saverBlockEnd = indexSource.indexOf('})', saverPropAt);
+  const saverBlock = indexSource.slice(saverBlockStart, saverBlockEnd);
+  assert.ok(!saverBlock.includes('onColdStartSkip'),
+    'screen saver mask must not receive the cold-start skip callback');
 });
