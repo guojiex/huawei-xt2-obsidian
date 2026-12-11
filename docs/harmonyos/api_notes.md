@@ -3651,3 +3651,23 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 同族区分（同一 W3C 风格，canvas.d.ts 内均为字符串联合，非枚举）：`CanvasLineJoin = "miter"|"round"|"bevel"`、`CanvasTextAlign = "left"|"right"|"center"|"start"|"end"`、`CanvasTextBaseline`、`CanvasDirection` 等；在 Canvas 上下文上写这些属性一律用字符串，不要凭组件层枚举名猜（硬约束 18 的又一实例：同名概念两套类型）。
 - 实测修复：`KnowledgeGraphPage.ets` 热边分支 `ctx.lineCap = 'round'`（反链点线）/ `'butt'`（出链实线与复位）后 BUILD SUCCESSFUL。
 - ❓ 待真机：圆头在 2.6px 细点线（dash `.001/.03` 比例制）下的实际点形观感、与 Butt 实线流的视觉差异，XT2 随 35.5 验收目视。
+
+## AX 组：ArkWeb 内核预热 `WebviewController.initializeWebEngine()`（2026-12-11，冷启动性能优化 §8，本机 API 26 SDK 声明核对）
+
+> 背景：v2.43 让跳过启动页即提前挂载工作区 Web（§7），但首个 NWeb 创建时才付的 ArkWeb 内核 DLL 加载 + 全局初始化（冷启动文档 §1 实测内核初始化 + 渲染进程 fork 合计约 1.5s）仍在点击之后。核对本机 DevEco Studio SDK `26.0.0.105` 的 `sdk/default/openharmony/ets/api/@ohos.web.webview.d.ts`，找官方的内核预加载入口。
+
+### AX1 ✅ 静态方法签名、起始版本与三条 JSDoc 硬约束
+
+- 归属：`declare namespace webview` 内 `class WebviewController`（d.ts:2744）的**静态方法** `static initializeWebEngine(): void`（d.ts:2765）。工程侧 `import { webview } from '@kit.ArkWeb'`（`@kit.ArkWeb.d.ts` 仅 `import webview from '@ohos.web.webview'; export { webview };`），调用形式固定为 `webview.WebviewController.initializeWebEngine()`。
+- 起始版本：**@since 9**（atomicservice @since 11），API 26 下限内可用，无版本解禁问题。
+- JSDoc 原文三条约束：①「Loads the DLL file of the web engine. This API can be called before the Web component is initialized to improve the startup performance. The frequently visited websites are automatically pre-connected.」②「**cannot be called in an asynchronous thread. Otherwise, the system breaks down.**」——只能主线程调，进 TaskPool / Worker 会崩；③「takes effect globally and needs to be called only once in an application lifecycle.」——全局一次。
+- 落点：`EntryAbility.onWindowStageCreate` 在 `windowStage.loadContent(...)` 之后用主线程 `setTimeout(0)` 进入 `preheatWebEngine()`，布尔守卫 `webEnginePreheatStarted` 保证一次，整体 try-catch（失败回退到建 Web 组件时内核自行初始化，不阻断启动）。不创建任何 Web 组件、不产生 surface，故不回退 §2 延迟挂载换来的首帧收益。
+
+### AX2 ✅ 同族两个静态 API 本仓不采用的理由（d.ts 同文件核对）
+
+- `WebviewController.setLazyInitializeWebEngine(lazy: boolean): void`（d.ts:1483，@since 22）：仅控制调 `CookieManager` 时是否延后内核初始化（lazy=true 时等 Web 组件创建或 `initializeWebEngine`）。本仓没有在 Web 组件创建前用 CookieManager 的链路，无需引入。
+- `WebviewController.prepareForPageLoad(url, preconnectable, numSockets): void`（d.ts:3843，@since 10）：网络预连接 / socket 预建，针对远端 URL。本仓编辑器 / 预览页面走 `resource://rawfile/` 本地协议（见 B 组 ArkWeb 跨域条目），无网络预连接收益，不采用。
+
+### AX3 ❓ 真机收益待复测
+
+- SDK 只声明「提升启动性能」，未给毫秒数。预热把多少内核初始化成本真正移出「点击跳过 → 内容可见」空窗，需 XT2 真机 SmartPerf / 体感复测；模拟器（x86_64）内核加载耗时不外推真机。该预热是独立可回退增量，删除 `preheatWebEngine` 调用即恢复 §7 行为。

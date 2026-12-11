@@ -1,6 +1,7 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { breakpointFromWidthVp } from '../model/Breakpoint';
 import { appThemeForColorMode } from '../common/AppTheme';
@@ -45,6 +46,11 @@ export default class EntryAbility extends UIAbility {
   private vaultRegistry: VaultRegistry | null = null;
   private externalVaultAuthorization: ExternalVaultAuthorizationService | null = null;
   private restoringExternalPermissions: boolean = false;
+  /**
+   * ArkWeb 内核预热一次性守卫（应用进程生命周期内只预热一次）。
+   * 详见 preheatWebEngine() 与冷启动性能优化文档 §8。
+   */
+  private webEnginePreheatStarted: boolean = false;
   /** onCreate 保留启动 Want —— 调试直达参数在这里面（见 resolveInitialPage）。 */
   private debugLaunchWant: Want | null = null;
   private colorModeObserverRegistered: boolean = false;
@@ -279,6 +285,46 @@ export default class EntryAbility extends UIAbility {
       hilog.info(DOMAIN, TAG, 'Succeeded in loading the content.');
     });
 
+    // 冷启动优化 §8：首帧路径已交出去，把 ArkWeb 内核 DLL 预加载安排到下一个主线程任务，
+    // 与启动遮罩展示并行。跳过启动页 / 1500ms 延迟挂载真正创建工作区 NWeb 时，内核已就绪，
+    // 省掉挂载后那段内核初始化的同步成本。setTimeout 回调仍在主线程，满足
+    // initializeWebEngine「禁止在异步线程调用」的约束（详见 preheatWebEngine）。
+    setTimeout((): void => {
+      this.preheatWebEngine();
+    }, 0);
+
+  }
+
+  /**
+   * 冷启动预热 ArkWeb 内核（2026-12-11，纯代码修复豁免，见冷启动性能优化文档 §8）。
+   *
+   * 背景：工作区 4 个 EditorWebView / PreviewWebView 在用户跳过启动页或 1500ms 延迟
+   * 到期时才真正创建 NWeb；而 ArkWeb 内核 DLL 加载 + 全局初始化是其后一段不可忽略的
+   * 同步成本（冷启动文档 §1 实测内核初始化 + 渲染进程 fork 合计约 1.5s）。
+   * `WebviewController.initializeWebEngine()`（SDK @ohos.web.webview.d.ts，@since 9，
+   * API 26 可用）在任何 Web 组件创建前预加载内核，把这部分成本从「点击/挂载之后」
+   * 挪到启动遮罩展示期间并行消化。
+   *
+   * 约束（SDK JSDoc 原文要求）：
+   * - 全局生效，一个应用生命周期只需调一次 —— 用 webEnginePreheatStarted 幂等；
+   * - 禁止在异步线程调用，否则系统崩溃 —— 本方法只经主线程 setTimeout 回调进入，
+   *   不进任何并发任务池，也不交给后台线程；
+   * - 预热失败不阻断启动：后续创建 Web 组件时内核仍会自行初始化，仅退回旧体感，
+   *   故整体 try-catch 兜底并记日志。
+   */
+  private preheatWebEngine(): void {
+    if (this.webEnginePreheatStarted) {
+      return;
+    }
+    this.webEnginePreheatStarted = true;
+    try {
+      webview.WebviewController.initializeWebEngine();
+      hilog.info(DOMAIN, TAG, '%{public}s', 'ArkWeb 内核预热完成');
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(DOMAIN, TAG, 'ArkWeb 内核预热失败 code=%{public}d，退回 Web 组件创建时自行初始化',
+        err.code);
+    }
   }
 
   onWindowStageDestroy(): void {
