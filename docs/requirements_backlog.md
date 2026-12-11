@@ -826,9 +826,9 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 
 | 编号 | 需求 | 分配 |
 | --- | --- | --- |
-| AW-01 | 原型 `docs/prototype/v2/index.html` 先改：topbar 水平内距恒 s1（含 phone 特化 line 93），图标字形 4+12=16px 落 K；pane-label 左内距 s3，seg 自带 s1 → 胶囊边框 12+4=16px 落 K；pane-note-title 保持 s4 零改动作 K 基准；原型测试加关键线推算断言 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.1） |
-| AW-02 | 原生 Index.ets：Appbar padding 左右由 workspaceGutter() 三分支改恒 Space.s1（字形落 18vp，与 K 的 2vp 残差=原生图标 20vp vs 原型 24px 既有尺寸差，栅格内最优、文档记录不硬凑）；PaneHead 左 padding 改 Space.s3（胶囊边框 16vp=K）、右保持 gutter；PaneTitle 零改动；workspaceGutter() 保留供 MarkdownFileOpenPage 独立表面；垂直方向与 v2.42 门控零改动 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.2） |
-| AW-03 | 原生测试断言新 padding 与关键线推算、MarkdownFileOpenPage 独立 gutter 断言不受影响；全仓 Node 与当前 HEAD 基线逐名比对零新增；签名 HAP 零 ArkTS error；XT2 dump 三表面左缘 16±2vp，双/三屏用户真机目测 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.3/44.4） |
+| AW-01 | 原型 `docs/prototype/v2/index.html` 先改：topbar 水平内距恒 s1（含 phone 特化 line 93），图标字形 4+12=16px 落 K；pane-label 左内距 s3，seg 自带 s1 → 胶囊边框 12+4=16px 落 K；pane-note-title 保持 s4 零改动作 K 基准；原型测试加关键线推算断言 | ✅ 已实现 · [v2.44](releases/v2.44/需求文档.md)（44.1，提交 89874407，test_prototype_keyline_alignment 4 测全绿） |
+| AW-02 | 原生 Index.ets：Appbar padding 左右由 workspaceGutter() 三分支改恒 Space.s1（字形落 18vp，与 K 的 2vp 残差=原生图标 20vp vs 原型 24px 既有尺寸差，栅格内最优、文档记录不硬凑）；PaneHead 左 padding 改 Space.s3（胶囊边框 16vp=K）、右保持 gutter；PaneTitle 零改动；workspaceGutter() 保留供 MarkdownFileOpenPage 独立表面；垂直方向与 v2.42 门控零改动 | ✅ 已实现 · [v2.44](releases/v2.44/需求文档.md)（44.2，提交 df5368c6） |
+| AW-03 | 原生测试断言新 padding 与关键线推算、MarkdownFileOpenPage 独立 gutter 断言不受影响；全仓 Node 与当前 HEAD 基线逐名比对零新增；签名 HAP 零 ArkTS error；XT2 dump 三表面左缘 16±2vp，双/三屏用户真机目测 | ✅ 已实现（本地+单屏真机）· [v2.44](releases/v2.44/需求文档.md)（44.3/44.4：2011 测 18 败与 stash 基线 2002 测 18 败逐名一致；HAP 已装机，dump 实测容器 4vp/文字 17vp/字形推算 18vp，差 ≤1vp；专业模式胶囊与双三屏待用户目测） |
 
 ## 待分配：安全与上架缺口（2026-11-02）
 
