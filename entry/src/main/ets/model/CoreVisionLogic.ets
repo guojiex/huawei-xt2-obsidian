@@ -5,7 +5,36 @@
  */
 import { OcrBlockInput, OcrLineInput } from './CoreVisionTypes';
 
+/**
+ * 视觉输入在进入系统 Kit 前被本地门槛拒绝时抛出的可分类错误。
+ * kind 为稳定机器码（UI 据此映射文案，不靠 message 字符串匹配）；
+ * 不携带文件名 / 路径 / 图片内容，符合硬约束 16 隐私红线。
+ */
+export class VisionInputError extends Error {
+  readonly kind: string;
+
+  constructor(kind: string, message: string) {
+    super(message);
+    this.name = 'VisionInputError';
+    this.kind = kind;
+  }
+}
+
+/** 本地门槛拒绝类错误的稳定 kind 值（超分：宽或高 ≥ 2048px / ≤ 16px，AQ3）。 */
+export const VISION_INPUT_KIND_SR_SIZE: string = 'sr_size_out_of_range';
+
 export class CoreVisionLogic {
+  /**
+   * 超分失败 → 用户可见文案映射。
+   * 尺寸门槛拒绝是确定性失败（重试无意义），给明确原因；其余系统失败保留可重试提示。
+   */
+  static superResFailureMessage(error: Object): string {
+    if (error instanceof VisionInputError && error.kind === VISION_INPUT_KIND_SR_SIZE) {
+      return '图片尺寸过大，增强仅支持边长 2048px 以内的图片';
+    }
+    return '增强失败，请重试';
+  }
+
   /**
    * textSearchImage 的 scope 约束：1-32 位、仅字母数字（AQ2）。
    * vaultId 形如 `vault-<ts>-<n>`，剥离非字母数字后 ≈ 20 位，格式固定可逆。

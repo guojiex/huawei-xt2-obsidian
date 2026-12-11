@@ -11,7 +11,7 @@ import { textRecognition, imageSuperResolution, textSearchImage, visionBase } fr
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { CoreVisionLogic, SerialTaskQueue } from './CoreVisionLogic';
+import { CoreVisionLogic, SerialTaskQueue, VisionInputError, VISION_INPUT_KIND_SR_SIZE } from './CoreVisionLogic';
 import { OcrBlockInput, OcrLineInput } from './CoreVisionTypes';
 
 export interface SuperResPreview {
@@ -122,7 +122,8 @@ export class CoreVisionService {
     try {
       const info: image.ImageInfo = await source.getImageInfo();
       if (!CoreVisionLogic.isSuperResEligible(info.size.width, info.size.height)) {
-        throw new Error('图片尺寸超出增强范围');
+        // 可分类的本地门槛拒绝（AQ3：16px < 宽/高 < 2048px），UI 据此给确定性提示而非「请重试」。
+        throw new VisionInputError(VISION_INPUT_KIND_SR_SIZE, '图片尺寸超出增强范围');
       }
       const decodingOptions: image.DecodingOptions = {
         desiredPixelFormat: image.PixelMapFormat.RGBA_8888

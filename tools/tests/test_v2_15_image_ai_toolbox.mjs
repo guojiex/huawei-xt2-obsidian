@@ -35,8 +35,9 @@ function loadVisionIndexSync({ fileTree, coreVisionService }) {
   return context.module.exports.VisionIndexSync;
 }
 
-const { CoreVisionLogic, SerialTaskQueue } =
-  loadModule('../../entry/src/main/ets/model/CoreVisionLogic.ets', ['CoreVisionLogic', 'SerialTaskQueue']);
+const { CoreVisionLogic, SerialTaskQueue, VisionInputError, VISION_INPUT_KIND_SR_SIZE } =
+  loadModule('../../entry/src/main/ets/model/CoreVisionLogic.ets',
+    ['CoreVisionLogic', 'SerialTaskQueue', 'VisionInputError', 'VISION_INPUT_KIND_SR_SIZE']);
 const { ImageReferenceScan } =
   loadModule('../../entry/src/main/ets/model/ImageReferenceScan.ets', ['ImageReferenceScan']);
 
@@ -62,6 +63,20 @@ test('ocr and super resolution size gates follow AQ1/AQ3 bounds', () => {
   assert.equal(CoreVisionLogic.isSuperResEligible(1024, 768), true);
   assert.equal(CoreVisionLogic.isSuperResEligible(2048, 768), false);
   assert.equal(CoreVisionLogic.isSuperResEligible(16, 768), false);
+});
+
+test('super resolution failure message distinguishes deterministic size rejection from retryable failures', () => {
+  const sizeError = new VisionInputError(VISION_INPUT_KIND_SR_SIZE, '图片尺寸超出增强范围');
+  assert.equal(sizeError instanceof VisionInputError, true);
+  assert.equal(sizeError.kind, VISION_INPUT_KIND_SR_SIZE);
+  const sizeMessage = CoreVisionLogic.superResFailureMessage(sizeError);
+  assert.match(sizeMessage, /2048/);
+  assert.doesNotMatch(sizeMessage, /重试/);
+  // 普通系统失败（1018700001 引擎异常等，无 VisionInputError 分类）保留可重试文案。
+  assert.equal(CoreVisionLogic.superResFailureMessage(new Error('boom')), '增强失败，请重试');
+  // 其他 kind 的 VisionInputError 也不误判为尺寸问题。
+  const other = new VisionInputError('other_kind', 'x');
+  assert.equal(CoreVisionLogic.superResFailureMessage(other), '增强失败，请重试');
 });
 
 test('serial queue keeps feature calls in order and survives failures', async () => {
@@ -271,6 +286,17 @@ test('vision failure listener and image tool callbacks are wired in Index.ets', 
     const occurrences = indexSource.split(callback).length - 1;
     assert.ok(occurrences >= 2, `${callback} must be wired on both preview panes`);
   }
+});
+
+test('web-viewer super resolution failure maps size rejection to a deterministic message', () => {
+  const handler = sliceMethod(indexSource, '  private async handleImageSuperResRequest(',
+    '\n  /**\n   * v2.15 15.3：确认保存增强结果');
+  assert.ok(handler.includes('error instanceof VisionInputError'),
+    'Web 查看器入口须识别 VisionInputError 本地门槛拒绝');
+  assert.ok(handler.includes('CoreVisionLogic.superResFailureMessage(error as Object)'),
+    '尺寸拒绝走统一文案映射（不含「重试」）');
+  assert.ok(handler.includes("'增强失败，原图未变化，可重试'"),
+    '系统 Kit 失败保留可重试提示');
 });
 
 const quickSwitcherSource = readSourceFile(new URL('../../entry/src/main/ets/components/QuickSwitcher.ets', import.meta.url));

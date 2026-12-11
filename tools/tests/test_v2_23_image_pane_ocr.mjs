@@ -67,6 +67,8 @@ test('v2.23 23.4: CoreVisionService 字节入口超分（与路径版共队列�
     /private static async enhanceFromSource\(source: image\.ImageSource,\s*\n\s*preferPng: boolean\): Promise<SuperResPreview> \{[\s\S]{0,1600}?pendingPixelMaps\.set\(pixelMapId, enhanced\)/)
   assert.ok(pipeline, '共用超分管线函数体可定位')
   assert.match(pipeline[0], /isSuperResEligible\(/, '管线保留尺寸门槛')
+  assert.match(pipeline[0], /throw new VisionInputError\(VISION_INPUT_KIND_SR_SIZE, '图片尺寸超出增强范围'\)/,
+    '尺寸门槛抛可分类 VisionInputError（UI 据此给确定性文案而非「请重试」）')
   assert.match(pipeline[0], /PixelMapFormat\.RGBA_8888/, '管线保留 RGBA_8888 解码')
   assert.match(pipeline[0], /ImageSRAnalyzer\.create\(\)/, '管线保留 analyzer create')
   assert.match(pipeline[0], /analyzer\.process\(request\)/, '管线保留 process')
@@ -121,7 +123,9 @@ test('v2.23 23.2: 工具行入口（防重入 + 失败通用文案 + 面板互�
   assert.ok(!paneView.includes('absolutePathFor'), '外部库不走绝对路径解析')
   assert.ok(!paneView.includes('vaultAbsolutePathFor'), '不借 Index 的绝对路径链路')
   assert.match(paneView, /promptAction\.showToast\(\{ message: '识别失败，请重试' \}\)/, 'OCR 失败通用文案')
-  assert.match(paneView, /promptAction\.showToast\(\{ message: '增强失败，请重试' \}\)/, '超分失败通用文案')
+  // 超分失败按错误类型映射文案：尺寸门槛拒绝（VisionInputError）给确定性原因，系统失败才提示重试。
+  assert.match(paneView, /CoreVisionLogic\.superResFailureMessage\(error as Object\)/, '超分失败文案走错误分类映射')
+  assert.match(paneView, /error instanceof VisionInputError \? error\.kind : ''/, 'hilog 记录 VisionInputError kind（错误码为空时仍可定位阶段）')
   // 工具面板互斥：开一个收另一个（增强预览保留在内存可重开）。
   assert.match(
     paneView,

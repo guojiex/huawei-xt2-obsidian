@@ -143,6 +143,7 @@ import { AgentConfigStore } from '../model/AgentConfigStore';
 import { SearchOutcome, TagCountRow } from '../model/SearchStore';
 import { CrossVaultSearchOutcome, CrossVaultSearchService } from '../model/CrossVaultSearchService';
 import { CoreVisionService, SuperResPreview } from '../model/CoreVisionService';
+import { CoreVisionLogic, VisionInputError } from '../model/CoreVisionLogic';
 import { VisionImageHit } from '../model/CoreVisionTypes';
 import { ImageReferenceScan } from '../model/ImageReferenceScan';
 import { VisionIndexSync } from '../model/VisionIndexSync';
@@ -7618,10 +7619,14 @@ struct Index {
       this.imageToolContexts.set(requestId,
         new ImageToolRequestContext(pane, vaultId, notePath, relPath, preview.pixelMapId));
       bridge.deliverImageSuperResResult(requestId, true, preview.dataUri, '');
-    } catch (_error) {
-      // 超时 / 失败：原图与引用零变化（增强结果未落盘），仅提示可重试。
-      bridge.deliverImageSuperResResult(requestId, false, '',
-        BridgeCodec.encode('增强失败，原图未变化，可重试'));
+    } catch (error) {
+      // 本地门槛拒绝（如边长 ≥ 2048px，VisionInputError）给确定性原因；
+      // 系统超时 / 引擎失败仍提示可重试。原图与引用零变化（增强结果未落盘）。
+      let message: string = '增强失败，原图未变化，可重试';
+      if (error instanceof VisionInputError) {
+        message = CoreVisionLogic.superResFailureMessage(error as Object);
+      }
+      bridge.deliverImageSuperResResult(requestId, false, '', BridgeCodec.encode(message));
     }
   }
 

@@ -28,6 +28,7 @@ import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { CoreVisionService, SuperResPreview } from '../model/CoreVisionService';
+import { CoreVisionLogic, VisionInputError } from '../model/CoreVisionLogic';
 import { NoteImageService } from '../model/NoteImageService';
 import { VisionIndexSync } from '../model/VisionIndexSync';
 import { Icon } from '../common/Icons';
@@ -222,10 +223,13 @@ export struct VaultImagePaneView {
       this.srPreview = preview;
       this.srPanelOpen = true;
     } catch (error) {
+      // 本地门槛拒绝（如边长 ≥ 2048px）是确定性失败，错误码为空——按 kind 记阶段并给明确文案；
+      // 系统 Kit 失败仍带数字错误码，保留可重试提示。隐私红线：不记文件名 / 路径（硬约束 16）。
       const err = error as BusinessError;
-      hilog.error(VIEW_DOMAIN, VIEW_TAG, '图片增强失败：%{public}d', err.code);
+      const kind: string = error instanceof VisionInputError ? error.kind : '';
+      hilog.error(VIEW_DOMAIN, VIEW_TAG, '图片增强失败：%{public}d %{public}s', err.code, kind);
       if (!this.disposed && this.relPath === requestRelPath) {
-        promptAction.showToast({ message: '增强失败，请重试' });
+        promptAction.showToast({ message: CoreVisionLogic.superResFailureMessage(error as Object) });
       }
     } finally {
       this.srRunning = false;
