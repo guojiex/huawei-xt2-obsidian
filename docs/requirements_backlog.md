@@ -830,6 +830,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AW-02 | 原生 Index.ets：Appbar padding 左右由 workspaceGutter() 三分支改恒 Space.s1（字形落 18vp，与 K 的 2vp 残差=原生图标 20vp vs 原型 24px 既有尺寸差，栅格内最优、文档记录不硬凑）；PaneHead 左 padding 改 Space.s3（胶囊边框 16vp=K）、右保持 gutter；PaneTitle 零改动；workspaceGutter() 保留供 MarkdownFileOpenPage 独立表面；垂直方向与 v2.42 门控零改动 | ✅ 已实现 · [v2.44](releases/v2.44/需求文档.md)（44.2，提交 df5368c6） |
 | AW-03 | 原生测试断言新 padding 与关键线推算、MarkdownFileOpenPage 独立 gutter 断言不受影响；全仓 Node 与当前 HEAD 基线逐名比对零新增；签名 HAP 零 ArkTS error；XT2 dump 三表面左缘 16±2vp，双/三屏用户真机目测 | ✅ 已实现（本地+单屏真机）· [v2.44](releases/v2.44/需求文档.md)（44.3/44.4：2011 测 18 败与 stash 基线 2002 测 18 败逐名一致；HAP 已装机，dump 实测容器 4vp/文字 17vp/字形推算 18vp，差 ≤1vp；专业模式胶囊与双三屏待用户目测） |
 
+## AX. 知识图谱空库隐藏视角分段（2026-12-11）
+
+背景：用户反馈（m09656，原话）「知识图谱，如果全库 filter没有笔记，就不要展示这个按钮啊」，经追问确认指顶栏右上角「全库 / 本篇」两个视角分段按钮（FocusChips）。现状：库本身一篇笔记都没有时，画布中央显示「当前知识库还没有笔记」空态，但顶栏「全库 / 本篇」分段仍无条件渲染——空库下「本篇」永远无中心笔记、「全库」也无图可看，两个分段都不产生任何可操作差异，属于无意义控件；文件夹图例本身已有 `legendFolders.length > 0` 守卫不会空显，用户所指非该卡片。用户同时确认隐藏范围：**仅库本身无笔记时隐藏**；用户自己把文件夹 / 孤立笔记全部筛掉的「筛选致空」态（显示「没有符合筛选的笔记」+「重置显示筛选」）不隐藏，因为还要靠顶栏与重置入口恢复。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AX-01 | 原型 `docs/prototype/v2/index.html`：空库（`graphData()` 全量 nodes 为 0）时给 `.graph-tabs`（#graphGlobalTab/#graphLocalTab 容器）加 `.hidden`，有节点即移除；筛选致空（full 有节点、subset 为 0）不隐藏；原型守护测试加显隐断言 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.1） |
+| AX-02 | 原生 KnowledgeGraphPage.ets：BarRow 中 `this.FocusChips()` 加空库守卫（`fullData !== null && fullData.nodes.length > 0` 才渲染），CosmosTopBar / PlainTopBar 两套顶栏经 BarRow 一处全覆盖；loading / loadFailed 态同按无数据处理不显示；筛选致空（viewNoteCount===0 但 fullData 有节点）分段保留；FocusChip / onFocusChipClick / toast 引导逻辑零改动 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.2） |
+| AX-03 | 测试：test_prototype_graph.mjs 加空库隐藏 / 筛选致空保留断言；test_knowledge_graph.mjs 加 BarRow 守卫源级断言（含反向守卫：不得用 viewNoteCount 判定，避免误伤筛选致空）；全仓 Node 与当前 HEAD `d9b02c7f` 基线逐名比对零新增；签名 HAP 构建零 ArkTS error；XT2 空库与有库两态目视待用户 | 🟡 实现中 · [v2.45](releases/v2.45/需求文档.md)（45.3） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。

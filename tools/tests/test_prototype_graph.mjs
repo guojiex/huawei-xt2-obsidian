@@ -331,6 +331,28 @@ test('v2.40 filter-empty state offers a reset button that restores the canvas', 
   assert.match(html, /\.graph-empty-actions \.graph-empty-reset\{[^}]*var\(--pill\)[^}]*var\(--line\)[^}]*var\(--float\)[^}]*\}/);
 });
 
+test('v2.45：库本身无笔记时隐藏「全库 / 本篇」视角分段，有笔记或筛选致空时保留', () => {
+  // 源级契约：renderGraphChrome 按全量 full.nodes 切换 #graphTabs 的 hidden，禁用子集 d 口径。
+  assert.match(html, /id="graphTabs"/, '视角分段容器有稳定 id 供显隐控制');
+  assert.match(html, /function renderGraphChrome\(full\)\{\$\('graphTabs'\)\.classList\.toggle\('hidden',full\.nodes\.length===0\);/);
+
+  // 空库：renderGraphChrome 收到空 full，分段整体隐藏。
+  const empty = fixture({ notes: [] });
+  empty.run('renderGraph()');
+  assert.ok(empty.get('graphTabs').classList.contains('hidden'), 'tabs hidden when the vault itself has no notes');
+
+  // 正常库：分段显示。
+  const normal = fixture();
+  normal.run('renderGraph()');
+  assert.ok(!normal.get('graphTabs').classList.contains('hidden'), 'tabs visible when the vault has notes');
+
+  // 筛选致空（库本身有笔记）：full 仍非空，分段必须保留，供用户切视角与重置筛选。
+  const filtered = fixture();
+  filtered.run("graphHiddenFolders.add('根目录');renderGraph()");
+  assert.ok(filtered.get('graphCanvas').innerHTML.includes('没有符合筛选的笔记'));
+  assert.ok(!filtered.get('graphTabs').classList.contains('hidden'), 'tabs stay visible when only filters empty the canvas');
+});
+
 test('graph markup is focusable, labeled and wrapped in a pan/zoom viewport group', () => {
   const f = fixture();
   f.run('renderGraph()');
