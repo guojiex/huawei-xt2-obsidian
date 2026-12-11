@@ -80,6 +80,55 @@ export const VAULT_NOTE_SUFFIXES: string[] = ['.md', '.markdown'];
 export const VAULT_SCAN_MAX_DEPTH: number = 8;
 export const VAULT_SCAN_MAX_NODES: number = 1000;
 
+/**
+ * 全树快照的 TTL 缓存窗口（毫秒）。
+ * 一次冷启动 / 切库会有多个调用方（FileTree、allDirs、allNotes、索引对账、统计）
+ * 接连要同一份全树快照；大库（节点接近 1000 上限）每次递归都是主线程实打实的
+ * 遍历开销。3s 内复用同一份报告，把「一次用户动作触发的 N 次递归」压成 1 次。
+ * 取值刻意小于外部库 5s 轮询周期（EXTERNAL_VAULT_POLL_MS），且轮询本身走
+ * forceFresh，因此 TTL 只合并同动作内的重复扫描，不会挡住应用外改动的检测。
+ */
+export const VAULT_SNAPSHOT_TTL_MS: number = 3000;
+
+/**
+ * 快照报告的 TTL 缓存。线程模型上 ArkTS UI 逻辑单线程，无需加锁。
+ * - 命中：报告未失效且未超 TTL（forceFresh 可绕过）；
+ * - 显式失效：本适配层的每个结构写操作成功后调用 invalidate()，
+ *   保证「本应用自己改的树」下一次读取必然重新扫描，不依赖 TTL 到期；
+ * - 失败报告同样入缓存：授权失效时 TTL 内不重复冲击 Native，轮询的
+ *   forceFresh 仍会周期性重试，恢复后最多一个轮询周期重新可见。
+ */
+export class SnapshotReportCache {
+  private cached: VaultSnapshotReport | null = null;
+  private cachedAtMs: number = 0;
+  private readonly ttlMs: number;
+
+  constructor(ttlMs: number = VAULT_SNAPSHOT_TTL_MS) {
+    this.ttlMs = ttlMs;
+  }
+
+  /** 返回未过期的缓存报告；forceFresh、无缓存或已过期返回 null。 */
+  get(forceFresh: boolean): VaultSnapshotReport | null {
+    if (this.cached === null || forceFresh) {
+      return null;
+    }
+    if (Date.now() - this.cachedAtMs >= this.ttlMs) {
+      return null;
+    }
+    return this.cached;
+  }
+
+  set(report: VaultSnapshotReport): void {
+    this.cached = report;
+    this.cachedAtMs = Date.now();
+  }
+
+  invalidate(): void {
+    this.cached = null;
+    this.cachedAtMs = 0;
+  }
+}
+
 /** 隐藏项：以点开头的一律不进树（.trash / .git / 系统垃圾文件）。 */
 export function isVaultHiddenName(name: string): boolean {
   return name.length > 0 && name.charAt(0) === '.';
@@ -199,11 +248,20 @@ export function joinVaultPath(relDir: string, name: string): string {
 export interface VaultAccess {
   kind: VaultAccessKind;
 
-  /** 一次遍历的全树快照（受 VAULT_SCAN_MAX_DEPTH / MAX_NODES 保护）。 */
-  snapshot(): VaultDirChild[];
+  /**
+   * 一次遍历的全树快照（受 VAULT_SCAN_MAX_DEPTH / MAX_NODES 保护）。
+   * forceFresh=true 绕过 TTL 缓存强制重扫（外部库轮询用它检测应用外改动）。
+   */
+  snapshot(forceFresh?: boolean): VaultDirChild[];
 
   /** 带完整性标记的全树快照（40.8）：truncated / failed 时不得据 entries 下「文件消失」结论。 */
-  snapshotReport(): VaultSnapshotReport;
+  snapshotReport(forceFresh?: boolean): VaultSnapshotReport;
+
+  /**
+   * 显式作废快照缓存。所有改变目录结构的写操作成功后由实现内部调用；
+   * 上层在适配层之外直接改动库目录（如外部恢复 / 回收站迁移）后也应调用。
+   */
+  invalidateSnapshot(): void;
 
   /** List all non-hidden content in one directory, including attachments and other files. */
   /** List all non-hidden content; includeHidden is reserved for controlled migrations. */
@@ -331,10 +389,16 @@ export class SandboxVaultAccess implements VaultAccess {
 
   private root: VaultRootResolver;
   private fsImpl: SandboxFsLike;
+  /** 全树快照 TTL 缓存：合并同一用户动作内 FileTree / allDirs / allNotes 等重复递归。 */
+  private snapshotCache: SnapshotReportCache = new SnapshotReportCache();
 
   constructor(root: VaultRootResolver, fsImpl: SandboxFsLike) {
     this.root = root;
     this.fsImpl = fsImpl;
+  }
+
+  invalidateSnapshot(): void {
+    this.snapshotCache.invalidate();
   }
 
   private abs(relPath: string): string {
@@ -420,20 +484,28 @@ export class SandboxVaultAccess implements VaultAccess {
     return out;
   }
 
-  snapshot(): VaultDirChild[] {
-    return this.snapshotReport().entries;
+  snapshot(forceFresh: boolean = false): VaultDirChild[] {
+    return this.snapshotReport(forceFresh).entries;
   }
 
   /**
    * 沙箱侧列举永不置 failed：rawChildNames 列不到时当空目录（既有语义，不把 UI 拖崩）；
    * 但深度 / 节点上限照常置 truncated（40.8）。
    */
-  snapshotReport(): VaultSnapshotReport {
+  snapshotReport(forceFresh: boolean = false): VaultSnapshotReport {
+    const cached: VaultSnapshotReport | null = this.snapshotCache.get(forceFresh);
+    if (cached !== null) {
+      return cached;
+    }
     const counted: CountHolder = { value: 0 };
     const holder: VaultTruncationHolder = { truncated: false };
     const out: VaultDirChild[] = [];
     this.collectTree('', 0, out, counted, holder);
-    return { entries: sortVaultTree(out), truncated: holder.truncated, failed: false };
+    const report: VaultSnapshotReport = {
+      entries: sortVaultTree(out), truncated: holder.truncated, failed: false
+    };
+    this.snapshotCache.set(report);
+    return report;
   }
 
   allDirs(): string[] {
@@ -531,6 +603,8 @@ export class SandboxVaultAccess implements VaultAccess {
         !sameBytes(sourceBytes, this.readBytes(relPath))) {
         throw new Error('附件副本字节校验失败');
       }
+      // 唯一命名新附件写入成功才改树结构；失败分支会回滚删除，缓存保持原样即可。
+      this.invalidateSnapshot();
     } catch (error) {
       try {
         if (this.exists(relPath)) {
@@ -555,6 +629,7 @@ export class SandboxVaultAccess implements VaultAccess {
     } finally {
       this.fsImpl.closeSync(handle.fd);
     }
+    this.invalidateSnapshot();
   }
 
   ensureDir(relDir: string): void {
@@ -569,6 +644,8 @@ export class SandboxVaultAccess implements VaultAccess {
     }
     if (!this.fsImpl.accessSync(abs)) {
       this.fsImpl.mkdirSync(abs, true);
+      // 目录已存在时是 no-op，树结构没变，不失效缓存。
+      this.invalidateSnapshot();
     }
   }
 
@@ -611,6 +688,10 @@ export class SandboxVaultAccess implements VaultAccess {
           return;
         }
         settled = true;
+        // 只有新建文件会改变目录结构；覆盖已有笔记内容不进快照条目，无需重扫。
+        if (existing === null) {
+          this.invalidateSnapshot();
+        }
         resolve(undefined);
       };
       try {
@@ -638,6 +719,7 @@ export class SandboxVaultAccess implements VaultAccess {
   remove(relPath: string): void {
     this.assertNoSymlinkPath(parentDirOf(relPath), true);
     this.fsImpl.unlinkSync(this.abs(relPath));
+    this.invalidateSnapshot();
   }
 
   removeDir(relPath: string): void {
@@ -653,12 +735,14 @@ export class SandboxVaultAccess implements VaultAccess {
       }
     }
     this.fsImpl.rmdirSync(abs);
+    this.invalidateSnapshot();
   }
 
   rename(from: string, to: string): void {
     this.assertNoSymlinkPath(parentDirOf(from), true);
     this.assertNoSymlinkPath(parentDirOf(to), true);
     this.fsImpl.renameSync(this.abs(from), this.abs(to));
+    this.invalidateSnapshot();
   }
 
   absolutePathFor(relPath: string): string | null {
@@ -902,10 +986,16 @@ export class ExternalVaultAccess implements VaultAccess {
 
   private nativeImpl: ExternalNativeLike;
   private fdSource: ExternalFdSource;
+  /** 全树快照 TTL 缓存：Native 递归 listDirRecursiveByFd 是外部库最重的主线程操作。 */
+  private snapshotCache: SnapshotReportCache = new SnapshotReportCache();
 
   constructor(nativeImpl: ExternalNativeLike, fdSource: ExternalFdSource) {
     this.nativeImpl = nativeImpl;
     this.fdSource = fdSource;
+  }
+
+  invalidateSnapshot(): void {
+    this.snapshotCache.invalidate();
   }
 
   listDir(relDir: string): VaultDirChild[] {
@@ -992,6 +1082,7 @@ export class ExternalVaultAccess implements VaultAccess {
       throw new Error('目标已存在');
     }
     this.writeAtomicSync(relPath, '');
+    this.invalidateSnapshot();
   }
 
   ensureDir(relDir: string): void {
@@ -1004,14 +1095,22 @@ export class ExternalVaultAccess implements VaultAccess {
         throwExternalFailure(raw, '创建目录');
       }
     });
+    // Native mkdir 对已存在目录返回成功，无法在这一层区分新旧；目录已存在时
+    // 重扫结果不变，失效只会多一次递归，不会产生错误数据。
+    this.invalidateSnapshot();
   }
 
   writeAtomic(relPath: string, content: string): Promise<void> {
     // Native 的 writeFileByFd 本身就是 tmp→fsync→renameat，同步返回已成事实；
     // 这里包一层 Promise 是为了让上层与沙箱实现（回调式 AtomicFile）写法一致。
+    const existed: boolean = this.exists(relPath);
     return new Promise<void>((resolve: (v: void) => void, reject: (e: Error) => void): void => {
       try {
         this.writeAtomicSync(relPath, content);
+        // 仅新建文件改变树结构；覆盖已有笔记内容不进快照条目。
+        if (!existed) {
+          this.invalidateSnapshot();
+        }
         resolve(undefined);
       } catch (error) {
         reject(error instanceof Error ? error : new VaultAccessError(-1, '原子写失败'));
@@ -1042,6 +1141,8 @@ export class ExternalVaultAccess implements VaultAccess {
         !sameBytes(bytes, this.readBytes(relPath))) {
         throw new Error('附件副本字节校验失败');
       }
+      // 唯一命名新附件校验通过才改树结构；失败分支回滚删除，缓存保持原样。
+      this.invalidateSnapshot();
     } catch (error) {
       try {
         if (createdByThisCall && this.exists(relPath)) {
@@ -1064,6 +1165,7 @@ export class ExternalVaultAccess implements VaultAccess {
         throwExternalFailure(raw, '删除');
       }
     });
+    this.invalidateSnapshot();
   }
 
   removeDir(relPath: string): void {
@@ -1073,6 +1175,7 @@ export class ExternalVaultAccess implements VaultAccess {
         throwExternalFailure(raw, '删除目录');
       }
     });
+    this.invalidateSnapshot();
   }
 
   rename(from: string, to: string): void {
@@ -1083,6 +1186,7 @@ export class ExternalVaultAccess implements VaultAccess {
         throwExternalFailure(raw, '重命名');
       }
     });
+    this.invalidateSnapshot();
   }
 
   /** 外部授权目录没有沙箱绝对路径（硬约束 14）：文搜图索引对其自然跳过。 */
@@ -1180,27 +1284,41 @@ export class ExternalVaultAccess implements VaultAccess {
    * 一次递归扫描得到全树快照，allDirs / allNotes 都从这里派生。
    * 只扫一次是刻意的：每下拉刷新都走一遍 Native 递归对大库是实打实的开销。
    */
-  snapshot(): VaultDirChild[] {
+  snapshot(forceFresh: boolean = false): VaultDirChild[] {
     // Native 的递归顺序与沙箱 walk 不同；统一过一遍规范化排序，两边才是同一棵树。
-    return sortVaultTree(this.collectSnapshot());
+    const report: VaultSnapshotReport = this.snapshotReport(forceFresh);
+    if (report.failed) {
+      // 既有语义（见 test_vault_access「authorization loss」）：snapshot() 对失败仍抛错，
+      // 不能静默返回空数组，否则授权失效会伪装成「空库」让用户以为笔记丢了。
+      throw new VaultAccessError(-1, '扫描库失败');
+    }
+    return report.entries;
   }
 
   /**
    * 带完整性标记的全树快照（40.8）：授权失效 / 目录被移走等列举失败置 failed，
    * 节点上限截断置 truncated；两种情况都禁止调用方把未出现路径当作已删除。
+   * 失败报告同样入缓存：TTL 内不重复冲击 Native，轮询的 forceFresh 负责周期重试。
    */
-  snapshotReport(): VaultSnapshotReport {
+  snapshotReport(forceFresh: boolean = false): VaultSnapshotReport {
+    const cached: VaultSnapshotReport | null = this.snapshotCache.get(forceFresh);
+    if (cached !== null) {
+      return cached;
+    }
     let collected: VaultDirChild[] = [];
+    let report: VaultSnapshotReport;
     try {
       collected = this.collectSnapshot();
+      report = {
+        entries: sortVaultTree(collected),
+        truncated: collected.length >= VAULT_SCAN_MAX_NODES,
+        failed: false
+      };
     } catch (error) {
-      return { entries: [], truncated: false, failed: true };
+      report = { entries: [], truncated: false, failed: true };
     }
-    return {
-      entries: sortVaultTree(collected),
-      truncated: collected.length >= VAULT_SCAN_MAX_NODES,
-      failed: false
-    };
+    this.snapshotCache.set(report);
+    return report;
   }
 
   private collectSnapshot(): VaultDirChild[] {

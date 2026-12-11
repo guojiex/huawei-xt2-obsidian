@@ -13,6 +13,46 @@ import { KeyCode } from '@ohos.multimodalInput.keyCode';
 const TRASH_VIEW_DOMAIN: number = 0x0000;
 const TRASH_VIEW_TAG: string = 'TrashView';
 
+/**
+ * 回收站行的 LazyForEach 数据源（v1.0 需求 2「大目录懒加载」收口）。
+ * 与 FileTreeView.TreeRowDataSource 同口径：回收站每次变化都是整表重读
+ * （TrashService.list 返回全新数组），只走 onDataReloaded 整体通知，
+ * 不做按索引增量维护，避开 LazyForEach 增删不同步的经典 bug（faqs-arkui-1355）。
+ * dataSource 实例只创建一次，禁止重新赋值，只能通过 reload() 通知更新。
+ */
+class TrashRowDataSource implements IDataSource {
+  private rows: TrashItem[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number {
+    return this.rows.length;
+  }
+
+  getData(index: number): TrashItem {
+    return this.rows[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    if (this.listeners.indexOf(listener) < 0) {
+      this.listeners.push(listener);
+    }
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    const pos: number = this.listeners.indexOf(listener);
+    if (pos >= 0) {
+      this.listeners.splice(pos, 1);
+    }
+  }
+
+  reload(rows: TrashItem[]): void {
+    this.rows = rows;
+    for (let i = 0; i < this.listeners.length; i++) {
+      this.listeners[i].onDataReloaded();
+    }
+  }
+}
+
 @Component
 export struct TrashView {
   /** 当前库 id（回收站按库隔离） */
@@ -35,6 +75,8 @@ export struct TrashView {
   /** 清空按钮悬停态（55.1：悬停 10% 危险色底，无悬停透明） */
   @State emptyHover: boolean = false;
   private reloadGeneration: number = 0;
+  /** LazyForEach 数据源：实例只建一次，与 @State items 同批更新（空库/成功/失败三处都要同步）。 */
+  private rowSource: TrashRowDataSource = new TrashRowDataSource();
 
   aboutToAppear(): void {
     void this.reload();
@@ -55,6 +97,7 @@ export struct TrashView {
     this.legacyMigrationFailed = false;
     if (requestedVaultId.length === 0) {
       this.items = [];
+      this.rowSource.reload(this.items);
       return;
     }
     const registry: VaultRegistry = VaultRegistry.get();
@@ -71,12 +114,14 @@ export struct TrashView {
     this.legacyMigrationFailed = migrationFailed;
     try {
       this.items = TrashService.list(registry, requestedVaultId);
+      this.rowSource.reload(this.items);
       if (this.items.length === 0) {
         this.expandedVaultIds = this.expandedVaultIds.filter((id: string) => id !== requestedVaultId);
       }
     } catch (error) {
       hilog.warn(TRASH_VIEW_DOMAIN, TRASH_VIEW_TAG, '列回收站失败');
       this.items = [];
+      this.rowSource.reload(this.items);
       this.loadFailed = true;
     }
   }
@@ -213,20 +258,26 @@ export struct TrashView {
                 .width('100%')
                 .padding({ left: Space.s8, right: Space.s2, top: Space.s2, bottom: Space.s2 })
             }
-            Scroll() {
-              Column() {
-                ForEach(this.items, (item: TrashItem) => {
+            // 大目录懒加载（需求 2 收口）：回收站条目可能很多，ForEach 会一次性建完全部行；
+            // 改 LazyForEach 后只构建可视窗口内的行，与文件树 / 收藏区同一套 IDataSource 口径。
+            List() {
+              LazyForEach(this.rowSource, (item: TrashItem) => {
+                ListItem() {
                   this.ItemRow(item)
-                }, (item: TrashItem) => item.relPath)
-              }
-              .width('100%')
-              .padding({ left: Space.s4 })
+                }
+              }, (item: TrashItem) => item.relPath)
             }
             .width('100%')
+            .padding({ left: Space.s4 })
             .height(Math.min(this.items.length, 3) * Size.touch)
             .constraintSize({ maxHeight: Size.touch * 3 })
             .scrollBar(BarState.Auto)
             .edgeEffect(EdgeEffect.Spring)
+            // 回收站嵌在侧栏滚动容器里：自身先消费滚动，到边界再让父级接力，避免手势被吞。
+            .nestedScroll({
+              scrollForward: NestedScrollMode.SELF_FIRST,
+              scrollBackward: NestedScrollMode.SELF_FIRST
+            })
 
             // 55.1 清空入口：只在展开且有内容时出现；与列表之间一条细线，右侧恒有说明。
             if (this.items.length > 0) {

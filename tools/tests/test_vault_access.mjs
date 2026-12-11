@@ -630,10 +630,11 @@ test('external allDirs / allNotes come from one recursive scan with hidden layer
   });
   assert.deepEqual(plain(vault.allDirs()), ['sub', 'sub/deeper']);
   assert.deepEqual(plain(vault.allNotes().sort()), ['root.md', 'sub/deep.md', 'sub/deeper/x.md']);
-  // 一次扫描派生两个列表 —— 每下拉刷新都递归一遍对大库是实打实的开销
+  // 快照带 TTL 缓存后：两个派生列表共享同一份缓存，整段只递归一次
+  //（缓存改造前是各扫一次共 2 次；现在第二次直接命中缓存，大库主线程开销再砍一半）。
   fdMap.set(60, { rel: '' });
   const counted = native.calls.filter((c) => c[0] === 'listR').length;
-  assert.equal(counted, 2, 'allDirs 与 allNotes 各自一次，不在内部重复扫描');
+  assert.equal(counted, 1, 'allDirs 与 allNotes 共享快照缓存，native 递归只发生一次');
 });
 
 test('external read/write round trip stays on relative names against the dir fd', async () => {
@@ -940,4 +941,188 @@ test('external snapshotReport flags node-cap truncation', () => {
   assert.equal(report.entries.length, access.VAULT_SCAN_MAX_NODES);
   assert.equal(report.truncated, true);
   assert.equal(report.failed, false);
+});
+
+/* ====================================================================== */
+/* 快照 TTL 缓存（SnapshotReportCache）：合并同一用户动作内的重复全树递归   */
+/*                                                                        */
+/* 背景：冷启动 / 切库一次动作里 FileTree、allDirs、allNotes、索引对账、   */
+/* 统计会接连要同一份全树快照；大库（节点近 1000）每次递归都是主线程开销。  */
+/* 缓存把「一次动作 N 次递归」压成 1 次，结构写操作成功后显式失效，外部库  */
+/* 5s 轮询走 forceFresh 保证应用外改动不被 TTL 挡住。                      */
+/* ====================================================================== */
+
+const listCount = (fs) => fs.calls.filter((c) => c[0] === 'list').length;
+const listRecursiveCount = (native) => native.calls.filter((c) => c[0] === 'listR').length;
+
+test('cache: repeated sandbox snapshots within TTL do not re-walk the tree', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'a', [ROOT + '/sub']: null });
+  vault.snapshot();
+  const firstWalk = listCount(fs);
+  assert.ok(firstWalk >= 1);
+  // 后续三个调用全部应命中同一份缓存报告，不新增任何目录遍历。
+  vault.snapshot();
+  vault.snapshotReport();
+  vault.allNotes();
+  assert.equal(listCount(fs), firstWalk, 'TTL 内重复快照不允许新增全树遍历');
+});
+
+test('cache: forceFresh bypasses the sandbox snapshot cache', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'a' });
+  vault.snapshot();
+  assert.equal(listCount(fs), 1);
+  vault.snapshot(true);
+  assert.equal(listCount(fs), 2, 'forceFresh 必须绕过缓存重新遍历');
+  vault.snapshotReport(true);
+  assert.equal(listCount(fs), 3, 'snapshotReport 的 forceFresh 同样绕过缓存');
+});
+
+test('cache: invalidateSnapshot forces the next sandbox snapshot to re-walk', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'a' });
+  vault.snapshot();
+  assert.equal(listCount(fs), 1);
+  vault.invalidateSnapshot();
+  vault.snapshot();
+  assert.equal(listCount(fs), 2, '显式失效后下一次快照必须重新遍历');
+});
+
+test('cache: sandbox structural writes invalidate the snapshot (create/dir/remove/rename)', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'a' });
+  vault.snapshot();
+
+  // 每个写操作成功后缓存必须失效：失效后的下一次 snapshot 一定产生新的目录遍历。
+  // 用「写后遍历数 > 写前遍历数」判定，避免把实现内部的探测调用计进口径。
+  const beforeCreate = listCount(fs);
+  vault.createEmptyNote('new.md');
+  vault.snapshot();
+  assert.ok(listCount(fs) > beforeCreate, 'createEmptyNote 后缓存必须失效');
+
+  const beforeMkdir = listCount(fs);
+  vault.ensureDir('fresh-dir');
+  vault.snapshot();
+  assert.ok(listCount(fs) > beforeMkdir, 'ensureDir 实际建目录后缓存必须失效');
+
+  const beforeRemove = listCount(fs);
+  vault.remove('new.md');
+  vault.snapshot();
+  assert.ok(listCount(fs) > beforeRemove, 'remove 后缓存必须失效');
+
+  const beforeRename = listCount(fs);
+  vault.rename('a.md', 'renamed.md');
+  vault.snapshot();
+  assert.ok(listCount(fs) > beforeRename, 'rename 后缓存必须失效');
+});
+
+test('cache: overwriting an existing note does not invalidate the structural snapshot', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'old' });
+  vault.snapshot();
+  const walks = listCount(fs);
+  // 覆盖已有文件：树结构（条目集合）没变，只有内容变了，快照无需重扫。
+  const done = vault.writeAtomic('a.md', 'new content');
+  return done.then(() => {
+    vault.snapshot();
+    assert.equal(listCount(fs), walks, '覆盖已有笔记不应触发快照失效');
+  });
+});
+
+test('cache: writing a brand-new note through writeAtomic invalidates the snapshot', () => {
+  const { vault, fs } = createAccess({ [ROOT + '/a.md']: 'a' });
+  vault.snapshot();
+  const walks = listCount(fs);
+  return vault.writeAtomic('brand-new.md', 'x').then(() => {
+    vault.snapshot();
+    assert.equal(listCount(fs), walks + 1, '新建笔记改变了目录结构，必须失效缓存');
+  });
+});
+
+test('cache: SnapshotReportCache honours its TTL window', async () => {
+  const shortCache = new access.SnapshotReportCache(40);
+  const report = { entries: [{ name: 'a.md', isDir: false }], truncated: false, failed: false };
+  shortCache.set(report);
+  assert.equal(shortCache.get(false), report, '未过期时必须命中同一引用');
+  assert.equal(shortCache.get(true), null, 'forceFresh 任何时候都绕过缓存');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(shortCache.get(false), null, '超过 TTL 后缓存必须过期');
+  shortCache.set(report);
+  shortCache.invalidate();
+  assert.equal(shortCache.get(false), null, '显式 invalidate 后必须未命中');
+});
+
+test('cache: repeated external snapshots hit one native recursive scan; forceFresh and invalidate re-scan', () => {
+  fdMap.set(60, { rel: '' });
+  const { vault, native } = createExternalAccess({ 'a.md': 'a', 'sub': null, 'sub/b.md': 'b' });
+  vault.snapshot();
+  vault.snapshot();
+  vault.snapshotReport();
+  vault.allNotes();
+  assert.equal(listRecursiveCount(native), 1, 'TTL 内四个快照调用只允许一次 native 递归');
+
+  vault.snapshot(true);
+  assert.equal(listRecursiveCount(native), 2, '外部轮询 forceFresh 必须重新递归');
+
+  vault.invalidateSnapshot();
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 3, '显式失效后下一次快照重新递归');
+});
+
+test('cache: external structural writes each force a fresh recursive scan', () => {
+  fdMap.set(60, { rel: '' });
+  const { vault, native } = createExternalAccess({ 'a.md': 'a' });
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 1);
+
+  vault.createEmptyNote('new.md');
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 2, 'createEmptyNote 失效');
+
+  vault.ensureDir('d');
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 3, 'ensureDir 失效');
+
+  vault.remove('new.md');
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 4, 'remove 失效');
+
+  vault.rename('a.md', 'm.md');
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 5, 'rename 失效');
+
+  vault.removeDir('d');
+  vault.snapshot();
+  assert.equal(listRecursiveCount(native), 6, 'removeDir 失效');
+});
+
+test('cache: external writeAtomic only invalidates for new files, not overwrites', () => {
+  fdMap.set(60, { rel: '' });
+  const { vault, native } = createExternalAccess({ 'a.md': 'old' });
+  vault.snapshot();
+  const scans = listRecursiveCount(native);
+  return vault.writeAtomic('a.md', 'new').then(() => {
+    vault.snapshot();
+    assert.equal(listRecursiveCount(native), scans, '覆盖已有文件不失效');
+    return vault.writeAtomic('fresh.md', 'x');
+  }).then(() => {
+    vault.snapshot();
+    assert.equal(listRecursiveCount(native), scans + 1, '新建文件必须失效');
+  });
+});
+
+test('cache: a failed external report is cached but snapshot() keeps throwing every time', () => {
+  fdMap.set(60, { rel: '' });
+  const native = fakeNative({ 'a.md': 'a' });
+  let opens = 0;
+  const fdSource = {
+    openRootFd() { opens++; const e = new Error('gone'); e.code = ENOENT; throw e; },
+    closeFd() {}
+  };
+  const vault = new access.ExternalVaultAccess(native, fdSource);
+
+  const first = vault.snapshotReport();
+  assert.equal(first.failed, true);
+  const second = vault.snapshotReport();
+  assert.equal(second.failed, true);
+  assert.equal(opens, 1, '失败报告同样入缓存：TTL 内不重复冲击 native 打开根 fd');
+  // 既有语义必须保留：snapshot() 对失败始终抛错，不能静默成空库。
+  assert.throws(() => vault.snapshot());
+  assert.throws(() => vault.snapshot());
 });

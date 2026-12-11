@@ -2711,7 +2711,9 @@ struct Index {
     try {
       if (this.externalVaultPolling && this.topView === 'note' && this.currentVaultId.length > 0) {
         const vaultId: string = this.currentVaultId;
-        const snapshot: VaultDirChild[] = VaultRegistry.get().accessFor(vaultId).snapshot();
+        // 轮询是检测「应用外改动」（文件管理器 / 同步客户端直接写目录）的唯一入口，
+        // 必须绕过 VaultAccess 的 TTL 快照缓存强制重扫，否则外部变化最长要等 TTL 到期才可见。
+        const snapshot: VaultDirChild[] = VaultRegistry.get().accessFor(vaultId).snapshot(true);
         const key: string = this.snapshotKey(snapshot);
         if (this.externalVaultSnapshotId === vaultId && this.externalVaultSnapshotKey !== key) {
           this.refreshFileTree();
