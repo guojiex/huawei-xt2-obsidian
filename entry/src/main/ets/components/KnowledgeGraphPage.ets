@@ -1902,10 +1902,11 @@ export struct KnowledgeGraphPage {
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
-      // v2.45：库本身一篇笔记都没有时，「全库 / 本篇」分段零可操作差异，整体退场；
-      // 必须用全量 fullData 判定——筛选致空（视图计数为 0）时分段仍要保留，
-      // 用户还要靠它与「重置显示筛选」恢复画面。loading / 失败态 fullData 为 null 同样不渲染。
-      if (this.fullData !== null && this.fullData.nodes.length > 0) {
+      // v2.45：当前视图一篇可见笔记都没有时（库本身为空、显示筛选筛空、加载 / 失败未出数据），
+      // 「全库 / 本篇」分段零可操作差异，整体退场；有可见节点即恢复。
+      // 与空态分支同用视图节点数 viewNoteCount（每次重算同步，初值 0 覆盖未加载态）。
+      // 恢复路径不受影响：空态文案区的「重置显示筛选」与文件夹图例仍可把节点筛回来。
+      if (this.viewNoteCount > 0) {
         this.FocusChips()
       }
       if (!this.singleScreen) {

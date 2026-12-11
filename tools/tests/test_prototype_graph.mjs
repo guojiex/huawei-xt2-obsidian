@@ -331,12 +331,14 @@ test('v2.40 filter-empty state offers a reset button that restores the canvas', 
   assert.match(html, /\.graph-empty-actions \.graph-empty-reset\{[^}]*var\(--pill\)[^}]*var\(--line\)[^}]*var\(--float\)[^}]*\}/);
 });
 
-test('v2.45：库本身无笔记时隐藏「全库 / 本篇」视角分段，有笔记或筛选致空时保留', () => {
-  // 源级契约：renderGraphChrome 按全量 full.nodes 切换 #graphTabs 的 hidden，禁用子集 d 口径。
+test('v2.45：当前视图无可见节点即隐藏「全库 / 本篇」视角分段（空库与筛选致空同口径）', () => {
+  // 源级契约：renderGraphChrome 保留全量 full 供文件夹图例枚举，显隐改由第二参可见节点数决定。
   assert.match(html, /id="graphTabs"/, '视角分段容器有稳定 id 供显隐控制');
-  assert.match(html, /function renderGraphChrome\(full\)\{\$\('graphTabs'\)\.classList\.toggle\('hidden',full\.nodes\.length===0\);/);
+  assert.match(html, /function renderGraphChrome\(full,visibleCount\)\{\$\('graphTabs'\)\.classList\.toggle\('hidden',visibleCount===0\);/);
+  // 调用处传子集 d 的节点数（筛选 / 视角裁剪后的可见数），不是全量 full。
+  assert.match(html, /renderGraphChrome\(full,d\.nodes\.length\)/);
 
-  // 空库：renderGraphChrome 收到空 full，分段整体隐藏。
+  // 空库：可见数为 0，分段整体隐藏。
   const empty = fixture({ notes: [] });
   empty.run('renderGraph()');
   assert.ok(empty.get('graphTabs').classList.contains('hidden'), 'tabs hidden when the vault itself has no notes');
@@ -344,13 +346,17 @@ test('v2.45：库本身无笔记时隐藏「全库 / 本篇」视角分段，有
   // 正常库：分段显示。
   const normal = fixture();
   normal.run('renderGraph()');
-  assert.ok(!normal.get('graphTabs').classList.contains('hidden'), 'tabs visible when the vault has notes');
+  assert.ok(!normal.get('graphTabs').classList.contains('hidden'), 'tabs visible when the canvas has nodes');
 
-  // 筛选致空（库本身有笔记）：full 仍非空，分段必须保留，供用户切视角与重置筛选。
+  // 筛选致空：可见数同样为 0，分段也隐藏（用户 2026-12-11 拍板，与空库同口径）；
+  // 文件夹图例仍按全量 full 枚举，用户可点回文件夹或用「重置显示筛选」恢复。
   const filtered = fixture();
   filtered.run("graphHiddenFolders.add('根目录');renderGraph()");
   assert.ok(filtered.get('graphCanvas').innerHTML.includes('没有符合筛选的笔记'));
-  assert.ok(!filtered.get('graphTabs').classList.contains('hidden'), 'tabs stay visible when only filters empty the canvas');
+  assert.ok(filtered.get('graphTabs').classList.contains('hidden'), 'tabs also hidden when filters empty the canvas');
+  const legendChips = filtered.get('graphLegend').querySelector('.graph-legend-chips');
+  assert.ok(legendChips && legendChips.innerHTML.includes('data-graph-folder="根目录"'),
+    'legend keeps full-vault folder chips so the filter can be toggled back while tabs are hidden');
 });
 
 test('graph markup is focusable, labeled and wrapped in a pan/zoom viewport group', () => {
@@ -602,7 +608,8 @@ test('v2.41 AU-02：phone 态不再无条件隐藏文件夹图例，tools-open �
   // phone 仅保留宽度约束，不再 display:none。
   assert.match(html, /\.window\.phone \.graph-legend\{max-width:calc\(100% - var\(--s16\) \* 1\.4\)\}/,
     'phone 图例保留窄屏 max-width 约束');
-  // 简洁外观（非 cosmos）图例本就常显：graphLegend DOM 与 chips 渲染链不变。
+  // 简洁外观（非 cosmos）图例本就常显：graphLegend DOM 与 chips 渲染链不变
+  // （v2.45：renderGraphChrome 增第二参 visibleCount 只管视角分段显隐，图例仍按全量 full 枚举）。
   assert.match(html, /id="graphLegend" role="group" aria-label="按文件夹筛选"/);
-  assert.match(html, /function renderGraphChrome\(full\)\{[\s\S]*?data-graph-folder/);
+  assert.match(html, /function renderGraphChrome\(full,visibleCount\)\{[\s\S]*?data-graph-folder/);
 });

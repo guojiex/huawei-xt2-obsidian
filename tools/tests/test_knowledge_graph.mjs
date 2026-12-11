@@ -1304,27 +1304,28 @@ test('源级：v2.41 图谱红线不回归 —— 零 hilog / 零埋点，prompt
   assert.ok(!pageSource.includes('hiAppEvent'), '图谱页面不得埋点');
 });
 
-/* ------------------- v2.45 空库隐藏「全库 / 本篇」视角分段（AX-01 / AX-02） ------------------- */
+/* ------------------- v2.45 视图无可见节点即隐藏「全库 / 本篇」视角分段（AX-01 / AX-02） ------------------- */
 
-test('源级：v2.45 BarRow 内 FocusChips 仅在全量数据有节点时渲染（AX-01）', () => {
+test('源级：v2.45 BarRow 内 FocusChips 仅在当前视图有可见节点时渲染（AX-01）', () => {
   const barStart = pageSource.indexOf('BarRow() {');
   assert.ok(barStart >= 0, 'BarRow 构建器存在');
   const barEnd = pageSource.indexOf('@Builder', barStart);
   const barBody = pageSource.slice(barStart, barEnd);
   const chipsAt = barBody.indexOf('this.FocusChips()');
   assert.ok(chipsAt >= 0, 'BarRow 仍应构建 FocusChips（只加条件，不删构建器）');
-  // 守卫必须用全量 fullData，覆盖 loading / 失败（null）与空库（nodes.length===0）两种退场。
-  const guard = barBody.slice(Math.max(0, chipsAt - 260), chipsAt);
-  assert.ok(/if \(this\.fullData !== null && this\.fullData\.nodes\.length > 0\) \{/.test(guard),
-    'FocusChips 应被 fullData 非空且全量节点数 > 0 的 if 守卫包裹');
+  // 守卫用视图节点数 viewNoteCount：空库 / 筛选致空 / 未加载（初值 0）统一退场。
+  const guard = barBody.slice(Math.max(0, chipsAt - 200), chipsAt);
+  assert.ok(/if \(this\.viewNoteCount > 0\) \{/.test(guard),
+    'FocusChips 应被 viewNoteCount > 0 的 if 守卫包裹');
 });
 
-test('源级：v2.45 守卫禁止用 viewNoteCount，筛选致空必须保留视角分段（AX-01 反向守卫）', () => {
+test('源级：v2.45 守卫口径锁定 viewNoteCount，不得改回全量数据（AX-01 防漂移）', () => {
   const barStart = pageSource.indexOf('BarRow() {');
   const barEnd = pageSource.indexOf('@Builder', barStart);
   const barBody = pageSource.slice(barStart, barEnd);
-  assert.ok(!barBody.includes('viewNoteCount'),
-    'BarRow 不得引用 viewNoteCount——筛选致空时该值为 0，会误伤需要保留的视角分段');
+  // 连注释一起扫：BarRow 内出现全量数据标识符即视为口径漂移（筛选致空时全量非 0 会错误保留）。
+  assert.ok(!barBody.includes('fullData'),
+    'BarRow 不得引用全量数据——筛选致空时全量仍非 0，会让空画面保留无意义的视角分段');
   // FocusChips / FocusChip / 统一点击入口保持 v2.41 语义，本版只改调用点渲染条件。
   assert.ok(/FocusChips\(\) \{[\s\S]*?this\.FocusChip\('全库', 'global', true\)/.test(pageSource),
     'FocusChips 构建器本体与「全库」分段保持不变');
