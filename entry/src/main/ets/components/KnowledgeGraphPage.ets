@@ -929,6 +929,25 @@ export struct KnowledgeGraphPage {
     this.applyFilters(false);
   }
 
+  /**
+   * v2.40：当前是否携带会剔除节点的显示筛选（与 KnowledgeGraphService.isFilterEmptying
+   * 同口径）。UI 层直读 @State、不构造 Set；@Builder 体内调用，状态变化随 ArkUI 刷新重算，
+   * 不引入按值布尔参数（v2.30 L-7 教训）。
+   */
+  private displayFilterActive(): boolean {
+    return this.hiddenFolders.length > 0 || !this.showOrphans;
+  }
+
+  /**
+   * v2.40：空态一键恢复——清空文件夹隐藏、孤立开关复位为开（v2.29 默认值），重跑筛选。
+   * 视角 / 深度 / 搜索 / 全部标题 / 星图外观 / 星座聚焦不属于显示筛选，一律不动。
+   */
+  private resetGraphFilters(): void {
+    this.hiddenFolders = [];
+    this.showOrphans = true;
+    this.applyFilters(false);
+  }
+
   /* ---- 画布：主图 ---- */
 
   private showLabelOf(node: GraphNode, neighbors: Set<string>): boolean {
@@ -1939,9 +1958,28 @@ export struct KnowledgeGraphPage {
           .fontSize(FontSize.body3)
           .fontColor(this.uiMuted())
       } else if (this.viewNoteCount === 0) {
-        Text('没有符合筛选的笔记')
-          .fontSize(FontSize.body3)
-          .fontColor(this.uiMuted())
+        // v2.40：筛选致空（fullData 非空但视图为 0）时，文案下方给一键恢复入口；
+        // 库本身无笔记走上面的分支，不显示按钮。
+        Column({ space: Space.s3 }) {
+          Text('没有符合筛选的笔记')
+            .fontSize(FontSize.body3)
+            .fontColor(this.uiMuted())
+          if (this.displayFilterActive()) {
+            Button('重置显示筛选')
+              .id('graph-filter-reset')
+              .type(ButtonType.Normal)
+              .height(Graph.floatBtn)
+              .padding({ left: Space.s4, right: Space.s4, top: 0, bottom: 0 })
+              .fontSize(FontSize.body2)
+              .fontColor(this.uiInk())
+              .backgroundColor(this.uiFloat())
+              .borderRadius(Radius.full)
+              .border({ width: 1, color: this.uiLine() })
+              .onClick((): void => { this.resetGraphFilters(); })
+              .accessibilityText('重置显示筛选，恢复被隐藏的文件夹与孤立笔记')
+          }
+        }
+        .justifyContent(FlexAlign.Center)
       }
     }
     .width('100%')

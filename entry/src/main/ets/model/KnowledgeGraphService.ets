@@ -169,6 +169,16 @@ export class KnowledgeGraphService {
   }
 
   /**
+   * v2.40：当前 filter 是否携带会剔除节点的「显示筛选」（隐藏文件夹集合非空，或孤立笔记开关
+   * 被关闭）。与具体 GraphData 解耦——空态分支本身已保证 fullData 非空且视图节点为 0，
+   * 按钮显隐由页面组合两者决定。focus / centerPath / depth 是视角与 BFS 裁剪参数，不参与判定。
+   * 纯函数无副作用，输入不被修改，供 Node vm 直接测试。
+   */
+  static isFilterEmptying(filter: GraphViewFilter): boolean {
+    return filter.hiddenFolders.size > 0 || !filter.showOrphans;
+  }
+
+  /**
    * 13.5 / 13.6：本篇 = 以中心做 BFS，只留深度 ≤ depth 的节点与两端都在内的边
    * （真裁剪重新布局，不是镜头拉近）；再叠加文件夹隐藏与孤立开关。
    */

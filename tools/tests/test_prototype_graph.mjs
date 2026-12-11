@@ -302,6 +302,34 @@ test('folder and orphan filters narrow the canvas and empty-filter state shows',
   assert.ok(out.includes('data-graph-note="a"'), 'linked notes stay visible');
 });
 
+test('v2.40 filter-empty state offers a reset button that restores the canvas', () => {
+  // 筛选致空：空态文案下出现重置按钮（库本身有笔记）。
+  const f = fixture();
+  f.run("graphHiddenFolders.add('根目录');renderGraph()");
+  let out = f.get('graphCanvas').innerHTML;
+  assert.ok(out.includes('没有符合筛选的笔记'), 'filter-empty copy stays');
+  assert.match(out, /class="graph-empty-reset" id="graph-filter-reset"/, 'reset button renders in the filter-empty state');
+  assert.match(out, /onclick="graphResetFilters\(\)"/, 'reset button is wired to graphResetFilters');
+  // 点按等价调用：清空隐藏、孤立复位、重渲染后节点恢复，按钮随空态消失。
+  f.run('graphResetFilters()');
+  out = f.get('graphCanvas').innerHTML;
+  assert.ok(out.includes('data-graph-note="a"'), 'reset restores hidden notes');
+  assert.ok(!out.includes('graph-filter-reset'), 'reset button disappears once the canvas has nodes again');
+  assert.equal(f.run('graphHiddenFolders.size'), 0, 'reset clears hidden folders');
+  assert.equal(f.run('graphShowOrphans'), true, 'reset restores the orphan switch');
+
+  // 库本身无笔记：只有文案，不出现按钮（没有可重置的筛选）。
+  const empty = fixture({ notes: [] });
+  empty.run('renderGraph()');
+  const emptyOut = empty.get('graphCanvas').innerHTML;
+  assert.ok(emptyOut.includes('当前库暂无笔记'));
+  assert.ok(!emptyOut.includes('graph-filter-reset'), 'no reset button when the vault itself has no notes');
+
+  // 源级契约：重置函数体与 CSS 只引用既有 token。
+  assert.match(html, /function graphResetFilters\(\)\{graphHiddenFolders\.clear\(\);graphShowOrphans=true;renderGraph\(\);\}/);
+  assert.match(html, /\.graph-empty-actions \.graph-empty-reset\{[^}]*var\(--pill\)[^}]*var\(--line\)[^}]*var\(--float\)[^}]*\}/);
+});
+
 test('graph markup is focusable, labeled and wrapped in a pan/zoom viewport group', () => {
   const f = fixture();
   f.run('renderGraph()');

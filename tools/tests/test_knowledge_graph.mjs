@@ -199,6 +199,30 @@ test('subsetOf：隐藏顶层文件夹整组剔除，边随之裁掉', () => {
   assert.equal(hidden.edges[0].target, 'readme.md');
 });
 
+/* ------------------- 纯逻辑：isFilterEmptying（v2.40 40.1） ------------------- */
+
+test('v2.40 isFilterEmptying：仅隐藏文件夹或关孤立才为真，视角参数不参与', () => {
+  // 默认 filter：无显示筛选 → false。
+  const baseline = filterOf({});
+  assert.equal(KGS.isFilterEmptying(baseline), false);
+  // 仅隐藏文件夹非空 → true。
+  assert.equal(KGS.isFilterEmptying(filterOf({ hiddenFolders: new Set(['项目']) })), true);
+  // 仅关闭孤立笔记 → true。
+  assert.equal(KGS.isFilterEmptying(filterOf({ showOrphans: false })), true);
+  // 两者叠加 → true。
+  assert.equal(KGS.isFilterEmptying(
+    filterOf({ showOrphans: false, hiddenFolders: new Set(['日记', '项目']) })), true);
+  // 视角 / 深度 / 中心变化但显示筛选保持默认 → 仍 false。
+  assert.equal(KGS.isFilterEmptying(
+    filterOf({ focus: 'local', centerPath: '项目/Alpha.md', depth: 1 })), false);
+  // 纯函数无副作用：输入集合与布尔不被修改。
+  const folders = new Set(['项目']);
+  const input = filterOf({ hiddenFolders: folders, showOrphans: false });
+  KGS.isFilterEmptying(input);
+  assert.equal(input.showOrphans, false);
+  assert.deepEqual(plain(Array.from(input.hiddenFolders)), ['项目']);
+});
+
 /* ------------------- 纯逻辑：标题分级 / 半径 / 查找（13.3 / 13.20 / 13.6） ------------------- */
 
 test('labelCutOf：度数降序取第 max(2, floor(N×35%)) 位，空集回 0', () => {
@@ -1196,4 +1220,42 @@ test('源级：35.3 星座标签 —— 聚焦态、他组 14% 降透明、命�
     'Canvas 圆角胶囊应用 arcTo 四段实现，不得调用未核实的 ctx.roundRect');
   assert.ok((pageSource.match(/ctx\.arcTo\(/g) ?? []).length >= 4,
     '聚焦胶囊应用四段 arcTo 画圆角矩形');
+});
+
+test('源级：v2.40 筛选致空空态一键恢复（AT-01）', () => {
+  // 服务层纯函数被页面引用，判定口径只有一处真源。
+  assert.ok(pageSource.includes('KnowledgeGraphService.isFilterEmptying') ||
+    pageSource.includes('private displayFilterActive(): boolean'),
+    '页面应通过 isFilterEmptying 同口径的 displayFilterActive 决定按钮显隐');
+  assert.ok(/private displayFilterActive\(\): boolean \{\s*return this\.hiddenFolders\.length > 0 \|\| !this\.showOrphans;\s*\}/.test(pageSource),
+    'displayFilterActive 应直读 @State：hiddenFolders 非空或孤立关闭即真');
+  // 空态分支的重置按钮：id、文案、显隐条件、点击接线。
+  assert.ok(pageSource.includes("Button('重置显示筛选')"), '空态应有「重置显示筛选」按钮');
+  assert.ok(/\.id\('graph-filter-reset'\)/.test(pageSource), '按钮 id 应为 graph-filter-reset');
+  assert.ok(/if \(this\.displayFilterActive\(\)\) \{[\s\S]*?graph-filter-reset/.test(pageSource),
+    '按钮只在存在可重置显示筛选时渲染');
+  assert.ok(/\.onClick\(\(\): void => \{ this\.resetGraphFilters\(\); \}\)/.test(pageSource),
+    '按钮点击应调 resetGraphFilters');
+  // 重置方法体：两复位 + 非动效重筛，且不碰视角 / 深度 / 外观。
+  const resetMatch = pageSource.match(/private resetGraphFilters\(\): void \{([\s\S]*?)\n  \}/);
+  assert.ok(resetMatch, '应有 resetGraphFilters 方法');
+  const resetBody = resetMatch[1];
+  assert.ok(resetBody.includes('this.hiddenFolders = [];'), '重置应清空 hiddenFolders');
+  assert.ok(resetBody.includes('this.showOrphans = true;'), '重置应把孤立开关复位为开（v2.29 默认）');
+  assert.ok(resetBody.includes('this.applyFilters(false);'), '重置后应非动效重跑筛选');
+  assert.ok(!/this\.(viewFocus|depth|searchQuery|allLabels|cosmos|graphFolderFocus)\s*=/.test(resetBody),
+    '重置不得改动视角 / 深度 / 搜索 / 全部标题 / 星图外观 / 星座聚焦');
+  // 库本身无笔记分支（fullData 空）不得出现重置按钮：切出该分支切片确认不含 id。
+  const noNoteBranch = pageSource.slice(
+    pageSource.indexOf('this.fullData === null || this.fullData.nodes.length === 0'),
+    pageSource.indexOf("} else if (this.viewNoteCount === 0)"));
+  assert.ok(noNoteBranch.length > 0 && !noNoteBranch.includes('graph-filter-reset'),
+    '库无笔记空态不得渲染重置按钮');
+  // token only：按钮只引用 token / 既有封装，不散写色值数值。
+  const btnSlice = pageSource.slice(pageSource.indexOf("Button('重置显示筛选')"),
+    pageSource.indexOf('.accessibilityText', pageSource.indexOf("Button('重置显示筛选')")));
+  assert.ok(btnSlice.includes('this.uiFloat()') && btnSlice.includes('this.uiLine()') &&
+    btnSlice.includes('Radius.full') && btnSlice.includes('Graph.floatBtn'),
+    '按钮颜色 / 圆角 / 尺寸只走 token 与既有封装（硬约束 17）');
+  assert.ok(!/#[0-9A-Fa-f]{6}/.test(btnSlice), '按钮不得散写 hex 色值');
 });

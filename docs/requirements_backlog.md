@@ -791,6 +791,15 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AS-03 | `test_prototype_graph.mjs` 结构断言改写：id 存在性保留，chip 文字正则改 checkbox+switch 行形态、`graphCosmos` 首帧断言改 `checked`，新增 `.graph-sep` 已删除与开关行/图例标题断言；fixture vm 行为测试（孤立隐藏、文件夹空态）保持通过；全仓 Node 回归与 HEAD `80f86eb6` 基线比对零新增 | 分配 [v2.37](releases/v2.37/需求文档.md)（3.3） |
 | AS-04 | `关系图谱设计.md` 增补 v2.37 对齐记录（§9 与 §8 表格 :114 加注）；硬约束 17 只引用既有 token、不新增色值尺寸；纯原型改动无 HAP 构建、无真机验收（原生 v2.30 Switch 已由 AP-03 XT2 实测） | 分配 [v2.37](releases/v2.37/需求文档.md)（3.4） |
 
+## AT. 知识图谱筛选空态一键恢复（2026-12-11）
+
+背景：用户反馈「知识图谱的全库filter是干嘛的？总是空的」。排查确认全库视角空态只有两条代码路径（`KnowledgeGraphService.subsetOf`）：① 文件夹图例点按把全部顶层文件夹加入 hiddenFolders（整组剔除）；② 「孤立笔记」开关关闭且库内无可见双链节点（degree=0 节点被剔除，中心豁免除外）。筛选状态是页面内存 `@State` 不持久化，空态只显示「没有符合筛选的笔记」文案，用户不知道是自己的筛选导致、也没有恢复入口。用户拍板修复，独立开 v2.40。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AT-01 | 服务层新增纯函数 `KnowledgeGraphService.isFilterEmptying(filter)`（hiddenFolders 非空或 showOrphans=false 即真，与数据解耦）；`KnowledgeGraphPage.StageMessage` 的筛选致空分支（viewNoteCount===0 且 fullData 非空）加胶囊按钮 `graph-filter-reset`「重置显示筛选」，`resetGraphFilters()` 清空 hiddenFolders、孤立开关复位 true 后 `applyFilters(false)`；库无笔记 / 加载中 / 失败三态不显示按钮；视角深度搜索外观等其余状态不重置，token only 不引新 API | ✅ 已实现 · [v2.40](releases/v2.40/需求文档.md)（40.1/40.2，XT2 真机验收待用户） |
+| AT-02 | 原型 `index.html` 同步 `graphResetFilters()` 与 `.graph-empty-reset` 按钮（仅筛选致空出现）；`test_knowledge_graph.mjs` 加纯函数用例与源码断言、`test_prototype_graph.mjs` 加原型契约断言；全仓 Node 回归零新增失败、签名 HAP 构建通过 | ✅ 已实现 · [v2.40](releases/v2.40/需求文档.md)（40.3/40.4，全仓 1976 测 18 败与基线逐名一致） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
