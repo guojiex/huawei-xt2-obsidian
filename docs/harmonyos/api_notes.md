@@ -3636,7 +3636,9 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - **结论 1（两套机制独立叠加）**：全屏主窗口（AE1）下 ArkUI 仍对组件树做**默认安全区布局避让**——未特殊处理的组件，布局上沿自动从系统安全区内沿（TYPE_SYSTEM topRect 底边）开始；`expandSafeArea([SafeAreaType.SYSTEM],[TOP,BOTTOM])` 只把**绘制层**表面底色延伸进状态栏后方，**不移动布局边界**。故 ui layout dump 的 bounds 止于 y=117，但像素采样可见铺色已到物理顶——验证铺色必须看截图 / 像素，dump 只反映布局。
 - **结论 2（双重避让坑，v2.34→v2.42 修复根因）**：在默认避让之上若再给控件手动叠加同方向的 `TYPE_SYSTEM.topRect` 高度（padding/margin/height），控件会被下推**两次**一个状态栏高度。实测 Appbar 容器 `[0,117][1140,402]`（高 285px）、汉堡按钮顶 y=245px，而单默认避让下按钮顶应≈129px，偏差 116px≈117px 一个状态栏。
 - **修复范式（v2.42）**：手动 clearance 条件化——App 主动 `setWindowSystemBarEnable([])` 隐藏系统栏后默认避让回收（布局上沿回物理顶，具体 topRect 变化待本版复测确认），此时才需要手动下让；系统栏常显时手动值返回 0，交给默认安全区单独负责。沉浸意图由 `SystemBarController` 经端口回调发布 AppStorage 键 `systemBarsImmersive`（仅 `hidden` 档为 true，`full`/`statusOnly` 均 false），页面 `@StorageProp` 门控。
-- ❓ **待 v2.42 真机复测回填**：① `setWindowSystemBarEnable([])` 后 `getWindowAvoidArea(TYPE_SYSTEM).topRect.height` 是否归零、`avoidAreaChange` 是否回调及相对 IPC 的时序（决定沉浸态首帧 clearance 取值）；② 修复后 dump 四组节点（Appbar 容器 / 汉堡按钮 / 库切换器 / 图谱顶栏）y 对照，目标汉堡按钮顶 245→≈129px（容差±6）、Appbar 容器高 285→≈168px 且起点仍 y=117；③ 三形态（single/double/triple）常显顶栏位置与铺色连续性。
+- ✅ **v2.42 真机复测（2026-12-11，XT2 单屏，HAP 99f5c47a）已回填①②的 Appbar 部分**：
+  ① 待补沉浸态 topRect 时序；② 修复后 dump 实测——`ContainerModalStack` 应用内容根仍从 **y=117** 起（默认避让不变），`workspace-navigation-button` 汉堡按钮 `[24,128][168,272]`（顶 **y=128**，修复前 245，回落 117px 恰为一个状态栏，命中目标 ≈129±6），`workspace-more-button` 同高 `[972,128][1116,272]`，Appbar 行内库名 Text y=179、Agent 按钮 y=140，全部位于安全区内不被状态栏图标压住；③ 三形态与图谱 / 看图器沉浸态待续测。
+- 旧待实测（保留）：`setWindowSystemBarEnable([])` 后 `getWindowAvoidArea(TYPE_SYSTEM).topRect.height` 是否归零、`avoidAreaChange` 是否回调及时序；修复后图谱顶栏与沉浸浮层位置；三形态（single/double/triple）常显顶栏位置与铺色连续性。
 
 ## AW 组：Canvas 渲染上下文的线帽 / 连接样式是字符串联合，不是 LineCapStyle 枚举（2026-12-09，v2.35 35.5 编译实测，本机 API 26 SDK 声明核对）
 
