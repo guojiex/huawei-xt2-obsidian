@@ -9,8 +9,11 @@
  * 就绪且编排播完才 240ms 淡出并隐藏，入场不被提前打断。
  * v2.22：冷启动点击立即 240ms 淡出，不等 ready（2026-12-05 用户改口径，推翻首版
  * 「未就绪只记跳过意图、就绪即退」）——点击揭开的是恢复中的工作区，恢复完成后内容自行填充。
- * v2.43：冷启动点击同时经 onColdStartSkip 通知宿主提前挂载工作区 Web（延迟挂载仅对
- * 未点击的自然淡出路径保留），消除跳过后等待固定 1500ms 挂载的空窗。
+ * v2.43（2026-12-11 再修订，方案 A）：真机实测「立即揭开」必然露出空白工作区——工作区 Web
+ * 的实例化 / 加载 / 握手整条链都在点击之后才启动。点击跳过后不再立即淡出：未就绪时进入
+ * skipWaiting 态（页脚显示加载提示），等 ready（激活栏 surface 就绪）后由 onReadyChange
+ * 触发淡出，揭开即有内容；点击时已就绪则立即淡出。同期 perf 提交保留：点击仍经
+ * onColdStartSkip 通知宿主提前挂载工作区 Web，与等待并行。
  * reduceMotion：直接呈现终态、退出直接切换；系统偏好读取仍未核实（api_notes U1），由宿主传入。
  * v1.65：screenSaver=true 时同一套视觉常驻为屏保 / 台历——不自动淡出、按配置间隔轮换名言、
  * 点击任意处淡出后回调 onExit；默认 false 保持冷启动路径零改动。
@@ -97,6 +100,12 @@ export struct StartupMask {
   onColdStartSkip: () => void = (): void => {};
   @State private maskOpacity: number = 1;
   @State private maskGone: boolean = false;
+  /**
+   * v2.43 跳过等待态：冷启动点击跳过且 surface 未就绪时置 true——遮罩保持、页脚显示
+   * 加载提示，onReadyChange 收到就绪后立即淡出（不再等 holdMs 编排驻留）。
+   * 自然淡出与屏保路径不置位；就绪后点击则跳过该态直接淡出。
+   */
+  @State private skipWaiting: boolean = false;
   @State private ambienceOn: boolean = true;
   @State private stageScale: number = 1;
   @State private iconOpacity: number = 0;
@@ -404,6 +413,16 @@ export struct StartupMask {
             .margin({ bottom: Startup.footBottom })
             .opacity(this.footOpacity * ScreenSaver.hintOpacity)
         }
+        // v2.43：冷启动跳过等待态的即时反馈——与页脚日期 / 屏保提示同构，仅静态文案无进度指示。
+        if (!this.screenSaver && this.skipWaiting) {
+          Text(Startup.skipWaitingText)
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+            .fontFamily(Startup.serifFamily)
+            .letterSpacing(FontSize.caption * Startup.footTrackingRatio)
+            .margin({ bottom: Startup.footBottom })
+            .opacity(this.footOpacity * Startup.skipWaitingOpacity)
+        }
       }
       .width('100%')
       .height('100%')
@@ -417,16 +436,21 @@ export struct StartupMask {
     .visibility(this.maskGone ? Visibility.None : Visibility.Visible)
     .accessibilityLevel('no')
     .onClick((): void => {
-      // 屏保点击任意处淡出退出（65.4）；冷启动点击立即淡出（v2.22 22.1，2026-12-05
-      // 用户拍板改口径）：不等 ready，立即揭开恢复中的工作区，恢复完成后内容自行填充。
+      // 屏保点击任意处淡出退出（65.4），与冷启动跳过路径互斥。
       if (this.screenSaver) {
         this.exitScreenSaver();
         return;
       }
-      // v2.43：跳过即让宿主提前挂载工作区 Web，与淡出动画并行，省掉固定 1500ms 延迟挂载
-      // 的空窗（自然淡出路径不经此处，延迟挂载策略对未点击用户零变化）。
+      // v2.43 perf：跳过即让宿主提前挂载工作区 Web，与就绪等待并行，省掉固定 1500ms
+      // 延迟挂载的空窗（自然淡出路径不经此处，延迟挂载策略对未点击用户零变化）。
       this.onColdStartSkip();
-      this.startExit();
+      // v2.43（方案 A，2026-12-11 用户拍板）：未就绪不立即揭开——先进入跳过等待态并给
+      // 加载提示，onReadyChange 收到就绪后再淡出，揭开即有内容；已就绪则立即淡出（v2.22 体感）。
+      if (this.ready) {
+        this.startExit();
+      } else {
+        this.skipWaiting = true;
+      }
     })
   }
 
@@ -781,9 +805,17 @@ export struct StartupMask {
     });
   }
 
-  /** 就绪后仍等编排播完（holdMs）才自然淡出，避免逐字动画被提前打断；点击退出已在 onClick 立即执行（v2.22）。 */
+  /**
+   * 就绪回调两条路径：
+   * - 跳过等待态（v2.43）：用户已点击跳过，就绪即淡出，不再等 holdMs 编排驻留；
+   * - 自然淡出：仍等编排播完（holdMs）再淡出，避免逐字动画被提前打断。
+   */
   private onReadyChange(): void {
     if (!this.ready || this.exiting || this.screenSaver) {
+      return;
+    }
+    if (this.skipWaiting) {
+      this.startExit();
       return;
     }
     const elapsed: number = Date.now() - this.startAt;

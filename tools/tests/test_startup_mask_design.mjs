@@ -334,32 +334,44 @@ test('v1.64 fix: ambience animations start on onAppear, never in aboutToAppear',
   assert.match(ambience, /if \(this\.reduceMotion\) \{\s*this\.auraFade = 1;/);
 });
 
-test('v2.22 cold-start tap exits immediately regardless of ready (2026-12-05 user ruling)', () => {
-  // 点击即退：冷启动分支不再等 ready / 不再记跳过意图，未就绪也立即揭开（恢复中的工作区随后自行填充）
+test('v2.43 cold-start tap waits for ready before revealing, with an in-mask hint (2026-12-11 plan A)', () => {
+  // v2.22（2026-12-05）「点击立即淡出、不等 ready」口径被 v2.43 修订：真机实测立即揭开必然
+  // 露出空白工作区（Web 整条加载链在点击后才启动）。未就绪点击进入 skipWaiting 态，就绪后才淡出。
   const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
-  assert.match(onClickBlock, /this\.startExit\(\);/);
+  // 已就绪才立即 startExit；未就绪只置 skipWaiting，不绕过单入口直接动 maskGone
+  assert.match(onClickBlock, /if \(this\.ready\) \{\s*\n\s*this\.startExit\(\);\s*\n\s*\} else \{\s*\n\s*this\.skipWaiting = true;/);
   assert.ok(!onClickBlock.includes('maskGone'), 'tap must not bypass startExit single entry');
-  // 首版跳过意图字段整体删除，不留死代码
-  assert.ok(!mask.includes('skipRequested'), 'skip-intent field must be removed');
-  // 就绪回调只剩自然退出路径：exiting / screenSaver 守卫 + holdMs 剩余等待
+  // v2.22 首版的 skipRequested 意图字段保持删除；新态名是 skipWaiting
+  assert.ok(!mask.includes('skipRequested'), 'old skip-intent field must stay removed');
+  assert.match(mask, /@State private skipWaiting: boolean = false;/);
+  // onReadyChange 守卫不变，跳过等待态在守卫之后优先即时淡出，自然路径仍保留 holdMs 等待
   assert.match(mask, /if \(!this\.ready \|\| this\.exiting \|\| this\.screenSaver\) \{/);
+  const readyHandler = mask.match(/private onReadyChange\(\): void \{[\s\S]*?\n  \}/)[0];
+  assert.match(readyHandler, /if \(this\.skipWaiting\) \{\s*\n\s*this\.startExit\(\);\s*\n\s*return;/);
+  assert.match(mask, /Math\.max\(this\.holdMs - elapsed, 0\)/);
   // 退出单入口：startExit 幂等守卫 + 清理未触发的自然退出定时器
   assert.match(mask, /clearTimeout\(this\.exitTimer\);\s*\n\s*this\.exitTimer = -1;/);
-  // 既有自然退出路径（就绪 + 编排播完才淡出）零变化
-  assert.match(mask, /Math\.max\(this\.holdMs - elapsed, 0\)/);
+  // 加载提示：仅冷启动跳过等待态渲染，文案 / 透明度走 Startup token，样式与页脚 / 屏保提示同构
+  assert.match(mask, /if \(!this\.screenSaver && this\.skipWaiting\) \{/);
+  assert.match(mask, /Text\(Startup\.skipWaitingText\)/);
+  assert.match(mask, /\.opacity\(this\.footOpacity \* Startup\.skipWaitingOpacity\)/);
+  assert.match(tokens, /static readonly skipWaitingText: string = '正在打开笔记…';/);
+  assert.match(tokens, /static readonly skipWaitingOpacity: number = 0\.7;/);
+  // 不做进度指示：提示是静态 Text，无 Loading / Progress 组件
+  assert.ok(!mask.includes('Progress(') && !mask.includes('LoadingProgress'), 'no progress indicator in the startup mask');
 });
 
 test('v2.43 cold-start tap notifies the host to mount workspace Webs early', () => {
-  // StartupMask 新增冷启动跳过回调 prop，默认空函数，屏保 onExit 语义保持独立
+  // StartupMask 冷启动跳过回调 prop，默认空函数，屏保 onExit 语义保持独立
   assert.match(mask, /onColdStartSkip: \(\) => void = \(\): void => \{\};/);
   assert.match(mask, /onExit: \(\) => void = \(\): void => \{\};/);
-  // 仅冷启动点击分支触发：在 screenSaver 分支 return 之后、startExit 之前同步调用
+  // 仅冷启动点击分支触发：在 screenSaver 分支 return 之后、就绪门控之前同步调用
   const onClickBlock = mask.match(/\.onClick\(\(\): void => \{[\s\S]*?\n    \}\)/)[0];
   const saverBranch = onClickBlock.indexOf('this.exitScreenSaver();');
   const skipHook = onClickBlock.indexOf('this.onColdStartSkip();');
-  const startExitCall = onClickBlock.indexOf('this.startExit();');
-  assert.ok(saverBranch >= 0 && skipHook >= 0 && startExitCall > skipHook,
-    'onColdStartSkip must run on the cold-start branch before startExit');
+  const readyGate = onClickBlock.indexOf('if (this.ready)');
+  assert.ok(saverBranch >= 0 && skipHook >= 0 && readyGate > skipHook,
+    'onColdStartSkip must run on the cold-start branch before the ready gate');
   assert.ok(saverBranch < onClickBlock.indexOf('return;'), 'screen saver branch returns before the cold-start hook');
   // 自然淡出路径（onReadyChange → startExit）不触发跳过回调
   const readyHandler = mask.match(/private onReadyChange\(\): void \{[\s\S]*?\n  \}/)[0];

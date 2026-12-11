@@ -323,6 +323,12 @@ export class Startup {
   static readonly footBottom: number = Space.s10;
   /** 页脚字距（em）：原型 `.24em` */
   static readonly footTrackingRatio: number = 0.24;
+  /**
+   * v2.43：冷启动跳过等待态的页脚加载提示。点击跳过后遮罩不再立即揭开，
+   * 等激活栏 surface 就绪期间显示该文案，给用户即时反馈；仅静态文案，不做进度指示。
+   */
+  static readonly skipWaitingText: string = '正在打开笔记…';
+  static readonly skipWaitingOpacity: number = 0.7;
   /** 入场错峰时刻（ms）：图标 → 光晕 → 眉题 / 发丝线 → 名言 → 页脚；品牌名逐字起点见 nameCharStart，出处按名言末字动态计算 */
   static readonly enterIconDelay: number = 0;
   static readonly enterHaloDelay: number = 300;
