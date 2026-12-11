@@ -820,6 +820,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AV-02 | Index.ets / VaultSidebar.ets 的 `statusBarClearanceVp()` 加 `@StorageProp('systemBarsImmersive')` 门控：常显 return 0（默认安全区单独负责）、沉浸才 px2vp 动态高度；Appbar 高度/padding、库名行 margin、沉浸浮层胶囊 margin 表达式不变，靠门控值自动回落；statusBarHeightPx 发布链与全部 expandSafeArea 铺色表面保留 | ✅ 已实现（本地）· [v2.42](releases/v2.42/需求文档.md)（42.2，核心修复，目标汉堡按钮顶 y 245→≈129px，真机验收待用户） |
 | AV-03 | KnowledgeGraphPage 同门控对齐（防御取票/首帧时序窗口）；test_status_bar_fusion.mjs 按新语义改写（门控分支断言替代无条件叠加断言）、test_system_bar_controller.mjs 加回调序列/去重/reject 回滚用例；全仓 Node 与 HEAD `a1520892` 基线剥编号归一化逐名比对零新增（1987 测 18 败=基线 18 败）；api_notes AV5 补「默认避让+expandSafeArea 绘制层关系」与待复测项；签名 HAP 构建通过；真机 dump 四组节点 y 前后对照 | ✅ 已实现（本地）· [v2.42](releases/v2.42/需求文档.md)（42.3/42.4/42.5，模拟器与 XT2 真机验收待用户） |
 
+## AW. 工作区左缘内容关键线对齐（2026-12-11）
+
+背景：XT2 真机验收 v2.42 时用户发现「汉堡按钮的左沿没有对齐下一行的文件 path 的开头」。排查确认这不是 v2.42 引入（该版只动垂直避让，水平内距零改动），而是长期存在的对齐缺陷：实现把 48vp 触控**容器**左缘当对齐基准，但通用设计原则（Material 3 / iOS）要求按**可见内容**（图标字形、文字、控件边框）建立统一关键线，隐形热区可向屏缘探出。XT2 单屏 dump（密度≈3px/vp）实测三条左缘：汉堡触控容器 8vp（字形 22vp）、编辑预览胶囊边框 12vp、路径文字 16vp；错位随断点扩大（字形左缘 SM 22 / MD 26 / LG 34vp，文字恒 16vp，错位 6/10/18vp）。原型 index.html 本身按容器 gutter 而非可见内容对齐，属设计稿自带缺陷、原生忠实复刻。用户 m09386 要求从通用 UI 设计与用户视角重新判断，并拍板「全断点彻底对齐」。修复以路径文字既有 16vp 为全断点统一关键线 K，文字不动、只平移控件，热区不缩水。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AW-01 | 原型 `docs/prototype/v2/index.html` 先改：topbar 水平内距恒 s1（含 phone 特化 line 93），图标字形 4+12=16px 落 K；pane-label 左内距 s3，seg 自带 s1 → 胶囊边框 12+4=16px 落 K；pane-note-title 保持 s4 零改动作 K 基准；原型测试加关键线推算断言 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.1） |
+| AW-02 | 原生 Index.ets：Appbar padding 左右由 workspaceGutter() 三分支改恒 Space.s1（字形落 18vp，与 K 的 2vp 残差=原生图标 20vp vs 原型 24px 既有尺寸差，栅格内最优、文档记录不硬凑）；PaneHead 左 padding 改 Space.s3（胶囊边框 16vp=K）、右保持 gutter；PaneTitle 零改动；workspaceGutter() 保留供 MarkdownFileOpenPage 独立表面；垂直方向与 v2.42 门控零改动 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.2） |
+| AW-03 | 原生测试断言新 padding 与关键线推算、MarkdownFileOpenPage 独立 gutter 断言不受影响；全仓 Node 与当前 HEAD 基线逐名比对零新增；签名 HAP 零 ArkTS error；XT2 dump 三表面左缘 16±2vp，双/三屏用户真机目测 | 🟡 实现中 · [v2.44](releases/v2.44/需求文档.md)（44.3/44.4） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
