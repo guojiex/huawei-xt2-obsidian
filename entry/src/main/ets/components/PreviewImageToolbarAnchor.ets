@@ -53,8 +53,11 @@ export struct PreviewImageToolbarAnchor {
           .textAlign(TextAlign.Center)
           .borderRadius(Radius.full)
           .onClick((): void => {
-            this.closeImageToolbar(false);
+            // 先动作后收口：查看大图走 Web 侧 openSelectedImageViewer，依赖 selectedImage
+            // 仍在；若先 closeImageToolbar 会先入队 clearImageSelection 清空选中态，
+            // 查看器静默失败（真机反馈「查看大图点击没反应」根因，2026-12-12）。
             action.onActivate();
+            this.closeImageToolbar(false);
           })
           .accessibilityText(action.accessibilityText)
       }, (action: ImageToolbarAction) => action.id)

@@ -220,6 +220,31 @@ test('49.2 浮条按钮为文字胶囊（对齐原型 .block-bar button），不
   assert.doesNotMatch(toolbarAnchor, /Icon\(/);
 });
 
+test('49.2 真机修复：动作按钮必须先 onActivate 再 closeImageToolbar，否则查看大图被 clearImageSelection 掐断', () => {
+  // 真机（LAP-AL10/API26）反馈（用户 m02996「查看大图点击没反应」）：
+  // 浮条按钮旧顺序先 closeImageToolbar(false) 再 action.onActivate()。前者内部
+  // enqueue clearImageSelection()，后者 enqueue openSelectedImageViewer()；enqueue
+  // 严格 FIFO（PreviewWebView.ets:973），Web 侧先把模块级 selectedImage 置 null，
+  // openSelectedImageViewer 的 `selectedImage !== null && isConnected` 守卫失败静默返回。
+  // 契约分三层守，任一层回退都会让本测试红：
+  // 1) Web 侧查看器确实依赖 selectedImage（证明顺序问题是真实的，不是臆测）；
+  const viewerApiStart = mdpreviewSrc.indexOf('openSelectedImageViewer(): void {');
+  assert.ok(viewerApiStart > 0);
+  const viewerApiBody = mdpreviewSrc.slice(viewerApiStart, mdpreviewSrc.indexOf('\n  }', viewerApiStart));
+  assert.match(viewerApiBody, /selectedImage !== null && selectedImage\.isConnected/);
+  // 2) ArkTS 侧两个桥方法各自入队独立脚本（顺序由调用方决定，FIFO 不可乱）。
+  assert.match(previewWebView, /enqueue\('window\.__mdpreview\.clearImageSelection\(\)'\)/);
+  assert.match(previewWebView, /enqueue\('window\.__mdpreview\.openSelectedImageViewer\(\)'\)/);
+  // 3) 组件 onClick 内 onActivate 必须出现在 closeImageToolbar 之前（同一次点击的源码顺序）。
+  const actionClickStart = toolbarAnchor.indexOf('.onClick((): void => {',
+    toolbarAnchor.indexOf('ForEach(this.imageToolbarActions'));
+  assert.ok(actionClickStart > 0);
+  const actionClickBody = toolbarAnchor.slice(actionClickStart,
+    toolbarAnchor.indexOf('})', actionClickStart));
+  assert.ok(actionClickBody.indexOf('action.onActivate()') < actionClickBody.indexOf('this.closeImageToolbar(false)'),
+    '浮条动作点击必须先执行 onActivate 再收口，避免 clearImageSelection 先清空 Web 选中态');
+});
+
 test('49.2 真机修复：图片锚点必须是 @State，否则 Builder 门控不随锚点赋值重算（对照块锚点）', () => {
   // 真机（LAP-AL10/API26）单屏复现：Web 选中蓝框正常、imageToolbarOpen 被置 true，
   // 但浮条不渲染。根因是 leftImageAnchor/rightImageAnchor 声明为普通 private 字段，
