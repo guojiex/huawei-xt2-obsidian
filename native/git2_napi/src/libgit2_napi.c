@@ -2,6 +2,7 @@
 #include <git2.h>
 #include <git2/diff.h>
 #include <git2/graph.h>
+#include <git2/reset.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -158,6 +159,8 @@ static int check_workdir_clean(git_repository *repository,
                                git_operation_work_t *work);
 static int pull_target_branch(git_repository *repository,
                               git_operation_work_t *work);
+static int discard_local_to_remote(git_repository *repository,
+                                   git_operation_work_t *work);
 static int reattach_repository(git_operation_work_t *work);
 
 static void initialize_libgit2(void) { g_init_result = git_libgit2_init(); }
@@ -671,6 +674,112 @@ cleanup:
   return result;
 }
 
+// v2.47：丢弃本地改动并对齐远端（discard local，破坏性操作，UI 必须二次确认）。
+// 调用前已完成 fetch_target_branch，跟踪引用 refs/remotes/origin/<branch> 已更新。
+// 语义：
+//   1. 当前分支必须就是目标分支（与 pull 同口径）；
+//   2. 远端分支必须存在；
+//   3. 未跟踪文件一律保留（libgit2 GIT_RESET_HARD 不删 untracked）；但若某个未跟踪
+//      文件与远端目标树同名，reset 会需要写该路径，先整体中止并报出文件名，绝不静默覆盖；
+//   4. git_reset HARD 移动分支 ref/HEAD/index 并把已跟踪工作区文件强制重置到远端 tip，
+//      未提交修改与未推送提交一并丢弃。回收站在库外，天然不受影响。
+static int discard_local_to_remote(git_repository *repository,
+                                   git_operation_work_t *work) {
+  git_reference *head = NULL;
+  git_reference *tracking = NULL;
+  git_commit *remote_commit = NULL;
+  git_tree *remote_tree = NULL;
+  git_status_list *status = NULL;
+  git_oid remote_oid;
+  int result = -1;
+
+  char local_refname[MAX_ARGUMENT_BYTES + 12];
+  char tracking_name[MAX_ARGUMENT_BYTES + 24];
+  const int local_refname_length = snprintf(local_refname, sizeof(local_refname),
+                                            "refs/heads/%s", work->target_branch);
+  const int tracking_name_length = snprintf(tracking_name, sizeof(tracking_name),
+                                            "refs/remotes/origin/%s", work->target_branch);
+  if (local_refname_length < 0 || (size_t)local_refname_length >= sizeof(local_refname) ||
+      tracking_name_length < 0 || (size_t)tracking_name_length >= sizeof(tracking_name)) {
+    goto cleanup;
+  }
+
+  if (git_repository_head(&head, repository) < 0) {
+    goto cleanup;
+  }
+  if (git_reference_name(head) == NULL ||
+      strcmp(git_reference_name(head), local_refname) != 0) {
+    work->error_message = strdup("当前分支与目标分支不一致，请先切换到目标分支再对齐远端");
+    goto cleanup;
+  }
+  if (!work->remote_branch_exists) {
+    work->error_message = strdup("远端没有目标分支，无法对齐");
+    goto cleanup;
+  }
+  if (git_reference_lookup(&tracking, repository, tracking_name) < 0 ||
+      git_reference_target(tracking) == NULL) {
+    goto cleanup;
+  }
+  remote_oid = *git_reference_target(tracking);
+  if (git_commit_lookup(&remote_commit, repository, &remote_oid) < 0 ||
+      git_commit_tree(&remote_tree, remote_commit) < 0) {
+    goto cleanup;
+  }
+
+  // 未跟踪碰撞检查：先于任何 reset 调用，命中即中止，保证库零改动。
+  git_status_options status_options;
+  if (git_status_options_init(&status_options, GIT_STATUS_OPTIONS_VERSION) < 0) {
+    goto cleanup;
+  }
+  status_options.show = GIT_STATUS_SHOW_WORKDIR_ONLY;
+  status_options.flags = GIT_STATUS_OPT_INCLUDE_UNTRACKED |
+                         GIT_STATUS_OPT_RECURSE_UNTRACKED_DIRS;
+  if (git_status_list_new(&status, repository, &status_options) < 0) {
+    goto cleanup;
+  }
+  for (size_t i = 0; i < git_status_list_entrycount(status); i++) {
+    const git_status_entry *entry = git_status_byindex(status, i);
+    if (entry == NULL || entry->index_to_workdir == NULL ||
+        (entry->status & GIT_STATUS_WT_NEW) == 0) {
+      continue;
+    }
+    const char *path = entry->index_to_workdir->new_file.path;
+    if (path == NULL || is_trash_path(path)) {
+      continue;
+    }
+    git_tree_entry *same_name = NULL;
+    const int lookup_result = git_tree_entry_bypath(&same_name, remote_tree, path);
+    if (lookup_result == 0) {
+      git_tree_entry_free(same_name);
+      work->error_message = format_text(
+        "未跟踪文件 %s 与远端内容同名，已中止；请改名或移走该文件后重试", path);
+      goto cleanup;
+    }
+    if (lookup_result != GIT_ENOTFOUND) {
+      goto cleanup;
+    }
+  }
+  git_status_list_free(status);
+  status = NULL;
+
+  if (git_reset(repository, (git_object *)remote_commit, GIT_RESET_HARD, NULL) < 0) {
+    goto cleanup;
+  }
+  work->result_text = strdup("discarded");
+  result = work->result_text != NULL ? 0 : -1;
+
+cleanup:
+  if (result < 0 && work->error_message == NULL) {
+    capture_operation_error(work, result);
+  }
+  git_status_list_free(status);
+  git_tree_free(remote_tree);
+  git_commit_free(remote_commit);
+  git_reference_free(tracking);
+  git_reference_free(head);
+  return result;
+}
+
 // v2.10：重新关联远端（reattach）。应用备份不含 .git（v2.10 起无条件排除），
 // 恢复出的 Git 库缺仓库元数据，本操作在原目录重建 .git 并接回远端：
 //   1. 仓库打不开 → git_repository_init；打开成功且 HEAD 未生（unborn）→ 幂等续跑
@@ -869,7 +978,8 @@ static void execute_git_operation(napi_env env, void *data) {
     result = create_commit(repository, work);
   } else if (strcmp(work->operation, "fetch") == 0 ||
              strcmp(work->operation, "push") == 0 ||
-             strcmp(work->operation, "pull") == 0) {
+             strcmp(work->operation, "pull") == 0 ||
+             strcmp(work->operation, "discardLocal") == 0) {
     if (git_remote_lookup(&remote, repository, "origin") < 0) {
       result = -1;
       goto operation_failed;
@@ -911,6 +1021,10 @@ static void execute_git_operation(napi_env env, void *data) {
       free(work->result_text);
       work->result_text = NULL;
       result = pull_target_branch(repository, work);
+    } else if (result == 0 && strcmp(work->operation, "discardLocal") == 0) {
+      free(work->result_text);
+      work->result_text = NULL;
+      result = discard_local_to_remote(repository, work);
     }
   } else {
     work->error_message = strdup("unsupported Git operation");
@@ -1044,7 +1158,9 @@ static napi_value git_action_async(napi_env env, napi_callback_info info) {
        (work->bearer_token[0] == '\0' || username_status == PROPERTY_PRESENT)) ||
       (strcmp(work->operation, "stage") != 0 && strcmp(work->operation, "commit") != 0 &&
        strcmp(work->operation, "fetch") != 0 && strcmp(work->operation, "push") != 0 &&
-       strcmp(work->operation, "pull") != 0 && strcmp(work->operation, "reattach") != 0)) {
+       strcmp(work->operation, "pull") != 0 &&
+       strcmp(work->operation, "discardLocal") != 0 &&
+       strcmp(work->operation, "reattach") != 0)) {
     free_git_operation(work);
     return throw_type_error(env, "invalid Git operation options");
   }
@@ -1683,6 +1799,7 @@ static napi_value get_repository_state(napi_env env, napi_callback_info info) {
   napi_value tracking_known_value;
   napi_value ahead_count_value;
   napi_value behind_count_value;
+  napi_value untracked_count_value;
   napi_value changes_value;
   char pack_directory[MAX_ARGUMENT_BYTES + 32];
   size_t pack_file_count = 0;
@@ -1690,6 +1807,8 @@ static napi_value get_repository_state(napi_env env, napi_callback_info info) {
   size_t change_index = 0;
   size_t ahead_count = 0;
   size_t behind_count = 0;
+  // v2.47：未跟踪文件计数（GIT_STATUS_WT_NEW 且非回收站），供丢弃对齐确认文案展示「保留 K 个」。
+  size_t untracked_count = 0;
   const char *branch = "";
   char head_text[GIT_OID_HEXSZ + 1] = "";
   git_oid head_oid;
@@ -1806,6 +1925,9 @@ static napi_value get_repository_state(napi_env env, napi_callback_info info) {
       status_count++;
       const char *change_path = new_path != NULL ? new_path : old_path;
       const git_status_t flags = entry != NULL ? entry->status : GIT_STATUS_CURRENT;
+      if ((flags & GIT_STATUS_WT_NEW) != 0) {
+        untracked_count++;
+      }
       const char *change_kind =
           (flags & (GIT_STATUS_INDEX_NEW | GIT_STATUS_WT_NEW)) != 0 ? "A" :
           (flags & (GIT_STATUS_INDEX_DELETED | GIT_STATUS_WT_DELETED)) != 0 ? "D" : "M";
@@ -1886,6 +2008,8 @@ static napi_value get_repository_state(napi_env env, napi_callback_info info) {
       napi_set_named_property(env, result, "aheadCount", ahead_count_value) != napi_ok ||
       napi_create_double(env, (double)behind_count, &behind_count_value) != napi_ok ||
       napi_set_named_property(env, result, "behindCount", behind_count_value) != napi_ok ||
+      napi_create_double(env, (double)untracked_count, &untracked_count_value) != napi_ok ||
+      napi_set_named_property(env, result, "untrackedCount", untracked_count_value) != napi_ok ||
       napi_set_named_property(env, result, "changes", changes_value) != napi_ok) {
     git_status_list_free(status);
     git_reference_free(head);

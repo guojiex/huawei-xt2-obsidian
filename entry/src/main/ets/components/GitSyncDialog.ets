@@ -65,6 +65,8 @@ export struct GitSyncDialog {
   @State aheadCount: number = 0;
   @State behindCount: number = 0;
   @State statusEntryCount: number = 0;
+  // v2.47：未跟踪文件数（native untrackedCount），丢弃对齐二次确认展示「保留 K 个」。
+  @State untrackedCount: number = 0;
   @State changes: Git2FileChange[] = [];
   // v1.75 逐行差异：手风琴单开路径 + 当前展示数据 + 展开中状态。
   // diffCache 是普通字段（Map 变化不触发 V1 @State 刷新），用 diffVersion 递增驱动 UI 更新。
@@ -97,6 +99,8 @@ export struct GitSyncDialog {
   /** v1.76：请求退出全屏页（Index 收到后把 topView 切回 note 并还原焦点）。 */
   onDismiss: () => void = () => {};
   onPulled: () => void = () => {};
+  /** v2.47：discardLocal 成功回调（Index 侧清守卫/草稿并强制重读，区别于 pull 的保守刷新）。 */
+  onDiscarded: () => void = () => {};
 
   private hasDismissed: boolean = false;
 
@@ -179,6 +183,7 @@ export struct GitSyncDialog {
       this.aheadCount = state.aheadCount;
       this.behindCount = state.behindCount;
       this.statusEntryCount = state.statusEntryCount;
+      this.untrackedCount = state.untrackedCount;
       this.changes = state.changes;
       if (this.trackingKnown && this.aheadCount === 0) {
         this.localCommitPending = false;
@@ -598,6 +603,114 @@ export struct GitSyncDialog {
       this.result = 'network';
       this.resultTitle = '拉取远端更新失败';
       this.resultBody = '本地库内容未变；检查网络后可重试拉取。';
+    }
+    this.progressText = '失败';
+  }
+
+  // v2.47：丢弃本地改动并对齐远端（discard local）。仅在 pull 的 local/stale 失败卡片露出入口，
+  // 与「合并双方改动」严格分开；破坏性操作，必须经过 promptAction 两步确认。
+  private makeDiscardOptions(token: string): Git2ActionOptions {
+    const options: Git2ActionOptions = {
+      operation: 'discardLocal',
+      repositoryPath: VaultRegistry.get().vaultDirOf(this.vaultId),
+      targetBranch: this.trackingBranch,
+      onProgress: (progress: Git2Progress): void => {
+        this.progressText = GitNativeService.progressLabel(progress);
+      }
+    };
+    applyRemoteAuth(options, this.remoteLabel, this.authUsername.trim(), token);
+    return options;
+  }
+
+  private async runDiscardLocal(): Promise<void> {
+    if (this.busy || this.trackingBranch.length === 0 ||
+      VaultRegistry.get().currentId() !== this.vaultId) {
+      return;
+    }
+    const token: string = this.effectiveToken();
+    if (token.length > 0 && !this.isGitHubRemote() && this.authUsername.trim().length === 0) {
+      this.result = 'auth';
+      this.resultTitle = '需要用户名';
+      this.resultBody = '请填写此 Git 服务对应的用户名后重试。';
+      this.retryAction = 'pull';
+      this.requiresNewToken = false;
+      this.credentialEditorOpen = true;
+      return;
+    }
+    // 两步确认：N 处未提交更改、M 个未推送提交（不可找回）、K 个未跟踪文件保留。
+    const lines: string[] = [
+      '· 将丢弃 ' + this.statusEntryCount.toString() + ' 处未提交更改'
+    ];
+    if (this.aheadCount > 0) {
+      lines.push('· ' + this.aheadCount.toString() +
+        ' 个未推送提交将被放弃，且无法找回');
+    }
+    lines.push('· ' + this.untrackedCount.toString() + ' 个未跟踪文件会原样保留');
+    const confirmResult = await this.getUIContext().getPromptAction().showDialog({
+      title: '丢弃本地改动，对齐远端？',
+      message: '此操作不可撤销，本地将与远端 ' + this.trackingBranch + ' 完全一致：\n' +
+        lines.join('\n'),
+      buttons: [
+        { text: '取消', color: $r('app.color.text_secondary') },
+        { text: '丢弃并对齐', color: $r('app.color.danger') }
+      ]
+    });
+    if (confirmResult.index !== 1) {
+      return;
+    }
+    this.pulling = true;
+    this.startBusy();
+    this.progressText = '正在对齐远端…';
+    try {
+      const discardResult: string = await GitNativeService.action(this.makeDiscardOptions(token));
+      this.saveCredentialsAfterRemoteSuccess(token);
+      if (discardResult === 'discarded') {
+        this.onDiscarded();
+        this.result = 'success';
+        this.resultTitle = '已对齐远端';
+        this.resultBody = '本地未提交更改与未推送提交已丢弃，当前内容与远端 ' +
+          this.trackingBranch + ' 完全一致；未跟踪文件已保留。';
+      } else {
+        this.result = 'none';
+        this.statusMessage = '本地已与远端 ' + this.trackingBranch + ' 一致。';
+      }
+      this.progressText = '对齐完成';
+      await this.refreshLocalStatus();
+    } catch (error) {
+      this.showDiscardFailure(error);
+      await this.refreshLocalStatus();
+    } finally {
+      this.pulling = false;
+      this.finishBusy();
+    }
+  }
+
+  private showDiscardFailure(error: Error | Object): void {
+    const message: string = (error as BusinessError).message ?? String(error);
+    const lower: string = message.toLowerCase();
+    this.retryAction = 'pull';
+    this.requiresNewToken = false;
+    if (message.includes('同名') || message.includes('中止')) {
+      // 碰撞保护：未跟踪文件与远端树同名，native 在 reset 前中止，库零改动。
+      this.result = 'local';
+      this.resultTitle = '存在同名未跟踪文件';
+      this.resultBody = '已中止且本地库内容未变。' + message + '。';
+    } else if (lower.includes('401') || lower.includes('403') ||
+      lower.includes('unauthorized') || lower.includes('forbidden') ||
+      lower.includes('authentication')) {
+      this.result = 'auth';
+      this.requiresNewToken = true;
+      this.resultTitle = '对齐远端时认证失败';
+      this.resultBody = '令牌可能已失效或缺少读取权限；本地库内容未变。输入新令牌后重试。';
+      this.credentialEditorOpen = true;
+    } else if (message.includes('远端没有目标分支') || message.includes('当前分支与目标分支不一致')) {
+      this.result = 'network';
+      this.resultTitle = '无法对齐远端';
+      this.resultBody = message + '；本地库内容未变。';
+    } else {
+      this.result = 'network';
+      this.resultTitle = '对齐远端失败';
+      this.resultBody = '本地库内容未变；检查网络后可重试。';
     }
     this.progressText = '失败';
   }
@@ -1339,6 +1452,17 @@ export struct GitSyncDialog {
             .fontSize(FontSize.body3)
             .fontColor($r('app.color.brand'))
             .onClick((): void => { this.credentialEditorOpen = true; })
+        }
+        // v2.47：丢弃对齐入口只挂在拉取受阻的 local/stale 两态；推送 stale（retryAction='sync'）
+        // 与忙碌态被门控排除，正常 pull 路径不出现任何破坏性入口。
+        if (!this.busy && this.retryAction === 'pull' &&
+          (this.result === 'local' || this.result === 'stale')) {
+          Text('丢弃本地改动，对齐远端')
+            .fontSize(FontSize.body3)
+            .fontColor($r('app.color.danger'))
+            .padding({ top: Space.s1, bottom: Space.s1 })
+            .accessibilityText('丢弃本地改动并对齐远端，破坏性操作，需二次确认')
+            .onClick((): void => { void this.runDiscardLocal(); })
         }
       }
       .width('100%')

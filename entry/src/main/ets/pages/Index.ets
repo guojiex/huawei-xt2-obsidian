@@ -4880,6 +4880,27 @@ struct Index {
     await this.refreshWorkspaceAfterXiaoyi();
   }
 
+  /**
+   * v2.47：丢弃本地改动并对齐远端成功后的工作区刷新。与 pull 的区别：用户已显式确认
+   * 本地未提交内容作废，因此先清掉该库全部未保存守卫并作废崩溃恢复草稿，保证打开栏
+   * 强制按磁盘新内容重读、旧会话基线在 readAndPush 中重建，不残留可恢复的旧编辑。
+   */
+  private async refreshWorkspaceAfterDiscard(): Promise<void> {
+    const vaultId: string = this.currentVaultId;
+    if (vaultId.length === 0) {
+      return;
+    }
+    WorkspaceEditGuard.clearVault(vaultId);
+    try {
+      await NoteDraftService.discardVault(VaultRegistry.get(), vaultId);
+    } catch (_error) {
+      // 草稿清理失败不阻断对齐结果：正式笔记内容已与远端一致，草稿仅影响崩溃恢复路径。
+    }
+    FullTextSearchService.invalidateReconcile(vaultId);
+    this.refreshFileTree();
+    await this.refreshWorkspaceAfterXiaoyi();
+  }
+
   private resetSaveFeedback(): void {
     this.saveFeedbackRevision++;
     this.hideSaveFeedback();
@@ -12125,7 +12146,8 @@ struct Index {
       windowHeightVp: this.windowHeightVp,
       onBusyChange: (busy: boolean): void => { this.gitSyncBusy = busy; },
       onDismiss: (): void => { this.returnFromGitSync(); },
-      onPulled: (): void => { void this.refreshWorkspaceAfterPull(); }
+      onPulled: (): void => { void this.refreshWorkspaceAfterPull(); },
+      onDiscarded: (): void => { void this.refreshWorkspaceAfterDiscard(); }
     })
       .width('100%')
       .height('100%')

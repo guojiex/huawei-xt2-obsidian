@@ -35,6 +35,8 @@ export interface Git2RepositoryState {
   trackingKnown: boolean;
   aheadCount: number;
   behindCount: number;
+  /** v2.47：未跟踪文件数（GIT_STATUS_WT_NEW，不含回收站），丢弃对齐确认文案用。 */
+  untrackedCount: number;
   changes: Git2FileChange[];
 }
 
@@ -44,7 +46,7 @@ export interface Git2FileChange {
 }
 
 export interface Git2ActionOptions {
-  operation: 'stage' | 'commit' | 'fetch' | 'push' | 'pull' | 'reattach';
+  operation: 'stage' | 'commit' | 'fetch' | 'push' | 'pull' | 'discardLocal' | 'reattach';
   repositoryPath: string;
   remoteUrl?: string;
   targetBranch?: string;
