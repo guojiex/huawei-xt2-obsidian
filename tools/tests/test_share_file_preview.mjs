@@ -66,6 +66,9 @@ function createIndexHarness() {
     exports: module.exports,
     DialogAlignment: { Bottom: 'bottom', Center: 'center' },
     ShareFilePreviewDialog: (props) => props,
+    // 与 common/LayoutPredicate.ets 的 isShareSheetLayout 行为保持一致（切片沙箱无 import）
+    isShareSheetLayout: (singleScreen, windowHeightVp) =>
+      singleScreen || (windowHeightVp > 0 && windowHeightVp < 480),
     uniformTypeDescriptor: { UniformDataType: { FILE: 'file' } },
     CustomDialogController: class {
       constructor(options) {

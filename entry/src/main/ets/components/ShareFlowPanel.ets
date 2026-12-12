@@ -24,6 +24,7 @@ import { SharePdfPreviewDialog } from './SharePdfPreviewDialog';
 import { ShareTextPreviewDialog } from './ShareTextPreviewDialog';
 import { SaveShareDialog } from './SaveShareDialog';
 import { FocusRequest } from '../common/FocusRequest';
+import { isShareSheetLayout } from '../common/LayoutPredicate';
 import { noteDisplayName } from '../common/NoteDisplayName';
 import { shareFailureMessage } from '../model/UserErrorMessages';
 import { ShareIngestDraft, ShareIngestPayload, ShareIngestService } from '../model/ShareIngestService';
@@ -374,8 +375,7 @@ export struct ShareFlowPanel {
     onRetryPreparation: () => Promise<void> = async (): Promise<void> => {},
     targetVaultId: string = this.currentVaultId, vaultNoteCount: number = -1,
     focusReturnId: string = '', utd: string = uniformTypeDescriptor.UniformDataType.FILE): void {
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     this.shareFilePreviewCtl?.close();
     this.shareFilePreviewCtl = new CustomDialogController({
       builder: ShareFilePreviewDialog({
@@ -415,8 +415,7 @@ export struct ShareFlowPanel {
 
   private openShareTextPreview(preview: NoteTextSharePreview, notePath: string, initialError: string = '',
     onRetryPreparation: () => Promise<void> = async (): Promise<void> => {}): void {
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     this.shareTextPreviewCtl?.close();
     this.shareTextPreviewCtl = new CustomDialogController({
       builder: ShareTextPreviewDialog({
@@ -490,8 +489,7 @@ export struct ShareFlowPanel {
       return;
     }
     const draft: ShareIngestDraft = ShareIngestService.buildDraft(payload, Date.now());
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     this.saveShareCtl?.close();
     this.saveShareCtl = new CustomDialogController({
       builder: SaveShareDialog({
@@ -933,8 +931,7 @@ export struct ShareFlowPanel {
   private openSharePdfPreview(itemName: string, notePath: string, sessionId: string,
     previewImages: string[], pdfPath: string, vaultId: string): void {
     const registry: VaultRegistry = VaultRegistry.get();
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     const request: SharePdfPreviewRequest = {
       itemName: itemName,
       fileName: this.pdfFileNameOf(itemName),
@@ -982,8 +979,7 @@ export struct ShareFlowPanel {
 
   private openShareImagePreview(itemName: string, previewImage: ShareImagePreviewImage, notePath: string,
     vaultId: string, initialError: string = '', paneWidthVp: number = 0): void {
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     const resolvedPaneWidthVp: number = paneWidthVp > 0 ? paneWidthVp : this.activeSharePaneWidthVp();
     this.shareCapturePaneWidthVp = resolvedPaneWidthVp;
     this.shareImagePreviewCtl?.close();
@@ -1206,8 +1202,7 @@ export struct ShareFlowPanel {
       }
     }
 
-    const shareSheet: boolean = this.isSingleScreenLayout() ||
-      (this.windowHeightVp > 0 && this.windowHeightVp < 480);
+    const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     let focusRestoreScheduled: boolean = false;
     const restoreShareTriggerFocus = (): void => {
       if (focusReturnId.length === 0 || focusRestoreScheduled) {
