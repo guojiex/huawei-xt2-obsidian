@@ -135,6 +135,7 @@ import {
 import { SplitHandle } from '../components/SplitHandle';
 import { NavDockHandle } from '../components/NavDockHandle';
 import { NoteImageService } from '../model/NoteImageService';
+import { NoteShareService } from '../model/NoteShareService';
 import { NoteDraftRecovery, NoteDraftService } from '../model/NoteDraftService';
 import { shouldShowSaveFeedback } from '../model/SaveFeedbackPolicy';
 import { ShareArchiveService } from '../model/ShareArchiveService';
@@ -7863,6 +7864,29 @@ struct Index {
           }
           replacement = withWidth;
         }
+        // v2.50 50.1：引用改写前先对旧图做全库引用计数（必须在 replaceInlineSource 之前——
+        // 自动保存防抖未落盘，改写后读盘仍可能见到旧引用而误判）。远程 / data / blob 图跳过。
+        const oldDestination: string = imageParts.destination;
+        const oldIsRemote: boolean = NoteShareService.isRemoteImage(oldDestination);
+        let oldVaultPath: string = '';
+        let canCleanupOld: boolean = false;
+        // 替换前的全库引用计数（替换后 scheduleSave 防抖未落盘，不能再二次读盘计数）。
+        let oldReferenceCount: number = 0;
+        if (!oldIsRemote) {
+          oldVaultPath = ImageReferenceScan.resolveReference(
+            this.parentDirectoryOf(notePath), oldDestination);
+          if (oldVaultPath.length > 0) {
+            try {
+              // 当前这一处替换后即零引用，判据与 v2.49 删除链路 canDeleteFile = count <= 1 一致。
+              oldReferenceCount = TrashService.countImageReferences(registry, vaultId, oldVaultPath);
+              canCleanupOld = oldReferenceCount <= 1;
+            } catch {
+              // 计数异常按不可清理处理：宁可留下孤儿文件，也不带撤销兜底地误删。
+              canCleanupOld = false;
+            }
+          }
+        }
+        const revisionBeforeReplace: number = editorBridge.currentDocumentRevision;
         const applied: boolean = context !== null
           ? await context.replaceInlineSource(imageRaw, replacement, '替换图片失败，请重试') : false;
         if (!applied) {
@@ -7871,6 +7895,44 @@ struct Index {
         }
         if (context !== null) {
           context.onImageReplaced(replacement);
+        }
+        // v2.50 50.1：替换成功后自动清理零引用旧图（入回收站 + 5 秒撤销条）；多引用保留并提示。
+        if (!oldIsRemote && oldVaultPath.length > 0) {
+          if (canCleanupOld) {
+            let trashRel: string = '';
+            try {
+              trashRel = await TrashService.moveBinaryToTrash(registry, vaultId, oldVaultPath);
+            } catch (error) {
+              // 先文本后文件的失败隔离：引用已替换，不回滚文本（与 v2.49 删除链路同口径）。
+              this.toastRegistryError('旧附件移入回收站失败（图片已替换）', error);
+            }
+            if (trashRel.length > 0) {
+              this.refreshFileTree();
+              this.trashSeq++;
+              const oldName: string =
+                oldVaultPath.substring(oldVaultPath.lastIndexOf('/') + 1);
+              const snap: UndoSnap = {
+                vaultId: vaultId,
+                relPath: trashRel,
+                wasCurrent: false,
+                wasRight: false,
+                isBinary: true,
+                imageReplace: true,
+                imageRaw: imageRaw,
+                imageReplacementRaw: replacement,
+                imageNewAssetPath: imported.assetPath,
+                imageNotePath: notePath,
+                imagePane: pane,
+                imageRequestId: requestId,
+                imageRevision: revisionBeforeReplace
+              };
+              this.showUndo('已移入回收站：「' + oldName + '」', snap);
+            }
+          } else if (oldReferenceCount > 1) {
+            promptAction.showToast({
+              message: '该图片还被 ' + oldReferenceCount + ' 处引用，已保留附件文件'
+            });
+          }
         }
         // v2.15 15.4：替换成功，附件入文搜图索引（静默失败，不阻塞主链路）。
         VisionIndexSync.indexImageSilently(registry, vaultId, imported.assetPath);
@@ -9080,6 +9142,14 @@ struct Index {
       }
       this.refreshFileTree();
       this.trashSeq++;
+      // v2.50 50.2：替换清理快照——旧文件已还原，把笔记引用从新图换回旧图并对称清理新图。
+      if (snap.isBinary === true && snap.imageReplace === true) {
+        const reverted: boolean = await this.revertImageReplacementAfterUndo(snap);
+        if (!reverted) {
+          this.showUndo('图片文件已恢复，但笔记内容已变化，未自动换回引用', null);
+        }
+        return;
+      }
       // v2.49 49.4：图片快照带引用现场时，文件还原后尝试把 Markdown 引用插回原笔记原位置。
       if (snap.isBinary === true && snap.imageRaw !== undefined && snap.imageRaw.length > 0 &&
         snap.imageNotePath !== undefined && snap.imagePane !== undefined &&
@@ -9166,6 +9236,79 @@ struct Index {
       this.scheduleSave();
     }
     promptAction.showToast({ message: '已恢复图片文件并插回引用' });
+    return true;
+  }
+
+  /**
+   * v2.50 50.2：替换清理的撤销——旧图已由 restoreBinary 还原，把笔记引用从新图换回旧图，
+   * 并把替换引入的新图对称移入回收站。与 reinsertImageReferenceAfterUndo 的空插入点语义不同：
+   * 此处原位置被新引用占据，需先定位新引用区间再整体替换。
+   * 结构条件（任一不满足返回 false，调用方转无按钮提示条）：同库 / 同笔记 / 同打开会话 /
+   * 同栏可编辑且简单模式 / 文档 revision 未变 / 源码含新引用且不含旧引用。
+   */
+  private async revertImageReplacementAfterUndo(snap: UndoSnap): Promise<boolean> {
+    const pane: string = snap.imagePane ?? 'left';
+    const notePath: string = snap.imageNotePath ?? '';
+    const requestId: number = snap.imageRequestId ?? -1;
+    const revisionBefore: number = snap.imageRevision ?? -1;
+    const oldRaw: string = snap.imageRaw ?? '';
+    const newRaw: string = snap.imageReplacementRaw ?? '';
+    const newAssetPath: string = snap.imageNewAssetPath ?? '';
+    if (notePath.length === 0 || oldRaw.length === 0 || newRaw.length === 0) {
+      return false;
+    }
+    // 结构条件 1：仍是替换时那篇打开目标（库 / 路径 / 会话 requestId 全部一致）。
+    if (!this.isCurrentSimplePreviewTarget(pane, notePath, snap.vaultId, requestId)) {
+      return false;
+    }
+    if (!this.isPaneEditable(pane) || this.experienceMode !== 'simple') {
+      return false;
+    }
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    // 结构条件 2：revision 未变 = 文档在 5 秒窗口内没有后续编辑。
+    if (editor.currentDocumentRevision !== revisionBefore) {
+      return false;
+    }
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      return false;
+    }
+    // 结构条件 3：新引用仍在且旧引用未被手动换回（防重复 / 防定位错）。
+    const hitFrom: number = source.indexOf(newRaw);
+    if (hitFrom < 0 || source.includes(oldRaw)) {
+      return false;
+    }
+    const hitTo: number = hitFrom + newRaw.length;
+    let applied: boolean = false;
+    try {
+      applied = await editor.replaceBlockSource(hitFrom, hitTo, newRaw, oldRaw,
+        revisionBefore, 'input', false);
+    } catch {
+      return false;
+    }
+    if (!applied) {
+      return false;
+    }
+    WorkspaceEditGuard.mark(pane, snap.vaultId, notePath);
+    this.setSimplePreviewDirty(pane, true);
+    if (pane === 'right') {
+      this.scheduleRightSave();
+    } else {
+      this.scheduleSave();
+    }
+    // 新图随撤销变回孤儿，最佳努力对称入回收站；失败只提示，不影响旧图恢复主结果。
+    if (newAssetPath.length > 0) {
+      try {
+        await TrashService.moveBinaryToTrash(VaultRegistry.get(), snap.vaultId, newAssetPath);
+        this.refreshFileTree();
+        this.trashSeq++;
+      } catch (error) {
+        this.toastRegistryError('新附件移入回收站失败（原图片已恢复）', error);
+      }
+    }
+    promptAction.showToast({ message: '已恢复原图片' });
     return true;
   }
 

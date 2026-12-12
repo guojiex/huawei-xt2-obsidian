@@ -2688,6 +2688,45 @@ function removeImageFromPreview(){
   closeImageActionBar();
   if(typeof renderChapters==='function')renderChapters();
 }
+/* v2.50 50.3：替换图片自动清理旧附件演示（无真实文件 IO，DOM 模拟替换 + 计数守门 + 撤销）。 */
+let imageReplaceUndo=null;
+function simulateImageReplace(){
+  if(!imageActionTarget)return;
+  const img=imageActionTarget;
+  if(isRemoteImageTarget(img)){toast('外链 / data 图片不涉及库内附件，替换不清理文件',false);return;}
+  const refs=countImageReferences(img);
+  const oldName=(img.alt||img.dataset.md||'旧图片').slice(0,40);
+  if(refs>1){
+    closeImageActionBar();
+    toast('替换成功；该图片还被 '+refs+' 处引用，已保留附件文件',false);
+    return;
+  }
+  // 单引用：模拟「新图替换引用 + 旧附件入回收站」，保留原节点供撤销还原。
+  imageReplaceUndo={img:img,parent:img.parentNode,next:img.nextSibling,alt:img.alt,md:img.dataset.md||''};
+  const placeholder=document.createElement('img');
+  placeholder.setAttribute('data-preview-image','');
+  placeholder.alt='替换后的新图片';
+  placeholder.dataset.md='![替换后的新图片](attachments/replaced-demo.png)';
+  placeholder.src=img.src;
+  placeholder.classList.add('preview-image-replaced');
+  img.parentNode.insertBefore(placeholder,img.nextSibling);
+  img.remove();
+  closeImageActionBar();
+  if(typeof renderChapters==='function')renderChapters();
+  toast('已移入回收站：「'+oldName+'」，点此撤销可换回原图片',true);
+}
+function undoImageReplace(){
+  if(!imageReplaceUndo||!imageReplaceUndo.img)return false;
+  const u=imageReplaceUndo;
+  const replaced=u.parent.querySelector('img.preview-image-replaced');
+  if(replaced)replaced.remove();
+  u.parent.insertBefore(u.img,u.next);
+  u.img.alt=u.alt;u.img.dataset.md=u.md;
+  imageReplaceUndo=null;
+  if(typeof renderChapters==='function')renderChapters();
+  toast('已恢复原图片；替换引入的新附件已移入回收站',false);
+  return true;
+}
 $('imageActionDemo').onchange=()=>{
   imageActionEnabled=$('imageActionDemo').checked;
   if(!imageActionEnabled){closeImageActionBar();if($('imageDeleteDialog').open)$('imageDeleteDialog').close();}
@@ -2696,7 +2735,7 @@ $('imageActionBar').querySelectorAll('[data-image-op]').forEach(button=>{
   button.onclick=()=>{
     const op=button.dataset.imageOp;
     if(op==='view'){const img=imageActionTarget;closeImageActionBar();if(img)openImageViewer(img);}
-    else if(op==='replace')toast('原型示意：原生复用插入图片替换链路，原型不选择文件',false);
+    else if(op==='replace')simulateImageReplace();
     else if(op==='delete')openImageDeleteDialog();
     else if(op==='more')toast('原型示意：原生打开图片属性面板（替代文字 / 宽度 / 地址）',false);
   };
@@ -4166,6 +4205,8 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  const want=params.get('immersive');if(want==='left'||want==='right')setTimeout(()=>enterImmersive(want),0);
   /* v2.49 49.5：图片删除撤销——toast 撤销条优先还原被移除的图片 DOM，再回落既有撤销链路 */
   if(typeof imageDeleteUndo!=='undefined'){const imageUndoBase=$('undo').onclick;$('undo').onclick=e=>{
+    /* v2.50 50.3：替换清理的撤销优先（旧图节点被新图占位，语义不同于删除的空插入点）。 */
+    if(typeof undoImageReplace==='function'&&imageReplaceUndo&&undoImageReplace())return;
     if(imageDeleteUndo&&imageDeleteUndo.img&&imageDeleteUndo.img.isConnected===false){
       const u=imageDeleteUndo;imageDeleteUndo=null;
       if(u.next&&u.next.parentNode===u.parent)u.parent.insertBefore(u.img,u.next);else u.parent.appendChild(u.img);

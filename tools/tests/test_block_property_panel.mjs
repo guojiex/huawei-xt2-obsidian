@@ -151,6 +151,10 @@ function makeApp() {
   const notices = []
   const removedImageAssets = []
   const indexedImageAssets = []
+  const movedToTrash = []
+  const imageReferenceCountCalls = []
+  // 默认 2：多引用 → 替换后保留旧附件、不移动文件（既有 20.3 替换用例的预期）。
+  let imageReferenceCount = 2
   let importPickedImage = async () => ({
     markdownReference: '![new](attachments/new.png)',
     assetPath: 'attachments/new.png'
@@ -177,6 +181,23 @@ function makeApp() {
       selectedUri: (uris) => uris.length > 0 ? uris[0] : '',
       importPickedImage: (...args) => importPickedImage(...args),
       removeImportedImage: (...args) => removedImageAssets.push(args)
+    },
+    // v2.50：替换图片自动清理旧附件链路的服务桩。计数默认返回 2（多引用 → 保留文件，
+    // 不移动任何附件，与既有 20.3 替换断言 removedImageAssets 为空兼容）；需要单引用
+    // 清理路径的用例通过 app.setImageReferenceCount() 改写返回值。
+    TrashService: {
+      countImageReferences: (...args) => {
+        imageReferenceCountCalls.push(args)
+        return imageReferenceCount
+      },
+      moveBinaryToTrash: async (...args) => {
+        movedToTrash.push(args)
+        return args[2]
+      }
+    },
+    ImageReferenceScan: {
+      resolveReference: (folder, destination) =>
+        destination.startsWith('../') ? destination.slice(3) : destination
     },
     // v2.15：文搜图索引挂点（失败不阻塞导入主链路，harness 只记录入索引调用）。
     VisionIndexSync: {
@@ -222,7 +243,20 @@ function makeApp() {
     notices,
     removedImageAssets,
     indexedImageAssets,
+    movedToTrash,
+    imageReferenceCountCalls,
     setImageImport(handler) { importPickedImage = handler },
+    setImageReferenceCount(count) { imageReferenceCount = count },
+    // v2.50 替换清理链路触达的 Index 方法桩（harness 类只切片了部分方法）。
+    refreshFileTree() {},
+    trashSeq: 0,
+    undoSnaps: [],
+    showUndo(message, snap) { this.undoSnaps.push({ message, snap }) },
+    toastRegistryError(prefix, error) { notices.push(prefix) },
+    parentDirectoryOf(path) {
+      const slash = path.lastIndexOf('/')
+      return slash < 0 ? '' : path.slice(0, slash)
+    },
     setWikiFiles(files) { wikiFiles = files },
     experienceMode: 'simple',
     topView: 'note',
@@ -1301,6 +1335,79 @@ test('20.3 removes only the new attachment when the selected image changes durin
   assert.equal(app.removedImageAssets[0][1], 'vault-a')
   assert.equal(app.removedImageAssets[0][2], 'attachments/new.png')
   assert.equal(app.notices.at(-1), '图片已变化，未替换')
+})
+
+test('50.1 单引用本地图替换后：旧附件入回收站并弹带替换快照的撤销条', async () => {
+  const original = '前文 ![旧图](attachments/old.png) 后文'
+  const imageFrom = original.indexOf('![')
+  const imageTo = original.indexOf(')', imageFrom) + 1
+  const { app } = prepareImagePanel(original, imageFrom, imageTo)
+  const writes = []
+  app.currentFilePath = 'note.md'
+  app.previewBridge.ready = true
+  app.replaceBlockPanelInlineSource = async (...args) => {
+    writes.push(args)
+    return true
+  }
+  app.setImageReferenceCount(1)
+  await app.loadBlockPanelImage()
+
+  await app.pickImageForCurrentNote('left', true, app.imageReplaceContext())
+
+  // 引用照常改写。
+  assert.equal(writes.length, 1)
+  // 旧附件被移入回收站，目标是旧图的库内路径（不是新图）。
+  assert.equal(app.movedToTrash.length, 1)
+  assert.equal(app.movedToTrash[0][2], 'attachments/old.png')
+  // 新图不被回滚删除。
+  assert.deepEqual(app.removedImageAssets, [])
+  // 撤销条带 v2.50 替换快照：含新旧引用与新图路径。
+  assert.equal(app.undoSnaps.length, 1)
+  const snap = app.undoSnaps[0].snap
+  assert.equal(snap.imageReplace, true)
+  assert.equal(snap.imageRaw, '![旧图](attachments/old.png)')
+  // 替换保留原 alt（与 20.3 alt 保留语义一致），只换 destination。
+  assert.equal(snap.imageReplacementRaw, '![旧图](attachments/new.png)')
+  assert.equal(snap.imageNewAssetPath, 'attachments/new.png')
+  assert.match(app.undoSnaps[0].message, /old\.png/)
+  // 计数在替换前针对旧库内路径调用一次。
+  assert.equal(app.imageReferenceCountCalls.length, 1)
+  assert.equal(app.imageReferenceCountCalls[0][2], 'attachments/old.png')
+})
+
+test('50.1 多引用本地图替换后：保留旧附件、不弹撤销条，toast 引用数', async () => {
+  const original = '前文 ![共享图](attachments/shared.png) 后文'
+  const imageFrom = original.indexOf('![')
+  const imageTo = original.indexOf(')', imageFrom) + 1
+  const { app } = prepareImagePanel(original, imageFrom, imageTo)
+  app.currentFilePath = 'note.md'
+  app.previewBridge.ready = true
+  app.replaceBlockPanelInlineSource = async () => true
+  app.setImageReferenceCount(3)
+  await app.loadBlockPanelImage()
+
+  await app.pickImageForCurrentNote('left', true, app.imageReplaceContext())
+
+  assert.deepEqual(app.movedToTrash, [])
+  assert.deepEqual(app.undoSnaps, [])
+  assert.equal(app.notices.at(-1), '该图片还被 3 处引用，已保留附件文件')
+})
+
+test('50.1 远程图片替换：跳过全库计数与附件清理，不弹撤销条', async () => {
+  const original = '前文 ![网络图](https://example.test/old.png) 后文'
+  const imageFrom = original.indexOf('![')
+  const imageTo = original.indexOf(')', imageFrom) + 1
+  const { app } = prepareImagePanel(original, imageFrom, imageTo)
+  app.currentFilePath = 'note.md'
+  app.previewBridge.ready = true
+  app.replaceBlockPanelInlineSource = async () => true
+  await app.loadBlockPanelImage()
+
+  await app.pickImageForCurrentNote('left', true, app.imageReplaceContext())
+
+  assert.deepEqual(app.imageReferenceCountCalls, [])
+  assert.deepEqual(app.movedToTrash, [])
+  assert.deepEqual(app.undoSnaps, [])
 })
 
 test('20.3 image panel only offers address editing for external images', () => {

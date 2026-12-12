@@ -112,6 +112,18 @@ export interface UndoSnap {
   /** 移除时的打开会话 requestId 与文档 revision，撤销前做结构变化校验。 */
   imageRequestId?: number;
   imageRevision?: number;
+  /**
+   * v2.50：快照是否来自「替换图片」的旧附件自动清理（区别于 v2.49 的删除快照）。
+   * true 时撤销走引用换回语义（新引用 → 旧引用），缺省 false 走删除快照的空插入点插回。
+   */
+  imageReplace?: boolean;
+  /**
+   * v2.50：替换后的新引用原文（含 ![](...) 整段，新文件名唯一故全文唯一），
+   * 撤销时据此在当前源码中定位并换回旧引用 imageRaw。
+   */
+  imageReplacementRaw?: string;
+  /** v2.50：替换引入的新图库内相对路径，撤销换回引用后对称移入回收站。 */
+  imageNewAssetPath?: string;
 }
 
 /** readBackWithRetry 的读回校验结果 */
