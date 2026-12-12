@@ -3353,15 +3353,24 @@ const api: MdPreviewApi = {
         caretItem = item
         let checkbox = item.querySelector(':scope > input[type="checkbox"]') as HTMLInputElement | null
         if (!checkbox) {
+          // 三态循环第 1 态：普通列表项（无框）→ 新建未勾选框 ☐（- [ ] ）。
           checkbox = document.createElement('input')
           checkbox.type = 'checkbox'
           // 可编辑态新建的任务框必须可点（disabled 的框连事件都收不到）。
           checkbox.disabled = !editable
           checkbox.setAttribute('aria-label', '未完成待办')
           item.insertBefore(checkbox, item.firstChild)
+        } else if (!checkbox.checked) {
+          // 三态循环第 2 态：未勾选 ☐ → 已勾选 ☑（- [x] ）。
+          checkbox.checked = true
+          checkbox.setAttribute('aria-label', '已完成待办')
         } else {
-          checkbox.checked = !checkbox.checked
-          checkbox.setAttribute('aria-label', checkbox.checked ? '已完成待办' : '未完成待办')
+          // 三态循环第 3 态：已勾选 ☑ → 移除勾选框，退回普通无序列表项（- ，圆点保留）。
+          // 只移除 input 本身，<li>/<ul> 结构与文本节点原样保留；serializeList 对无框项
+          // 自动输出普通 '- ' 标记。<li> 仍在，caretItem 继续指向它，末尾
+          // restoreCaretAfterFormat 沿 2026-12-05 光标修复路径把光标放回本项。彻底退回
+          // 段落（连圆点一起去掉）是 ☰ 列表按钮 unwrapListItemAsParagraph 的职责，不在此处理。
+          checkbox.remove()
         }
       }
     } else if (kind === 'bold') document.execCommand('bold')
