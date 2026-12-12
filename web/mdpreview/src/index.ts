@@ -328,8 +328,16 @@ let selectedImage: HTMLImageElement | null = null
  * payload 与 lockedBlockAnchor 同口径（viewport CSS px + viewportWidth/Height +
  * 块 source 区间），额外携带 vaultRelB64（本地图）与 remote（外链 / data / blob）。
  * 几何完全滚出视口（rect 宽高为 0）时不发信号，避免浮条定位到屏外。
+ *
+ * v2.49 真机验收修复（2026-12-12）：必须 stopPropagation。图片可能位于 data-editLocked
+ * 锁块（提示块 / 引用块 / frontmatter 等）内，而 document 级锁块点击处理器
+ * （见下方 contentElement click 监听）会沿冒泡收到同一点击并打开旧块属性面板（含
+ * 「替代文字」段），其 open 态反过来让图片浮条门控 !isBlockPropertyPanelOpen() 失败，
+ * 表现为只出旧浮窗、不出新浮条。图片点击语义由本函数独占，冒泡一律拦在图片这一层。
  */
-function selectImageForAction(img: HTMLImageElement, remote: boolean): void {
+function selectImageForAction(img: HTMLImageElement, remote: boolean, event: Event): void {
+  event.preventDefault()
+  event.stopPropagation()
   if (selectedImage !== null && selectedImage !== img) {
     selectedImage.classList.remove('preview-image-selected')
   }
@@ -422,13 +430,11 @@ function localizeImages(root: HTMLElement): void {
       if (editable) {
         img.tabIndex = 0
         img.addEventListener('click', (event: MouseEvent): void => {
-          event.preventDefault()
-          selectImageForAction(img, true)
+          selectImageForAction(img, true, event)
         })
         img.addEventListener('keydown', (event: KeyboardEvent): void => {
           if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault()
-            selectImageForAction(img, true)
+            selectImageForAction(img, true, event)
           }
         })
       }
@@ -453,15 +459,11 @@ function localizeImages(root: HTMLElement): void {
           img.addEventListener('click', (event: MouseEvent): void => {
             // v2.49 49.1：只读态点图开看图器（现状不变）；编辑态点图选中 + 发动作信号。
             if (!editable) openImage(img)
-            else {
-              event.preventDefault()
-              selectImageForAction(img, false)
-            }
+            else selectImageForAction(img, false, event)
           })
           img.addEventListener('keydown', (event: KeyboardEvent): void => {
             if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              if (editable) selectImageForAction(img, false)
+              if (editable) selectImageForAction(img, false, event)
               else openImage(img)
             }
           })

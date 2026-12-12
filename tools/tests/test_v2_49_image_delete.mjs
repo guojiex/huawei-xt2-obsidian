@@ -39,9 +39,24 @@ test('49.1 本地图点击：只读态开看图器，编辑态改为选中并发
   // 紧凑单行写法是刻意的：test_preview_block_selection.mjs 也按同一正则守这个分流，
   // 改回多行 if 块会让两处测试同时失真。
   assert.match(mdpreviewSrc, /if \(!editable\) openImage\(img\)/);
-  assert.match(mdpreviewSrc, /selectImageForAction\(img, false\)/);
+  assert.match(mdpreviewSrc, /selectImageForAction\(img, false, event\)/);
   // 键盘可达：Enter / 空格在编辑态同样走选中，只读态开看图器。
-  assert.match(mdpreviewSrc, /if \(editable\) selectImageForAction\(img, false\)\s*\n\s*else openImage\(img\)/);
+  assert.match(mdpreviewSrc, /if \(editable\) selectImageForAction\(img, false, event\)\s*\n\s*else openImage\(img\)/);
+});
+
+test('49.1 真机修复：图片点击 stopPropagation，锁块内图片不再冒泡触发旧块属性面板', () => {
+  // 2026-12-12 真机验收：提示块 / 引用块 / frontmatter 等 data-editLocked 锁块里的图片，
+  // 点击会同时冒泡到 document 锁块处理器打开旧块面板（含「替代文字」），其 open 态使
+  // 图片浮条门控 !isBlockPropertyPanelOpen() 失败。修复 = 函数入口统一拦截冒泡。
+  const selectStart = mdpreviewSrc.indexOf('function selectImageForAction');
+  assert.ok(selectStart > 0, 'selectImageForAction 必须存在');
+  const selectBody = mdpreviewSrc.slice(selectStart, mdpreviewSrc.indexOf('\n}', selectStart));
+  assert.match(selectBody, /function selectImageForAction\(img: HTMLImageElement, remote: boolean, event: Event\)/);
+  assert.match(selectBody, /event\.preventDefault\(\)/);
+  assert.match(selectBody, /event\.stopPropagation\(\)/);
+  // 外链 / data / blob 与本地图两个 click 监听都必须把 event 传进去。
+  assert.match(mdpreviewSrc, /selectImageForAction\(img, true, event\)/);
+  assert.match(mdpreviewSrc, /selectImageForAction\(img, false, event\)/);
 });
 
 test('49.1 选中态同一时刻至多一张图，重渲染后按 class 兜底清理', () => {
