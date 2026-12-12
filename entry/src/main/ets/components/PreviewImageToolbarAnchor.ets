@@ -3,15 +3,19 @@
  * 与 PreviewBlockToolbarAnchor 同构：Blank 锚位 + bindPopup（键盘避让 / 上下翻转 /
  * 越界夹取的几何布局仍由 Index 的 calculateAnchoredPopupLayout 算好后经 @Prop 下发）。
  * 独立状态通道（imageToolbarOpen/Pane），与块 / 表格浮条互斥由 Index 门控。
- * 零新 token、零新图标资源：查看=focus、替换=swap、删除=trash、更多=more（硬约束 17/18）。
+ * 视觉对齐原型唯一设计真源 `.block-bar button`（docs/prototype/v2/index.html:653-660）：
+ * 纯文字胶囊（Radius.full、FontSize.caption），删除 danger 色、更多 brand 色；
+ * 零新 token、零新图标资源（硬约束 17/18）。
  */
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
-import { Icon } from '../common/Icons';
-import { Radius, Size, Space } from '../common/Tokens';
+import { FontSize, Radius, Size, Space } from '../common/Tokens';
 
 export interface ImageToolbarAction {
   id: string;
-  icon: string;
+  /** 按钮文字（原型：查看大图 / 替换图片 / 删除） */
+  label: string;
+  /** 危险动作（删除）走 app.color.danger，其余 app.color.text_primary */
+  danger: boolean;
   accessibilityText: string;
   onActivate: () => void;
 }
@@ -40,33 +44,33 @@ export struct PreviewImageToolbarAnchor {
   ImageToolbarContent() {
     Row({ space: Space.s1 }) {
       ForEach(this.imageToolbarActions, (action: ImageToolbarAction) => {
-        Row() {
-          Icon(action.icon, Space.s5, $r('app.color.text_primary'))
-        }
-        .width(Size.touch)
+        Text(action.label)
+          .fontSize(FontSize.caption)
+          .fontColor(action.danger ? $r('app.color.danger') : $r('app.color.text_primary'))
+          .constraintSize({ minWidth: Size.touch })
+          .height(Size.touch)
+          .padding({ left: Space.s2, right: Space.s2 })
+          .textAlign(TextAlign.Center)
+          .borderRadius(Radius.full)
+          .onClick((): void => {
+            this.closeImageToolbar(false);
+            action.onActivate();
+          })
+          .accessibilityText(action.accessibilityText)
+      }, (action: ImageToolbarAction) => action.id)
+      Text('更多')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.brand'))
+        .constraintSize({ minWidth: Size.touch })
         .height(Size.touch)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(VerticalAlign.Center)
-        .borderRadius(Radius.icon)
+        .padding({ left: Space.s2, right: Space.s2 })
+        .textAlign(TextAlign.Center)
+        .borderRadius(Radius.full)
         .onClick((): void => {
           this.closeImageToolbar(false);
-          action.onActivate();
+          this.openImageBlockPanel(this.imageToolbarPane);
         })
-        .accessibilityText(action.accessibilityText)
-      }, (action: ImageToolbarAction) => action.id)
-      Row() {
-        Icon('more', Space.s5, $r('app.color.text_primary'))
-      }
-      .width(Size.touch)
-      .height(Size.touch)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-      .borderRadius(Radius.icon)
-      .onClick((): void => {
-        this.closeImageToolbar(false);
-        this.openImageBlockPanel(this.imageToolbarPane);
-      })
-      .accessibilityText('更多')
+        .accessibilityText('更多')
     }
     .width(this.imageToolbarWidth)
     .constraintSize({ maxHeight: this.imageToolbarMaxHeight })

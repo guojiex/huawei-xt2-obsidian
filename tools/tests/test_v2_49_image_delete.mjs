@@ -205,18 +205,47 @@ test('49.2 跟手浮条用原生 bindPopup，几何走统一 calculateAnchoredPo
   assert.doesNotMatch(toolbarAnchor, /sys\.symbol\./);
 });
 
+test('49.2 浮条按钮为文字胶囊（对齐原型 .block-bar button），不再使用自绘图标', () => {
+  // 真机反馈（用户 m02771「你这些图标我看不懂呢」）：纯图标可理解性差。
+  // 原型 docs/prototype/v2/index.html:1717 本就是纯文字按钮，实现回归设计真源。
+  assert.match(toolbarAnchor, /Text\(action\.label\)/);
+  assert.match(toolbarAnchor, /Text\('更多'\)/);
+  assert.match(toolbarAnchor, /FontSize\.caption/);
+  assert.match(toolbarAnchor, /Radius\.full/);
+  // 危险动作 danger 色、更多 brand 色（原型 .danger/.more 语义）。
+  assert.match(toolbarAnchor, /action\.danger \? \$r\('app\.color\.danger'\) : \$r\('app\.color\.text_primary'\)/);
+  assert.match(toolbarAnchor, /fontColor\(\$r\('app\.color\.brand'\)\)/);
+  // 组件不再依赖 Icons（纯文字）。
+  assert.doesNotMatch(toolbarAnchor, /from '\.\.\/common\/Icons'/);
+  assert.doesNotMatch(toolbarAnchor, /Icon\(/);
+});
+
+test('49.2 真机修复：图片锚点必须是 @State，否则 Builder 门控不随锚点赋值重算（对照块锚点）', () => {
+  // 真机（LAP-AL10/API26）单屏复现：Web 选中蓝框正常、imageToolbarOpen 被置 true，
+  // 但浮条不渲染。根因是 leftImageAnchor/rightImageAnchor 声明为普通 private 字段，
+  // 赋值不触发 PreviewImageToolbar 的 if(hasImageToolbarForPane) 重算；块浮条锚点
+  // leftBlockAnchor/rightBlockAnchor 一直是 @State，所以块浮条正常。
+  assert.match(indexPage, /@State leftImageAnchor: PreviewImageActionAnchor \| null = null/);
+  assert.match(indexPage, /@State rightImageAnchor: PreviewImageActionAnchor \| null = null/);
+  // 对照断言：块浮条锚点保持 @State，防止任一回退。
+  assert.match(indexPage, /@State leftBlockAnchor: PreviewBlockAnchor \| null = null/);
+  assert.match(indexPage, /@State rightBlockAnchor: PreviewBlockAnchor \| null = null/);
+});
+
 test('49.2 浮条动作集：查看 / 替换 / 删除 / 更多，外链图由 Index 裁剪替换项', () => {
-  // 组件本身只渲染注册动作 + 固定「更多」，动作裁剪在 Index 的 buildImageToolbarActions 组装处。
+  // 组件本身只渲染注册动作（文字 label）+ 固定「更多」，动作裁剪在 Index 的 buildImageToolbarActions 组装处。
   assert.match(toolbarAnchor, /ForEach\(this\.imageToolbarActions/);
-  assert.match(toolbarAnchor, /Icon\('more',/);
   const buildStart = indexPage.indexOf('private buildImageToolbarActions(');
   assert.ok(buildStart > 0);
   // 边界：下一个 private 方法（函数体内有嵌套对象字面量，不能用首个 '\n  }' 截断）。
   const buildEnd = indexPage.indexOf('\n  private ', buildStart + 10);
   const buildBody = indexPage.slice(buildStart, buildEnd);
-  for (const label of ['查看大图', '替换图片', '删除图片']) {
+  // 按钮文字与原型 index.html:1717 对齐（删除按钮短标「删除」，危险色区分）。
+  for (const label of ["label: '查看大图'", "label: '替换图片'", "label: '删除'"]) {
     assert.ok(buildBody.includes(label), '浮条必须注册动作「' + label + '」');
   }
+  // 删除必须标 danger（danger 色按钮），其余两项非危险。
+  assert.match(buildBody, /id: 'image-delete',[\s\S]*?danger: true/);
   // 外链图裁剪：remote 为真时不 push 替换动作。
   assert.match(buildBody, /if \(!anchor\.remote\)/);
 });

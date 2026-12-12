@@ -522,8 +522,12 @@ struct Index {
   @State imageToolbarMaxHeight: number = 0;
   private leftImageToolbarPaneArea: number[] = [0, 0, 0, 0];
   private rightImageToolbarPaneArea: number[] = [0, 0, 0, 0];
-  private leftImageAnchor: PreviewImageActionAnchor | null = null;
-  private rightImageAnchor: PreviewImageActionAnchor | null = null;
+  // v2.49 真机修复：锚点必须是 @State。PreviewImageToolbar 的 Builder 门控
+  // hasImageToolbarForPane 依赖锚点非空，普通 private 字段赋值不触发 Builder 重算，
+  // 表现为 Web 选中蓝框正常、imageToolbarOpen 被置 true 但浮条不渲染（对照块浮条
+  // leftBlockAnchor/rightBlockAnchor 均为 @State）。
+  @State leftImageAnchor: PreviewImageActionAnchor | null = null;
+  @State rightImageAnchor: PreviewImageActionAnchor | null = null;
   private imageToolbarActions: ImageToolbarAction[] = [];
   @State blockToolbarPlacement: Placement = Placement.BottomLeft;
   @State blockToolbarOffsetX: number = 0;
@@ -5127,6 +5131,14 @@ struct Index {
     }
   }
 
+  /**
+   * 文字胶囊按钮自然宽度（vp）：对齐原型 `.block-bar button`
+   * （min-width 48、padding 0 8、caption 12px）。汉字按字号等宽估算，至少满足 48 触控区。
+   */
+  private imageToolbarItemWidth(label: string): number {
+    return Math.max(Size.touch, label.length * FontSize.caption + Space.s2 * 2);
+  }
+
   private updateImageToolbarLayout(pane: string): void {
     if (!this.hasImageToolbarForPane(pane)) {
       this.imageToolbarOpen = false;
@@ -5139,10 +5151,13 @@ struct Index {
       return;
     }
     const anchorArea: number[] = [anchor.x, anchor.y, anchor.width, anchor.height];
-    // 动作数组（本地图：查看/替换/删除；外链图：查看/删除）+ 尾部固定「更多」；几何同块浮条口径。
-    const actionCount: number = this.buildImageToolbarActions(pane, anchor).length + 1;
-    const naturalWidth: number = actionCount * Size.touch + Space.s2 * Math.max(0, actionCount - 1) +
-      Space.s4 * 2;
+    // 动作数组（本地图：查看/替换/删除；外链图：查看/删除）+ 尾部固定「更多」；文字按钮按字数取宽。
+    const actions: ImageToolbarAction[] = this.buildImageToolbarActions(pane, anchor);
+    let contentWidth: number = this.imageToolbarItemWidth('更多');
+    for (const action of actions) {
+      contentWidth += this.imageToolbarItemWidth(action.label);
+    }
+    const naturalWidth: number = contentWidth + Space.s2 * actions.length + Space.s4 * 2;
     const naturalHeight: number = Size.touch + Space.s4 * 2;
     const layout: AnchoredPopupLayout | null = this.calculateAnchoredPopupLayout(
       pane, paneArea, anchorArea, naturalWidth, naturalHeight, anchor.x);
@@ -5156,7 +5171,7 @@ struct Index {
     this.imageToolbarOffsetY = layout.offsetY;
     this.imageToolbarWidth = layout.width;
     this.imageToolbarMaxHeight = layout.maxHeight;
-    this.imageToolbarActions = this.buildImageToolbarActions(pane, anchor);
+    this.imageToolbarActions = actions;
     this.imageToolbarOpen = true;
   }
 
@@ -5164,7 +5179,8 @@ struct Index {
     const actions: ImageToolbarAction[] = [];
     actions.push({
       id: 'image-view',
-      icon: 'focus',
+      label: '查看大图',
+      danger: false,
       accessibilityText: '查看大图',
       onActivate: (): void => {
         this.previewBridgeForPane(pane).openSelectedImageViewer();
@@ -5173,7 +5189,8 @@ struct Index {
     if (!anchor.remote) {
       actions.push({
         id: 'image-replace',
-        icon: 'swap',
+        label: '替换图片',
+        danger: false,
         accessibilityText: '替换图片',
         onActivate: (): void => {
           void this.replaceImageFromToolbar(pane);
@@ -5182,7 +5199,8 @@ struct Index {
     }
     actions.push({
       id: 'image-delete',
-      icon: 'trash',
+      label: '删除',
+      danger: true,
       accessibilityText: '删除图片',
       onActivate: (): void => {
         void this.confirmImageDelete(pane);
