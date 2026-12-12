@@ -654,6 +654,11 @@
 .block-bar button{min-width:var(--touch);min-height:var(--touch);padding:0 var(--s2);border:0;border-radius:var(--pill);background:transparent;color:var(--ink);font:inherit;font-size:var(--caption);cursor:pointer}
 .block-bar button:hover{background:var(--nav)}
 .block-bar button.more{color:var(--blue)}
+/* v2.49 49.5：笔记内图片跟手浮条——视觉复用 block-bar 体系，仅新增选中描边与危险按钮语义 */
+.preview-image-selected{outline:var(--focus) solid var(--blue);outline-offset:var(--s1);cursor:default!important}
+#imageActionBar button.danger{color:var(--danger)}
+#imageActionBar button[aria-disabled="true"]{opacity:.45;pointer-events:none}
+#imageDeleteRefNote{color:var(--muted);font-size:var(--caption)}
 .block-scrim{position:fixed;z-index:6;background:var(--scrim)}
 .block-sheet{position:fixed;z-index:7;max-height:56%;overflow:auto;padding:0 0 var(--s6);border-radius:calc(var(--r) * 2) calc(var(--r) * 2) 0 0;background:var(--paper);box-shadow:var(--shadow)}
 .block-sheet-drag{width:var(--s10);height:var(--s1);margin:var(--s3) auto var(--s2);border-radius:var(--pill);background:var(--line)}
@@ -1111,7 +1116,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 #vaultActionLocationField .seg{display:flex;margin-top:var(--s2)}
 #vaultActionLocationField .seg button{flex:1;min-height:var(--touch);border-radius:var(--pill)}
 </style></head><body>
-<div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
+<div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <main class="window" data-mode-style="outline" id="window"><div class="sysbar" id="sysbar" aria-hidden="true"><span class="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M4 18v-2M9 18v-5M14 18v-8M19 18V7"/></svg><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M5 10h9v4H5z"/></svg></span></div><div class="sys-indicator" aria-hidden="true"></div><div class="immersive-chrome" id="immersiveChrome"><div class="ic-top" role="toolbar" aria-label="沉浸阅读"><button type="button" class="icon" id="icExit" aria-label="退出沉浸阅读" title="退出（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><div class="ic-title"><strong id="icTitle"></strong><small id="icMeta"></small></div><button type="button" class="ic-text" id="icEdit">编辑</button></div><div class="ic-bottom" role="toolbar" aria-label="阅读设置"><button type="button" class="icon" id="icSmaller" aria-label="缩小字号">A−</button><div class="ic-progress" id="icProgress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="icBar"></i></div><span class="ic-pct" id="icPct">0%</span><button type="button" class="icon" id="icLarger" aria-label="放大字号">A+</button><button type="button" class="icon" id="icTheme" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button></div></div><p class="immersive-hint" id="immersiveHint" aria-live="polite">轻点屏幕显示工具 · Esc 退出</p>
         <section class="vault-lock hidden" id="vaultLock" role="dialog" aria-modal="true" aria-labelledby="vaultLockTitle"><div class="vault-lock-card"><span class="vault-lock-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><h2 id="vaultLockTitle"></h2><p class="vault-lock-sub">输入访问密码以打开这个知识库</p><form class="vault-lock-form" id="vaultLockForm" autocomplete="off"><input id="vaultLockInput" type="password" inputmode="numeric" aria-label="访问密码" placeholder="访问密码" aria-describedby="vaultLockError"><button type="submit" class="primary" id="vaultLockSubmit">解锁</button></form><p class="vault-lock-error" id="vaultLockError" role="alert"></p><div class="vault-lock-links"><button type="button" id="vaultLockBack">返回上一个知识库</button><button type="button" id="vaultLockForgot" aria-expanded="false" aria-controls="vaultLockHelp">忘记密码？</button></div><p class="vault-lock-help hidden" id="vaultLockHelp">访问密码只是门禁，笔记文件没有加密。忘记时可在「管理库」里通过系统锁屏验证移除密码；无法验证时，删除该库后重新导入原目录即可（本地沙箱库删除即丢失，请先导出）。</p><p class="vault-lock-demo"><span class="import-demo-tag">演示</span><span>本页演示密码 <b>2468</b></span><button type="button" id="vaultLockFill">一键填入</button></p></div></section>
         <aside class="sidebar" id="navSidebar">
@@ -1708,6 +1713,9 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 <footer class="caption"><span>V2 / 清爽原生 × 安静阅读 · 可体验独立参考面板、专注、源码编辑、章节跳转与摘录撤销</span><span><a href="./设计说明.md">设计说明</a> · <a href="https://developer.huawei.com/consumer/cn/design/concept/" target="_blank" rel="noopener">HarmonyOS 设计参考</a></span></footer></div>
 <div class="toast hidden" id="toast" role="status"><span id="toastText"></span><button id="undo" class="hidden">撤销摘录</button></div>
 <div class="block-bar hidden" id="blockBar" role="group" aria-label="当前块操作"><button type="button" data-block-op="insert-row" aria-label="在当前行下方插入一行">下加行</button><button type="button" data-block-op="insert-col" aria-label="在当前列右侧插入一列">右加列</button><button type="button" data-block-op="del-row" aria-label="删除当前行">删除</button><button type="button" class="more" data-block-op="more" aria-label="打开当前块设置">更多</button></div>
+<!-- v2.49 49.5：图片跟手浮条，视觉复用 .block-bar；编辑态点按笔记内本地图片浮出（演示由「图片删除演示」开关启用） -->
+<div class="block-bar hidden" id="imageActionBar" role="group" aria-label="图片操作"><button type="button" data-image-op="view" aria-label="查看大图">查看大图</button><button type="button" data-image-op="replace" aria-label="替换图片">替换图片</button><button type="button" class="danger" data-image-op="delete" aria-label="删除图片">删除</button><button type="button" class="more" data-image-op="more" aria-label="打开图片属性">更多</button></div>
+<dialog id="imageDeleteDialog" class="utility-dialog file-action-form" aria-labelledby="imageDeleteTitle"><header class="utility-head"><h2 id="imageDeleteTitle">删除图片</h2><button id="closeImageDelete" aria-label="关闭删除图片">×</button></header><p id="imageDeleteTarget"></p><p class="hidden" id="imageDeleteRefNote"></p><div class="utility-actions"><button id="cancelImageDelete" type="button">取消</button><button id="removeImageRefOnly" type="button">仅移除引用</button><button id="moveImageToTrash" class="danger-text" type="button">移入回收站</button></div><p class="search-note">本页仅演示界面与文案；刷新恢复样例，不写入设备。</p></dialog>
 <div class="block-scrim hidden" id="blockScrim"></div>
 <div class="block-sheet hidden" id="blockSheet" role="dialog" aria-modal="true" aria-label="块设置：表格"><div class="block-sheet-drag" aria-hidden="true"></div><div class="block-sheet-head"><span class="block-sheet-titles"><strong id="blockSheetTitle">表格</strong><small id="blockSheetSub"></small></span><button type="button" class="icon" id="blockSheetClose" aria-label="关闭块设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="blockSheetTable"><div class="hs-group"><label class="settings-toggle-row"><span class="settings-toggle-copy"><strong>首行为表头</strong><small>第一行按表头样式显示</small></span><span class="settings-switch"><input type="checkbox" id="blockHeaderRow" checked><span class="settings-switch-track"></span></span></label></div><div class="hs-group"><div class="hs-row"><span class="hs-main"><strong>插入列</strong></span><span class="seg edit-switch" role="group" aria-label="插入列的方向"><button type="button" data-block-side="left" aria-pressed="false">左</button><button type="button" data-block-side="right" aria-pressed="true">右</button></span></div><button class="hs-row" type="button" data-block-op="insert-col"><span class="hs-main"><strong id="blockInsertColLabel" style="color:var(--blue)">在右侧插入列</strong></span></button><div class="hs-row"><span class="hs-main"><strong>插入行</strong></span><span class="seg edit-switch" role="group" aria-label="插入行的方向"><button type="button" data-block-side="up" aria-pressed="false">上</button><button type="button" data-block-side="down" aria-pressed="true">下</button></span></div><button class="hs-row" type="button" data-block-op="insert-row"><span class="hs-main"><strong id="blockInsertRowLabel" style="color:var(--blue)">在下方插入行</strong></span></button></div><div class="hs-group"><button class="hs-row" type="button" data-block-op="del-col"><span class="hs-main"><strong style="color:var(--danger)">删除当前列</strong></span></button><button class="hs-row" type="button" data-block-op="del-row"><span class="hs-main"><strong style="color:var(--danger)">删除当前行</strong></span></button></div><div class="hs-group"><button class="hs-row" type="button" id="blockSourceEdit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></svg><span class="hs-main"><strong style="color:var(--blue)">以源码编辑此块</strong></span></button></div><p class="block-sheet-note">原型示意：只演示交互，不写入笔记内容。切换方向会同步到浮条按钮。</p></div><div id="blockSheetBody" class="hidden"></div></div>
 <style>
@@ -2045,7 +2053,7 @@ function rememberEditorPosition(){const editor=$('editor');if(editing&&Number.is
 function restoreEditorPosition(){const editor=$('editor'),position=editorPositions[current];if(position&&editor.setSelectionRange)editor.setSelectionRange(Math.min(position.start,editor.value.length),Math.min(position.end,editor.value.length));}
 for(const event of ['select','keyup','pointerup','blur'])$('editor').addEventListener(event,rememberEditorPosition);
 function openSource(id){if(!currentNotes().some(n=>n.id===id))return;rememberEditorPosition();reference=id;referenceEnabled=true;if(focused)setFocused(false);if(viewport==='double')$('window').classList.add('nav-hidden');if(phone){$('window').classList.remove('nav-open');$('window').classList.add('ref-open');}rememberVault();renderReference();activatePane('right',true);applySplits();$('referenceTitle').focus();$('reference').parentElement.scrollTop=0;}
-for(const [id,pane]of [['article','left'],['reference','right']]){const article=$(id);article.addEventListener('pointerdown',event=>{const noteTag=event.target.closest('[data-note-tag]');if(!noteTag||!article.contains(noteTag))return;event.preventDefault();event.stopPropagation();openTagFilter(noteTag.dataset.noteTag);},true);article.addEventListener('click',event=>{const noteTag=event.target.closest('[data-note-tag]');if(noteTag&&article.contains(noteTag)){event.preventDefault();openTagFilter(noteTag.dataset.noteTag);return;}const target=event.target.closest('[data-preview-image]');if(target&&article.contains(target)){openImageViewer(target);return;}const create=event.target.closest('[data-wiki-create]');if(create&&article.contains(create)){event.preventDefault();activatePane(pane,true);openMissingWikiTarget(pane,create.dataset.wikiCreate);return;}const problem=event.target.closest('[data-wiki-problem]');if(problem&&article.contains(problem)){event.preventDefault();toast('目标不唯一，请补全路径或扩展名',false);return;}const button=event.target.closest('[data-source]');if(button&&article.contains(button))openSource(button.dataset.source);});article.addEventListener('keydown',event=>{if(event.target.matches('img[data-preview-image]')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openImageViewer(event.target);}});}
+for(const [id,pane]of [['article','left'],['reference','right']]){const article=$(id);article.addEventListener('pointerdown',event=>{const noteTag=event.target.closest('[data-note-tag]');if(!noteTag||!article.contains(noteTag))return;event.preventDefault();event.stopPropagation();openTagFilter(noteTag.dataset.noteTag);},true);article.addEventListener('click',event=>{const noteTag=event.target.closest('[data-note-tag]');if(noteTag&&article.contains(noteTag)){event.preventDefault();openTagFilter(noteTag.dataset.noteTag);return;}const target=event.target.closest('[data-preview-image]');if(target&&article.contains(target)){if(typeof openImageActionBar==='function'&&openImageActionBar(target))return;openImageViewer(target);return;}const create=event.target.closest('[data-wiki-create]');if(create&&article.contains(create)){event.preventDefault();activatePane(pane,true);openMissingWikiTarget(pane,create.dataset.wikiCreate);return;}const problem=event.target.closest('[data-wiki-problem]');if(problem&&article.contains(problem)){event.preventDefault();toast('目标不唯一，请补全路径或扩展名',false);return;}const button=event.target.closest('[data-source]');if(button&&article.contains(button))openSource(button.dataset.source);});article.addEventListener('keydown',event=>{if(event.target.matches('img[data-preview-image]')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();openImageViewer(event.target);}});}
 function markdownBody(text){const frontmatter=text.match(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/);return frontmatter?{text:text.slice(frontmatter[0].length),offset:frontmatter[0].length}:{text,offset:0};}
 function unknownColonRanges(lines,sourceLength){
  const ranges=[];let startIndex=-1,depth=0,fence=null,math=false;
@@ -2619,6 +2627,101 @@ function positionBlockBar(){
  bar.style.top=Math.max(win.top+gap,top)+'px';
 }
 function followBlockBar(){positionBlockBar();if(!$('blockBar').classList.contains('hidden')&&window.requestAnimationFrame)blockFrame=window.requestAnimationFrame(followBlockBar);}
+/* ===== v2.49 49.5：笔记内图片跟手浮条 + 两级删除（原型演示，无真实文件 IO） ===== */
+let imageActionEnabled=false,imageActionTarget=null,imageActionFrame=0,imageDeleteUndo=null;
+function isRemotePreviewImage(img){return /^(https?:|data:|blob:|\/\/)/i.test(img.getAttribute('src')||'');}
+function isPreviewImageRemoteMarkdown(img){const md=img.dataset.md||'';return /\]\((?:https?:|data:|blob:|\/\/)/i.test(md);}
+function isRemoteImageTarget(img){return isRemotePreviewImage(img)||isPreviewImageRemoteMarkdown(img);}
+function closeImageActionBar(){imageActionTarget=null;document.querySelectorAll('.preview-image-selected').forEach(el=>el.classList.remove('preview-image-selected'));$('imageActionBar').classList.add('hidden');if(imageActionFrame){cancelAnimationFrame(imageActionFrame);imageActionFrame=0;}}
+function positionImageActionBar(){
+  const bar=$('imageActionBar');
+  if(bar.classList.contains('hidden')||!imageActionTarget||!imageActionTarget.isConnected){closeImageActionBar();return;}
+  const rect=imageActionTarget.getBoundingClientRect(),win=$('window').getBoundingClientRect(),gap=4;
+  const height=bar.offsetHeight,width=bar.offsetWidth;
+  if(!height)return;
+  if(rect.bottom<win.top+gap||rect.top>win.bottom-gap){bar.classList.add('hidden');return;}
+  let top=rect.bottom+gap;
+  if(top+height>win.bottom)top=rect.top-height-gap;
+  bar.style.left=Math.max(win.left+gap,Math.min(rect.left+rect.width/2-width/2,win.right-width-gap))+'px';
+  bar.style.top=Math.max(win.top+gap,top)+'px';
+}
+function followImageActionBar(){positionImageActionBar();if(!$('imageActionBar').classList.contains('hidden')&&window.requestAnimationFrame)imageActionFrame=window.requestAnimationFrame(followImageActionBar);}
+function openImageActionBar(img){
+  if(experience!=='simple'||!imageActionEnabled)return false;
+  closeImageActionBar();
+  imageActionTarget=img;
+  img.classList.add('preview-image-selected');
+  const remote=isRemoteImageTarget(img);
+  $('imageActionBar').querySelector('[data-image-op="replace"]').classList.toggle('hidden',remote);
+  $('imageActionBar').classList.remove('hidden');
+  positionImageActionBar();followImageActionBar();
+  return true;
+}
+function countImageReferences(img){
+  // 原型口径：同一篇演示笔记里 data-md 相同的图片出现次数即引用数（真实实现按全库笔记扫描）。
+  const key=img.dataset.md||'';
+  if(!key)return 1;
+  return document.querySelectorAll('#article img[data-preview-image][data-md="'+CSS.escape(key)+'"]').length;
+}
+function openImageDeleteDialog(){
+  if(!imageActionTarget)return;
+  const img=imageActionTarget,remote=isRemoteImageTarget(img),refs=remote?1:countImageReferences(img);
+  const name=(img.alt||img.dataset.md||'图片').slice(0,40);
+  $('imageDeleteTarget').textContent=remote?'外链图片只移除 Markdown 引用，不会删除网络上的图片文件。':'「'+name+'」：选择只移除笔记里的引用，或同时把附件文件移入回收站（可恢复）。';
+  const note=$('imageDeleteRefNote'),trashBtn=$('moveImageToTrash');
+  if(remote){note.classList.add('hidden');trashBtn.classList.add('hidden');}
+  else if(refs>1){
+    note.textContent='该图片还被 '+refs+' 处引用，不能删除附件文件，只能移除当前引用。';
+    note.classList.remove('hidden');
+    trashBtn.setAttribute('aria-disabled','true');trashBtn.classList.add('hidden');
+  }else{
+    note.classList.add('hidden');
+    trashBtn.removeAttribute('aria-disabled');trashBtn.classList.remove('hidden');
+  }
+  $('imageDeleteDialog').showModal();
+}
+function removeImageFromPreview(){
+  if(!imageActionTarget)return;
+  const img=imageActionTarget;
+  imageDeleteUndo={parent:img.parentNode,next:img.nextSibling,img};
+  img.remove();
+  closeImageActionBar();
+  if(typeof renderChapters==='function')renderChapters();
+}
+$('imageActionDemo').onchange=()=>{
+  imageActionEnabled=$('imageActionDemo').checked;
+  if(!imageActionEnabled){closeImageActionBar();if($('imageDeleteDialog').open)$('imageDeleteDialog').close();}
+};
+$('imageActionBar').querySelectorAll('[data-image-op]').forEach(button=>{
+  button.onclick=()=>{
+    const op=button.dataset.imageOp;
+    if(op==='view'){const img=imageActionTarget;closeImageActionBar();if(img)openImageViewer(img);}
+    else if(op==='replace')toast('原型示意：原生复用插入图片替换链路，原型不选择文件',false);
+    else if(op==='delete')openImageDeleteDialog();
+    else if(op==='more')toast('原型示意：原生打开图片属性面板（替代文字 / 宽度 / 地址）',false);
+  };
+});
+$('closeImageDelete').onclick=$('cancelImageDelete').onclick=()=>$('imageDeleteDialog').close();
+$('removeImageRefOnly').onclick=()=>{
+  $('imageDeleteDialog').close();
+  removeImageFromPreview();
+  toast('已移除图片引用，附件文件保留',false);
+};
+$('moveImageToTrash').onclick=()=>{
+  $('imageDeleteDialog').close();
+  const img=imageActionTarget;
+  removeImageFromPreview();
+  imageDeleteUndo=imageDeleteUndo?Object.assign(imageDeleteUndo,{trashed:true}):null;
+  if(img)toast('已移入回收站：「'+(img.alt||'图片')+'」，可在回收站恢复',true);
+};
+document.addEventListener('click',event=>{
+  if(!imageActionEnabled||!event.target||!event.target.closest)return;
+  if(event.target.closest('#imageActionBar')||event.target.closest('#imageDeleteDialog'))return;
+  closeImageActionBar();
+});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&imageActionTarget){event.stopPropagation();closeImageActionBar();}});
+window.addEventListener('resize',positionImageActionBar);
+window.addEventListener('scroll',positionImageActionBar,true);
 function syncBlockBarLabels(){
  const left=blockSides.col==='left',up=blockSides.row==='up';
  const col=document.querySelector('#blockBar [data-block-op="insert-col"]'),row=document.querySelector('#blockBar [data-block-op="insert-row"]');
@@ -4061,6 +4164,16 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  /* 复现链接：immersive=left|right */
  const baseState=stateUrl;stateUrl=function(){const url=baseState();if(immersivePane)url.searchParams.set('immersive',immersivePane);else url.searchParams.delete('immersive');return url;};
  const want=params.get('immersive');if(want==='left'||want==='right')setTimeout(()=>enterImmersive(want),0);
+  /* v2.49 49.5：图片删除撤销——toast 撤销条优先还原被移除的图片 DOM，再回落既有撤销链路 */
+  if(typeof imageDeleteUndo!=='undefined'){const imageUndoBase=$('undo').onclick;$('undo').onclick=e=>{
+    if(imageDeleteUndo&&imageDeleteUndo.img&&imageDeleteUndo.img.isConnected===false){
+      const u=imageDeleteUndo;imageDeleteUndo=null;
+      if(u.next&&u.next.parentNode===u.parent)u.parent.insertBefore(u.img,u.next);else u.parent.appendChild(u.img);
+      toast(u.trashed?'已还原引用并从回收站恢复附件（原型示意）':'已恢复图片引用',false);
+      return;
+    }
+    imageDeleteUndo=null;imageUndoBase(e);
+  };}
 })();
 </script>
 </body></html>

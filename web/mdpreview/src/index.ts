@@ -28,6 +28,7 @@ import { renderMarkdownWithSourceBlocks, sourceScrollTop } from './sourceMapping
 import { normalizePreviewZoomPercent } from './previewZoom.mjs'
 import {
   activeTableCellRect,
+  buildBlockAnchor,
   codeBlockForSourceRange,
   inlineItemsForBlock,
   lockedBlockAnchor,
@@ -63,6 +64,8 @@ declare global {
       onCompositionChange?: (state: string) => void
       onLockedContentTap?: (payload: string) => void
       onLockedBlockSelection?: (payload: string) => void
+      /** v2.49 49.1：编辑态点按图片（本地 / 外链统一通道，payload 内 remote 区分） */
+      onImageActionTap?: (payload: string) => void
       onPreviewZoomChange?: (percent: number) => void
       onCodeBlockEdit?: (id: number, from: number, to: number, expectedB64: string,
         replacementB64: string, userEvent: string, historyIsolated?: boolean,
@@ -115,6 +118,10 @@ interface MdPreviewApi {
   setPreviewZoomControlsVisible(visible: boolean): void
   resetDocument(): void
   closeImageViewer(): void
+  /** v2.49 49.1：清除图片选中描边（浮条关闭 / 遮罩 / Esc / 切换笔记后由 ArkTS 调用） */
+  clearImageSelection(): void
+  /** v2.49 49.2：浮条「查看大图」——对当前选中图片复用既有 openImage 看图器；无选中时安全无操作。 */
+  openSelectedImageViewer(): void
   focusLockedBlock(from: number, to: number): void
   activateLockedContent(from: number, to: number, inlineIndex?: number): void
   applyTableStructureOperation(type: string, side: string, row: number, column: number,
@@ -310,6 +317,95 @@ const codeEditFlushWaiters: number[] = []
 let blockEditingNotified = false
 
 /**
+ * v2.49 49.1：编辑态图片选中态。同一时刻至多一张图片选中，与块浮条互斥由 ArkTS 侧
+ * 门控；Web 侧只负责描边 class 与点击信号。重新渲染（setContent innerHTML 替换）后
+ * 旧 img 节点整体销毁，selectedImage 引用自动悬空，clearImageSelection 会兜底置空。
+ */
+let selectedImage: HTMLImageElement | null = null
+
+/**
+ * 编辑态点按图片：加选中描边并向 ArkTS 发图片动作信号。
+ * payload 与 lockedBlockAnchor 同口径（viewport CSS px + viewportWidth/Height +
+ * 块 source 区间），额外携带 vaultRelB64（本地图）与 remote（外链 / data / blob）。
+ * 几何完全滚出视口（rect 宽高为 0）时不发信号，避免浮条定位到屏外。
+ */
+function selectImageForAction(img: HTMLImageElement, remote: boolean): void {
+  if (selectedImage !== null && selectedImage !== img) {
+    selectedImage.classList.remove('preview-image-selected')
+  }
+  selectedImage = img
+  img.classList.add('preview-image-selected')
+  const rect = img.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) {
+    return
+  }
+  const block = sourceBlockForNode(img)
+  const from = block ? Number(block.dataset.sourceFrom) : -1
+  const to = block ? Number(block.dataset.sourceTo) : -1
+  // v2.49 49.2：携带图片行内精确区间（annotateInlineItems 写入，与锁块 tap 的
+  // itemFrom/itemTo 同口径）。未标注（inlineSafe=false 等）时给 -1，ArkTS 侧退回块区间。
+  const inlineIndex = Number(img.dataset.previewInlineIndex)
+  const inlineFrom = Number(img.dataset.previewInlineFrom)
+  const inlineTo = Number(img.dataset.previewInlineTo)
+  // v2.49 49.2：「更多」要开标准块属性面板，把完整块锚点（含 inlineItems / tapType=image）
+  // 内嵌进 payload。普通图文块 editLocked 不为 true，不能用 lockedBlockAnchor，走
+  // 不校验 editLocked 的 buildBlockAnchor；构造失败（块完全滚出视口等）给空串，ArkTS
+  // 侧「更多」按钮 fail-closed 不弹面板，图片浮条本身仍正常。
+  let blockAnchorB64 = ''
+  if (block) {
+    const blockRect = visualBlockRect(block)
+    const blockAnchor = blockRect
+      ? buildBlockAnchor(block, blockRect, window.innerWidth, window.innerHeight)
+      : null
+    if (blockAnchor !== null) {
+      const anchorRecord = blockAnchor as Record<string, string | number | boolean | Array<Object>>
+      anchorRecord.tapType = 'image'
+      if (Number.isInteger(inlineIndex) && inlineIndex >= 0) {
+        anchorRecord.inlineIndex = inlineIndex
+        anchorRecord.itemFrom = inlineFrom
+        anchorRecord.itemTo = inlineTo
+      }
+      blockAnchorB64 = b64encode(JSON.stringify(anchorRecord))
+    }
+  }
+  const payload: Record<string, string | number | boolean> = {
+    type: 'imageAction',
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    remote: remote,
+    vaultRelB64: img.dataset.vaultRelB64 ?? '',
+    from: Number.isInteger(from) ? from : -1,
+    to: Number.isInteger(to) ? to : -1,
+    inlineIndex: Number.isInteger(inlineIndex) ? inlineIndex : -1,
+    itemFrom: Number.isInteger(inlineFrom) ? inlineFrom : -1,
+    itemTo: Number.isInteger(inlineTo) ? inlineTo : -1,
+    blockAnchorB64: blockAnchorB64
+  }
+  const arkts = window.__arkts
+  if (arkts && typeof arkts.onImageActionTap === 'function') {
+    arkts.onImageActionTap(JSON.stringify(payload))
+  }
+}
+
+/** 清除全部图片选中态（ArkTS 浮条关闭 / Esc / 滚动 / 重渲染 / 切笔记时调用）。 */
+function clearImageSelection(): void {
+  if (selectedImage !== null) {
+    selectedImage.classList.remove('preview-image-selected')
+    selectedImage = null
+    return
+  }
+  // 兜底：selectedImage 引用已随 innerHTML 销毁时，按 class 清理残留。
+  const marked = contentElement.querySelectorAll('img.preview-image-selected')
+  for (let index = 0; index < marked.length; index++) {
+    marked[index].classList.remove('preview-image-selected')
+  }
+}
+
+/**
  * 渲染后处理 <img>：本地相对引用 → __arkts.readAsset 换成 data URI。
  * ⚠️ 必须挂在对象上直接调用（mdeditor L-4 踩坑：detach 调用会被桥接接收者校验拒绝），
  * 所以这里写 `window.__arkts.readAsset(...)` 而不是先取出来再调。
@@ -321,6 +417,21 @@ function localizeImages(root: HTMLElement): void {
     applyImageMarkdownAttributes(img)
     const src = img.getAttribute('src') ?? ''
     if (src.length === 0 || src.startsWith('//') || /^(https?:|data:|blob:)/i.test(src)) {
+      // v2.49 49.1：外链 / data / blob 图编辑态也发动作信号（payload remote:true），
+      // 浮条动作集裁剪为查看 / 删除（仅引用）/ 更多；只读态维持无点击处理的现状。
+      if (editable) {
+        img.tabIndex = 0
+        img.addEventListener('click', (event: MouseEvent): void => {
+          event.preventDefault()
+          selectImageForAction(img, true)
+        })
+        img.addEventListener('keydown', (event: KeyboardEvent): void => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            selectImageForAction(img, true)
+          }
+        })
+      }
       continue
     }
     const rel = resolveVaultImagePath(noteDir, src)
@@ -339,13 +450,18 @@ function localizeImages(root: HTMLElement): void {
             img.setAttribute('aria-label', '查看完整图片')
           }
           img.setAttribute('title', '点击查看完整图片')
-          img.addEventListener('click', () => {
+          img.addEventListener('click', (event: MouseEvent): void => {
+            // v2.49 49.1：只读态点图开看图器（现状不变）；编辑态点图选中 + 发动作信号。
             if (!editable) openImage(img)
+            else {
+              event.preventDefault()
+              selectImageForAction(img, false)
+            }
           })
-          img.addEventListener('keydown', (event: KeyboardEvent) => {
+          img.addEventListener('keydown', (event: KeyboardEvent): void => {
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault()
-              if (editable) img.click()
+              if (editable) selectImageForAction(img, false)
               else openImage(img)
             }
           })
@@ -3024,6 +3140,11 @@ contentElement.addEventListener('click', (event: MouseEvent): void => {
 contentElement.addEventListener('click', (event: MouseEvent): void => {
   if (!editable || !(event.target instanceof HTMLElement)) return
   if (replayingLockedTap) return
+  // v2.49 49.1：点在图片上由图片自己的 click 处理（选中/发信号）；点在其它任何位置
+  // 都清除图片选中态，与浮条关闭保持同一手势语义。
+  if (!(event.target.closest('img') instanceof HTMLImageElement)) {
+    clearImageSelection()
+  }
   const tableCell = event.target.closest('[data-simple-table-cell="true"]') as HTMLElement | null
   if (tableCell) return
   const frontmatterEntry = event.target.closest(
@@ -3070,7 +3191,16 @@ contentElement.addEventListener('click', (event: MouseEvent): void => {
 })
 contentElement.addEventListener('scroll', (): void => {
   if (activeToolbarBlock) publishLockedBlockAnchor(activeToolbarBlock)
+  // v2.49 49.1：滚动让选中图片的锚点几何失效，撤描边并让 ArkTS 侧收起浮条。
+  if (selectedImage !== null) clearImageSelection()
 }, { passive: true })
+
+// v2.49 49.1：Esc 取消图片选中（与浮条 Esc 关闭同手势）。
+document.addEventListener('keydown', (event: KeyboardEvent): void => {
+  if (event.key === 'Escape' && selectedImage !== null) {
+    clearImageSelection()
+  }
+})
 
 /** v1.46 46.5：RESIZE 避让下窗口收矮后，把聚焦可编辑块的光标行滚回 #content 可见区 */
 function scrollFocusedEditableIntoView(): void {
@@ -3152,6 +3282,8 @@ const api: MdPreviewApi = {
     resetCodeEditSession()
     pendingCodeEdit = null
     lastLockedTapTarget = null
+    // v2.49 49.1：重渲染整体替换 innerHTML，旧选中节点销毁；先摘引用避免悬空。
+    selectedImage = null
     sourceText = sourceB64 === undefined ? text : b64decode(sourceB64)
     try {
       sourceEdits = sourceMapB64 === undefined ? [] : JSON.parse(b64decode(sourceMapB64))
@@ -3228,6 +3360,8 @@ const api: MdPreviewApi = {
       drainBlockSourceEdits()
     }
     if (!editable) lastLockedTapTarget = null
+    // v2.49 49.1：退出编辑态时图片选中与浮条无意义，撤描边（只读点图走 openImage）。
+    if (!editable) clearImageSelection()
     const split = splitFrontmatter(sourceText)
     const bodyOffset = sourceText.length - split.body.length
     configureEditableBlocks(contentElement, bodyOffset)
@@ -3753,6 +3887,16 @@ const api: MdPreviewApi = {
 
   onEnhancedImageSaved(requestId: number, ok: boolean, messageB64: string): void {
     handleEnhancedImageSaved(requestId, ok, messageB64)
+  },
+
+  clearImageSelection(): void {
+    clearImageSelection()
+  },
+
+  openSelectedImageViewer(): void {
+    if (selectedImage !== null && selectedImage.isConnected) {
+      openImage(selectedImage)
+    }
   }
 }
 

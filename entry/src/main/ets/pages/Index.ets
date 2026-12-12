@@ -86,6 +86,7 @@ import {
   PreviewBridge,
   PreviewCodeEditRequest,
   PreviewEditHistoryAction,
+  PreviewImageActionAnchor,
   PreviewWebView
 } from '../components/PreviewWebView';
 import { AgentWorkspace } from '../components/AgentWorkspace';
@@ -172,6 +173,7 @@ import { blockPanelTitleFor, BlockPropertyPanel, PanelImageReplaceContext } from
 import { ShareFlowApi, ShareFlowPanel } from '../components/ShareFlowPanel';
 import { FormatDockPanel } from '../components/FormatDockPanel';
 import { BlockToolbarAction, PreviewBlockToolbarAnchor } from '../components/PreviewBlockToolbarAnchor';
+import { ImageToolbarAction, PreviewImageToolbarAnchor } from '../components/PreviewImageToolbarAnchor';
 import { ImmersiveTicket, SystemBarAppearance, SystemBarColors, SystemBarController } from
   '../model/SystemBarController';
 // v2.38 华为云空间同步（特性开关默认关；仅装配/路由/入口可见性三处允许读开关，见 CloudFeature.ets）
@@ -510,6 +512,19 @@ struct Index {
   private formatWindowArea: number[] = [0, 0, 0, 0];
   @State blockToolbarOpen: boolean = false;
   @State blockToolbarPane: string = 'left';
+  // v2.49 49.2：图片跟手浮条状态（与块 / 表格浮条互斥，独立通道）。
+  @State imageToolbarOpen: boolean = false;
+  @State imageToolbarPane: string = 'left';
+  @State imageToolbarPlacement: Placement = Placement.BottomLeft;
+  @State imageToolbarOffsetX: number = 0;
+  @State imageToolbarOffsetY: number = Space.s2;
+  @State imageToolbarWidth: number = 0;
+  @State imageToolbarMaxHeight: number = 0;
+  private leftImageToolbarPaneArea: number[] = [0, 0, 0, 0];
+  private rightImageToolbarPaneArea: number[] = [0, 0, 0, 0];
+  private leftImageAnchor: PreviewImageActionAnchor | null = null;
+  private rightImageAnchor: PreviewImageActionAnchor | null = null;
+  private imageToolbarActions: ImageToolbarAction[] = [];
   @State blockToolbarPlacement: Placement = Placement.BottomLeft;
   @State blockToolbarOffsetX: number = 0;
   @State blockToolbarOffsetY: number = Space.s2;
@@ -905,6 +920,13 @@ struct Index {
     };
     this.rightPreviewBridge.onBlockAnchorChange = (anchor: PreviewBlockAnchor | null): void => {
       this.onBlockAnchorChange('right', anchor);
+    };
+    // v2.49 49.1：图片动作锚点独立通道，与锁块浮条互不污染。
+    this.previewBridge.onImageActionAnchorChange = (anchor: PreviewImageActionAnchor | null): void => {
+      this.onImageActionAnchorChange('left', anchor);
+    };
+    this.rightPreviewBridge.onImageActionAnchorChange = (anchor: PreviewImageActionAnchor | null): void => {
+      this.onImageActionAnchorChange('right', anchor);
     };
     this.previewBridge.onContentReplacing = (): void => {
       this.onPreviewContentReplacing('left');
@@ -4940,6 +4962,9 @@ struct Index {
     if (this.blockToolbarOpen) {
       this.updateBlockToolbarLayout(this.blockToolbarPane);
     }
+    if (this.imageToolbarOpen) {
+      this.updateImageToolbarLayout(this.imageToolbarPane);
+    }
     if (this.isBlockPropertyPanelOpen()) {
       this.updateBlockPropertyPanelLayout(this.blockPanelPane);
     }
@@ -4970,6 +4995,9 @@ struct Index {
     }
     if (this.blockToolbarOpen) {
       this.updateBlockToolbarLayout(this.blockToolbarPane);
+    }
+    if (this.imageToolbarOpen) {
+      this.updateImageToolbarLayout(this.imageToolbarPane);
     }
     if (this.isBlockPropertyPanelOpen()) {
       this.updateBlockPropertyPanelLayout(this.blockPanelPane);
@@ -5035,6 +5063,467 @@ struct Index {
     this.updateBlockToolbarLayout(pane);
   }
 
+  // ===================== v2.49 49.2 图片跟手浮条（与块 / 表格浮条互斥） =====================
+
+  private imageAnchorForPane(pane: string): PreviewImageActionAnchor | null {
+    return pane === 'right' ? this.rightImageAnchor : this.leftImageAnchor;
+  }
+
+  private onImageActionAnchorChange(pane: string, anchor: PreviewImageActionAnchor | null): void {
+    if (anchor === null) {
+      // Web 侧选中态已撤（点别处 / Esc / 滚动 / 重渲染）：仅在本栏确实持有选中态时收起浮条，
+      // 并通知 Web 清描边（Web 自己点别处时也会清，这里是 Esc / 重渲染等路径的兜底）。
+      // 注意必须先读旧状态再赋值，否则 hadAnchor 恒为 false。
+      const hadAnchor: boolean = this.imageAnchorForPane(pane) !== null;
+      const hadToolbar: boolean = this.imageToolbarOpen && this.imageToolbarPane === pane;
+      if (pane === 'right') {
+        this.rightImageAnchor = null;
+      } else {
+        this.leftImageAnchor = null;
+      }
+      if (hadToolbar) {
+        this.imageToolbarOpen = false;
+      }
+      if (hadAnchor || hadToolbar) {
+        this.previewBridgeForPane(pane).clearImageSelection();
+      }
+      return;
+    }
+    if (pane === 'right') {
+      this.rightImageAnchor = anchor;
+    } else {
+      this.leftImageAnchor = anchor;
+    }
+    if (pane !== this.activePane) {
+      return;
+    }
+    this.imageToolbarPane = pane;
+    this.updateImageToolbarLayout(pane);
+  }
+
+  /** 与 hasBlockToolbarForPane 同口径门控（49.2 需求）：简单模式 + 活动栏可编辑 + 格式栏未开。 */
+  private hasImageToolbarForPane(pane: string): boolean {
+    const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+    return this.experienceMode === 'simple' && this.topView === 'note' && this.activePane === pane &&
+      !this.formatMenuOpen && this.isPaneEditable(pane) && anchor !== null &&
+      !this.blockToolbarOpen && !this.isBlockPropertyPanelOpen() &&
+      (pane !== 'right' || this.notePaneVisible(pane));
+  }
+
+  private imageToolbarAnchorGeometry(pane: string): number[] {
+    const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+    const paneArea: number[] = pane === 'right'
+      ? this.rightImageToolbarPaneArea : this.leftImageToolbarPaneArea;
+    if (anchor === null) {
+      return [0, 0, 0, 0];
+    }
+    return [anchor.x - paneArea[0], anchor.y - paneArea[1], anchor.width, anchor.height];
+  }
+
+  private recordImageToolbarPaneArea(pane: string, area: Area): void {
+    this.recordFormatArea(pane === 'right' ? this.rightImageToolbarPaneArea : this.leftImageToolbarPaneArea, area);
+    if (this.imageToolbarOpen && this.imageToolbarPane === pane) {
+      this.updateImageToolbarLayout(pane);
+    }
+  }
+
+  private updateImageToolbarLayout(pane: string): void {
+    if (!this.hasImageToolbarForPane(pane)) {
+      this.imageToolbarOpen = false;
+      return;
+    }
+    const anchor: PreviewImageActionAnchor = this.imageAnchorForPane(pane) as PreviewImageActionAnchor;
+    const paneArea: number[] = pane === 'right'
+      ? this.rightImageToolbarPaneArea : this.leftImageToolbarPaneArea;
+    if (paneArea[2] <= 0 || paneArea[3] <= 0) {
+      return;
+    }
+    const anchorArea: number[] = [anchor.x, anchor.y, anchor.width, anchor.height];
+    // 动作数组（本地图：查看/替换/删除；外链图：查看/删除）+ 尾部固定「更多」；几何同块浮条口径。
+    const actionCount: number = this.buildImageToolbarActions(pane, anchor).length + 1;
+    const naturalWidth: number = actionCount * Size.touch + Space.s2 * Math.max(0, actionCount - 1) +
+      Space.s4 * 2;
+    const naturalHeight: number = Size.touch + Space.s4 * 2;
+    const layout: AnchoredPopupLayout | null = this.calculateAnchoredPopupLayout(
+      pane, paneArea, anchorArea, naturalWidth, naturalHeight, anchor.x);
+    if (layout === null) {
+      this.imageToolbarOpen = false;
+      return;
+    }
+    this.imageToolbarPane = pane;
+    this.imageToolbarPlacement = layout.placement;
+    this.imageToolbarOffsetX = layout.offsetX;
+    this.imageToolbarOffsetY = layout.offsetY;
+    this.imageToolbarWidth = layout.width;
+    this.imageToolbarMaxHeight = layout.maxHeight;
+    this.imageToolbarActions = this.buildImageToolbarActions(pane, anchor);
+    this.imageToolbarOpen = true;
+  }
+
+  private buildImageToolbarActions(pane: string, anchor: PreviewImageActionAnchor): ImageToolbarAction[] {
+    const actions: ImageToolbarAction[] = [];
+    actions.push({
+      id: 'image-view',
+      icon: 'focus',
+      accessibilityText: '查看大图',
+      onActivate: (): void => {
+        this.previewBridgeForPane(pane).openSelectedImageViewer();
+      }
+    });
+    if (!anchor.remote) {
+      actions.push({
+        id: 'image-replace',
+        icon: 'swap',
+        accessibilityText: '替换图片',
+        onActivate: (): void => {
+          void this.replaceImageFromToolbar(pane);
+        }
+      });
+    }
+    actions.push({
+      id: 'image-delete',
+      icon: 'trash',
+      accessibilityText: '删除图片',
+      onActivate: (): void => {
+        void this.confirmImageDelete(pane);
+      }
+    });
+    return actions;
+  }
+
+  private closeImageToolbar(restoreFocus: boolean): void {
+    const pane: string = this.imageToolbarPane;
+    this.imageToolbarOpen = false;
+    this.previewBridgeForPane(pane).clearImageSelection();
+    if (restoreFocus) {
+      const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+      if (anchor !== null && anchor.from >= 0) {
+        this.previewBridgeForPane(pane).focusBlock(anchor.from, anchor.to);
+      }
+    }
+  }
+
+  // ---------------- v2.49 49.2/49.3 图片动作实现（更多 / 替换 / 两级删除） ----------------
+
+  /** 「更多」：用图片信号内嵌的完整块锚点打开标准块属性面板图片段。 */
+  private openImageBlockPanel(pane: string): void {
+    const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+    if (anchor === null || anchor.blockAnchor === null) {
+      promptAction.showToast({ message: '图片所在段落已变化，请重新点按图片' });
+      return;
+    }
+    const blockAnchor: PreviewBlockAnchor = anchor.blockAnchor;
+    if (!this.hasBlockPropertyPanelForPane(pane, blockAnchor)) {
+      promptAction.showToast({ message: '当前笔记已变化，请重新打开图片操作' });
+      return;
+    }
+    this.openBlockPropertyPanel(pane, blockAnchor);
+  }
+
+  /**
+   * 「替换图片」：按图片锚点构造 PanelImageReplaceContext 后复用 v2.15 已验证的
+   * pickImageForCurrentNote(pane, true, context) 管线。上下文不依赖块属性面板开态，
+   * replaceInlineSource 走本类的图片区间回写方法（与面板同口径校验）。
+   */
+  private async replaceImageFromToolbar(pane: string): Promise<void> {
+    const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+    if (anchor === null || anchor.remote) {
+      promptAction.showToast({ message: '图片已变化，请重新点按图片' });
+      return;
+    }
+    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    if (range[0] < 0) {
+      return;
+    }
+    const notePath: string = this.paneFilePath(pane);
+    const flushError: string = await this.flushSimplePreviewChanges();
+    if (flushError.length > 0) {
+      promptAction.showToast({ message: flushError });
+      return;
+    }
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      promptAction.showToast({ message: '读取笔记内容失败，请重试' });
+      return;
+    }
+    const from: number = range[0];
+    const to: number = range[1];
+    if (to > source.length || from < 0 || to <= from) {
+      promptAction.showToast({ message: '图片已变化，请重新点按图片' });
+      return;
+    }
+    const raw: string = source.substring(from, to);
+    const parts: MarkdownImageParts | null = MarkdownInlineParser.parseImage(raw);
+    if (parts === null) {
+      promptAction.showToast({ message: '图片语法已变化，请重新点按图片' });
+      return;
+    }
+    // 与块面板同源的锚点对象（tapType='image'），pickImageForCurrentNote 用作标识；
+    // 浮条链路不打开块面板，门控由 validateStillCurrent 承担，不读 blockPanel* 状态。
+    const blockAnchor: PreviewBlockAnchor | null = anchor.blockAnchor;
+    if (blockAnchor === null) {
+      promptAction.showToast({ message: '图片所在段落已变化，请重新点按图片' });
+      return;
+    }
+    const gateVaultId: string = this.currentVaultId;
+    const gateNotePath: string = notePath;
+    const gateRequestId: number = pane === 'right' ? this.rightOpenRequestId : this.leftOpenRequestId;
+    const context: PanelImageReplaceContext = {
+      anchor: blockAnchor,
+      raw: raw,
+      parts: parts,
+      replaceInlineSource: (expected: string, replacement: string, failToast: string): Promise<boolean> =>
+        this.replaceImageInlineSource(pane, anchor, expected, replacement, failToast),
+      onImageReplaced: (_replacement: string): void => {
+        this.imageToolbarOpen = false;
+        this.previewBridgeForPane(pane).clearImageSelection();
+      },
+      // picker 选图 / 导入两个异步间隙后都回调：用户切库 / 切笔记 / 关栏 / 失编则放弃替换。
+      validateStillCurrent: (): boolean => {
+        const currentRequestId: number = pane === 'right' ?
+          this.rightOpenRequestId : this.leftOpenRequestId;
+        return this.experienceMode === 'simple' && this.topView === 'note' &&
+          this.activePane === pane && this.isPaneEditable(pane) &&
+          this.currentVaultId === gateVaultId && this.paneFilePath(pane) === gateNotePath &&
+          currentRequestId === gateRequestId && this.imageAnchorForPane(pane) === anchor;
+      }
+    };
+    await this.pickImageForCurrentNote(pane, true, context);
+  }
+
+  /**
+   * 图片行内区间回写（不经过块属性面板）：flush → 取源码 → 区间与 expected 双重校验 →
+   * editor.replaceBlockSource → 标脏 + 调度保存。失败 toast 由调用方文案决定。
+   */
+  private async replaceImageInlineSource(pane: string, anchor: PreviewImageActionAnchor,
+    expectedSource: string, replacement: string, failureMessage: string): Promise<boolean> {
+    const notePath: string = this.paneFilePath(pane);
+    const vaultId: string = this.currentVaultId;
+    const requestId: number = pane === 'right' ? this.rightOpenRequestId : this.leftOpenRequestId;
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    if (!this.isCurrentSimplePreviewTarget(pane, notePath, vaultId, requestId) || !this.isPaneEditable(pane)) {
+      promptAction.showToast({ message: failureMessage });
+      return false;
+    }
+    const flushError: string = await this.flushSimplePreviewChanges();
+    if (flushError.length > 0) {
+      promptAction.showToast({ message: flushError });
+      return false;
+    }
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      promptAction.showToast({ message: failureMessage });
+      return false;
+    }
+    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    const from: number = range[0];
+    const to: number = range[1];
+    if (from < 0 || to > source.length || to <= from || source.substring(from, to) !== expectedSource) {
+      promptAction.showToast({ message: '这一项已经变化，请重新点按图片' });
+      return false;
+    }
+    const revision: number = editor.currentDocumentRevision;
+    let applied: boolean = false;
+    try {
+      applied = await editor.replaceBlockSource(from, to, expectedSource, replacement, revision, 'input', false);
+    } catch {
+      applied = false;
+    }
+    if (!applied) {
+      promptAction.showToast({ message: failureMessage });
+      return false;
+    }
+    WorkspaceEditGuard.mark(pane, vaultId, notePath);
+    this.setSimplePreviewDirty(pane, true);
+    if (pane === 'right') {
+      this.scheduleRightSave();
+    } else {
+      this.scheduleSave();
+    }
+    return true;
+  }
+
+  /** 解析图片在笔记源码中的精确区间：优先行内区间，无标注时退回块区间。非法返回 [-1,-1]。 */
+  private resolveImageSourceRange(pane: string, anchor: PreviewImageActionAnchor): number[] {
+    const blockFrom: number = anchor.from;
+    const blockTo: number = anchor.to;
+    if (anchor.inlineIndex >= 0 && anchor.itemFrom >= 0 && anchor.itemTo > anchor.itemFrom &&
+      anchor.itemFrom >= blockFrom && anchor.itemTo <= blockTo) {
+      return [anchor.itemFrom, anchor.itemTo];
+    }
+    if (blockFrom >= 0 && blockTo > blockFrom) {
+      return [blockFrom, blockTo];
+    }
+    promptAction.showToast({ message: '图片定位信息已失效，请重新点按图片' });
+    return [-1, -1];
+  }
+
+  /** 「删除图片」：鸿蒙 showDialog 两级选择（外链图裁剪为两按钮）。 */
+  private async confirmImageDelete(pane: string): Promise<void> {
+    const anchor: PreviewImageActionAnchor | null = this.imageAnchorForPane(pane);
+    if (anchor === null) {
+      return;
+    }
+    if (anchor.remote) {
+      const result = await this.getUIContext().getPromptAction().showDialog({
+        title: '删除图片',
+        message: '移除此处的图片引用？网络 / data 图片不涉及库内附件文件。',
+        buttons: [
+          { text: '取消', color: $r('app.color.text_secondary') },
+          { text: '移除引用', color: $r('app.color.brand') }
+        ]
+      });
+      if (result.index !== 1) {
+        return;
+      }
+      await this.removeImageReferenceOnly(pane, anchor);
+      return;
+    }
+    // 本地图：先全库计数（同步 IO，笔记规模内可接受；读取失败的笔记跳过=保守高估）。
+    let referenceCount: number = 0;
+    try {
+      referenceCount = TrashService.countImageReferences(VaultRegistry.get(),
+        this.currentVaultId, anchor.vaultRelPath);
+    } catch {
+      referenceCount = 0;
+    }
+    const canDeleteFile: boolean = referenceCount <= 1;
+    const message: string = canDeleteFile
+      ? '「移除引用」只删笔记里的图片语法、保留附件；「移入回收站」会同时把附件文件移入回收站，可在回收站恢复。'
+      : '该图片还被 ' + referenceCount + ' 处引用，不能删除附件文件，只能移除当前这一处引用。';
+    const result = await this.getUIContext().getPromptAction().showDialog({
+      title: '删除图片',
+      message: message,
+      buttons: canDeleteFile
+        ? [
+          { text: '取消', color: $r('app.color.text_secondary') },
+          { text: '仅移除引用', color: $r('app.color.text_secondary') },
+          { text: '移入回收站', color: $r('app.color.brand') }
+        ]
+        : [
+          { text: '取消', color: $r('app.color.text_secondary') },
+          { text: '仅移除引用', color: $r('app.color.brand') }
+        ]
+    });
+    if (result.index === 0 || result.index === -1) {
+      return;
+    }
+    if (result.index === 1) {
+      await this.removeImageReferenceOnly(pane, anchor);
+      return;
+    }
+    // index === 2：先移除引用，成功后附件入回收站（引用移除失败不碰文件，需求 49.3）。
+    await this.removeImageReferenceAndMoveToTrash(pane, anchor);
+  }
+
+  /** 仅移除 Markdown 引用：成功后关浮条、清选中、toast。 */
+  private async removeImageReferenceOnly(pane: string, anchor: PreviewImageActionAnchor): Promise<void> {
+    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    if (range[0] < 0) {
+      return;
+    }
+    const flushError: string = await this.flushSimplePreviewChanges();
+    if (flushError.length > 0) {
+      promptAction.showToast({ message: flushError });
+      return;
+    }
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      promptAction.showToast({ message: '删除图片失败，请重试' });
+      return;
+    }
+    const from: number = range[0];
+    const to: number = range[1];
+    if (to > source.length || from < 0 || to <= from) {
+      promptAction.showToast({ message: '图片已变化，请重新点按图片' });
+      return;
+    }
+    const raw: string = source.substring(from, to);
+    const applied: boolean = await this.replaceImageInlineSource(pane, anchor, raw, '', '删除图片失败，请重试');
+    if (!applied) {
+      return;
+    }
+    this.imageToolbarOpen = false;
+    this.previewBridgeForPane(pane).clearImageSelection();
+    promptAction.showToast({ message: '已移除图片引用' });
+  }
+
+  /** 移除引用 + 附件入回收站 + 5 秒撤销条（撤销同时还原文件与引用）。 */
+  private async removeImageReferenceAndMoveToTrash(pane: string,
+    anchor: PreviewImageActionAnchor): Promise<void> {
+    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    if (range[0] < 0) {
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const notePath: string = this.paneFilePath(pane);
+    const requestId: number = pane === 'right' ? this.rightOpenRequestId : this.leftOpenRequestId;
+    const flushError: string = await this.flushSimplePreviewChanges();
+    if (flushError.length > 0) {
+      promptAction.showToast({ message: flushError });
+      return;
+    }
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    const revisionBefore: number = editor.currentDocumentRevision;
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      promptAction.showToast({ message: '删除图片失败，请重试' });
+      return;
+    }
+    const from: number = range[0];
+    const to: number = range[1];
+    if (to > source.length || from < 0 || to <= from) {
+      promptAction.showToast({ message: '图片已变化，请重新点按图片' });
+      return;
+    }
+    const raw: string = source.substring(from, to);
+    const applied: boolean = await this.replaceImageInlineSource(pane, anchor, raw, '', '删除图片失败，请重试');
+    if (!applied) {
+      return;
+    }
+    // 引用移除成功后再动文件；moveBinaryToTrash 失败时引用已移除（toast 说明，不自动回滚文本，
+    // 与块面板「先文本后文件」的失败隔离口径一致，用户可经撤销之外的手动重新插入恢复）。
+    let trashRel: string = '';
+    try {
+      trashRel = await TrashService.moveBinaryToTrash(VaultRegistry.get(), vaultId, anchor.vaultRelPath);
+    } catch (error) {
+      this.toastRegistryError('附件移入回收站失败（图片引用已移除）', error);
+      this.imageToolbarOpen = false;
+      this.previewBridgeForPane(pane).clearImageSelection();
+      return;
+    }
+    this.refreshFileTree();
+    this.trashSeq++;
+    this.imageToolbarOpen = false;
+    this.previewBridgeForPane(pane).clearImageSelection();
+    const name: string = anchor.vaultRelPath.substring(anchor.vaultRelPath.lastIndexOf('/') + 1);
+    const snap: UndoSnap = {
+      vaultId: vaultId,
+      relPath: trashRel,
+      wasCurrent: false,
+      wasRight: false,
+      isBinary: true,
+      imageRaw: raw,
+      imageNotePath: notePath,
+      imageFrom: from,
+      imageTo: to,
+      imagePane: pane,
+      imageRequestId: requestId,
+      imageRevision: revisionBefore
+    };
+    this.showUndo('已移入回收站：「' + name + '」', snap);
+  }
+
   private onPreviewContentReplacing(pane: string): void {
     if (pane === this.blockPanelPane) {
       this.blockPanelPendingAction = false;
@@ -5045,6 +5534,8 @@ struct Index {
       }
     }
     this.onBlockAnchorChange(pane, null);
+    // v2.49 49.2：内容重渲染（切笔记 / 重载）让图片锚点与 Web 选中态整体失效，收浮条并撤描边。
+    this.onImageActionAnchorChange(pane, null);
   }
 
   private onCodeBlockEditingChange(pane: string, editing: boolean): void {
@@ -7259,14 +7750,28 @@ struct Index {
     const imageParts: MarkdownImageParts | null = replaceSelectedImage && context !== null ? context.parts : null;
     const requestId: number = isRight ? this.rightOpenRequestId : this.leftOpenRequestId;
     const documentRevision: number = editorBridge.currentDocumentRevision;
+    // v2.49 49.2：浮条链路用 context.validateStillCurrent 做锚点有效性门控（不依赖面板开态）；
+    // 块面板链路（无该回调）保持原 isCurrentBlockSourceTarget + blockPanelAnchor 比对口径。
+    const hasToolbarGate: boolean = context !== null && context.validateStillCurrent !== undefined;
+    const imageStillCurrent = (): boolean => {
+      if (hasToolbarGate && context !== null && context.validateStillCurrent !== undefined) {
+        return context.validateStillCurrent();
+      }
+      return this.isCurrentBlockSourceTarget(pane, this.blockPanelSourceVaultId, notePath,
+          requestId, documentRevision) &&
+        (imageAnchor !== null && isSameBlockPanelTarget(this.blockPanelAnchor, imageAnchor));
+    };
     if (this.imagePickerBusy || this.rightImagePickerBusy || this.cameraPickerBusy) {
       return;
     }
     if (replaceSelectedImage && (imageAnchor === null || imageParts === null || imageRaw.length === 0 ||
-      pane !== this.blockPanelPane || imageAnchor.tapType !== 'image' ||
-      !this.isCurrentBlockSourceTarget(pane, this.blockPanelSourceVaultId, notePath,
-        requestId, documentRevision))) {
-      promptAction.showToast({ message: '图片已变化，请重新打开面板' });
+      imageAnchor.tapType !== 'image' ||
+      (hasToolbarGate
+        ? !(context !== null && context.validateStillCurrent !== undefined && context.validateStillCurrent())
+        : (pane !== this.blockPanelPane ||
+          !this.isCurrentBlockSourceTarget(pane, this.blockPanelSourceVaultId, notePath,
+            requestId, documentRevision))))) {
+      promptAction.showToast({ message: '图片已变化，请重新点按图片' });
       return;
     }
     if (this.currentVaultId.length === 0 || notePath.length === 0) {
@@ -7301,9 +7806,7 @@ struct Index {
         promptAction.showToast({ message: '当前笔记已变化，未导入图片' });
         return;
       }
-      if (replaceSelectedImage && (imageAnchor === null ||
-        !this.isCurrentBlockSourceTarget(pane, vaultId, notePath, requestId, documentRevision) ||
-        !isSameBlockPanelTarget(this.blockPanelAnchor, imageAnchor))) {
+      if (replaceSelectedImage && (imageAnchor === null || !imageStillCurrent())) {
         promptAction.showToast({ message: '图片已变化，未替换' });
         return;
       }
@@ -7316,9 +7819,7 @@ struct Index {
         promptAction.showToast({ message: '笔记已切换，图片未插入' });
         return;
       }
-      if (replaceSelectedImage && (imageAnchor === null ||
-        !this.isCurrentBlockSourceTarget(pane, vaultId, notePath, requestId, documentRevision) ||
-        !isSameBlockPanelTarget(this.blockPanelAnchor, imageAnchor))) {
+      if (replaceSelectedImage && (imageAnchor === null || !imageStillCurrent())) {
         NoteImageService.removeImportedImage(registry, vaultId, imported.assetPath);
         promptAction.showToast({ message: '图片已变化，未替换' });
         return;
@@ -8553,9 +9054,24 @@ struct Index {
       return;
     }
     try {
-      await TrashService.restore(VaultRegistry.get(), snap.vaultId, snap.relPath);
+      // v2.49 49.4：图片附件撤销走二进制通道（字节还原），文本笔记走原文本通道。
+      if (snap.isBinary === true || VisionIndexSync.isImagePath(snap.relPath)) {
+        await TrashService.restoreBinary(VaultRegistry.get(), snap.vaultId, snap.relPath);
+      } else {
+        await TrashService.restore(VaultRegistry.get(), snap.vaultId, snap.relPath);
+      }
       this.refreshFileTree();
       this.trashSeq++;
+      // v2.49 49.4：图片快照带引用现场时，文件还原后尝试把 Markdown 引用插回原笔记原位置。
+      if (snap.isBinary === true && snap.imageRaw !== undefined && snap.imageRaw.length > 0 &&
+        snap.imageNotePath !== undefined && snap.imagePane !== undefined &&
+        snap.imageFrom !== undefined && snap.imageTo !== undefined) {
+        const reinserted: boolean = await this.reinsertImageReferenceAfterUndo(snap);
+        if (!reinserted) {
+          this.showUndo('图片文件已恢复，但笔记内容已变化，未自动插回引用', null);
+        }
+        return;
+      }
       // 删的正是当时在编辑的那篇 → 撤销后重新加载（内容就是删除前 flush 落盘的那份）
       if (snap.vaultId === this.currentVaultId) {
         if (snap.wasCurrent) {
@@ -8571,6 +9087,68 @@ struct Index {
       this.showUndo(this.recordFailureFeedback('file', 'restore_trash', 'unknown',
         'status_unknown', 'check_status', reason, code, reason), null);
     }
+  }
+
+  /**
+   * v2.49 49.4：图片附件从回收站还原后，把删除时移除的 Markdown 引用插回原笔记原位置。
+   * 仅在「同一库 / 同一打开会话 / 同栏仍可编辑 / 文档 revision 未变 / 插入点仍在界内 /
+   * 引用未被重新插回」时执行；任一结构条件不满足 → 返回 false，由调用方转无按钮提示条。
+   */
+  private async reinsertImageReferenceAfterUndo(snap: UndoSnap): Promise<boolean> {
+    const pane: string = snap.imagePane ?? 'left';
+    const notePath: string = snap.imageNotePath ?? '';
+    const requestId: number = snap.imageRequestId ?? -1;
+    const revisionBefore: number = snap.imageRevision ?? -1;
+    const from: number = snap.imageFrom ?? -1;
+    const to: number = snap.imageTo ?? -1;
+    const imageRaw: string = snap.imageRaw ?? '';
+    if (notePath.length === 0 || imageRaw.length === 0 || from < 0 || to < from) {
+      return false;
+    }
+    // 结构条件 1：仍是当时那篇打开目标（库 / 路径 / 会话 requestId 全部一致）。
+    if (!this.isCurrentSimplePreviewTarget(pane, notePath, snap.vaultId, requestId)) {
+      return false;
+    }
+    if (!this.isPaneEditable(pane) || this.experienceMode !== 'simple') {
+      return false;
+    }
+    const editor: EditorBridge = this.editorBridgeForPane(pane);
+    // 结构条件 2：revision 未变 = 文档在 5 秒窗口内没有后续编辑。
+    if (editor.currentDocumentRevision !== revisionBefore) {
+      return false;
+    }
+    let source: string = '';
+    try {
+      source = await editor.getContent();
+    } catch {
+      return false;
+    }
+    // 结构条件 3：原区间仍在界内，且删除后该区间现为空（from===to 的纯插入点）。
+    if (from > source.length || to > source.length) {
+      return false;
+    }
+    // 结构条件 4：同一段引用未被用户手动重新插回（防重复插入）。
+    if (source.includes(imageRaw)) {
+      return false;
+    }
+    let applied: boolean = false;
+    try {
+      applied = await editor.replaceBlockSource(from, from, '', imageRaw, revisionBefore, 'input', false);
+    } catch {
+      return false;
+    }
+    if (!applied) {
+      return false;
+    }
+    WorkspaceEditGuard.mark(pane, snap.vaultId, notePath);
+    this.setSimplePreviewDirty(pane, true);
+    if (pane === 'right') {
+      this.scheduleRightSave();
+    } else {
+      this.scheduleSave();
+    }
+    promptAction.showToast({ message: '已恢复图片文件并插回引用' });
+    return true;
   }
 
   private async undoTableEdit(): Promise<void> {
@@ -8629,7 +9207,12 @@ struct Index {
       return;
     }
     try {
-      await TrashService.restore(VaultRegistry.get(), this.currentVaultId, relPath);
+      // v2.49 49.4：回收站图片附件走二进制还原通道，文本笔记走原通道。
+      if (VisionIndexSync.isImagePath(relPath)) {
+        await TrashService.restoreBinary(VaultRegistry.get(), this.currentVaultId, relPath);
+      } else {
+        await TrashService.restore(VaultRegistry.get(), this.currentVaultId, relPath);
+      }
       this.refreshFileTree();
       this.trashSeq++;
     } catch (error) {
@@ -8648,6 +9231,12 @@ struct Index {
    */
   private openTrashPreviewDialog(relPath: string): void {
     if (this.currentVaultId.length === 0) {
+      return;
+    }
+    // v2.49 49.4：回收站图片附件是二进制，不支持文本只读预览（readTrashText 会失败）；
+    // 行内「恢复 / 永久删除」动作照常可用，这里只提示并阻断弹窗。
+    if (VisionIndexSync.isImagePath(relPath)) {
+      promptAction.showToast({ message: '图片附件不支持文本预览，可用列表中的「恢复」还原' });
       return;
     }
     let content: string = '';
@@ -11424,6 +12013,31 @@ struct Index {
     }
   }
 
+  @Builder
+  PreviewImageToolbar(pane: string) {
+    if (this.hasImageToolbarForPane(pane)) {
+      PreviewImageToolbarAnchor({
+        pane: pane,
+        imageToolbarActions: this.imageToolbarActions,
+        imageToolbarOpen: this.imageToolbarOpen,
+        imageToolbarPane: this.imageToolbarPane,
+        imageToolbarPlacement: this.imageToolbarPlacement,
+        imageToolbarOffsetX: this.imageToolbarOffsetX,
+        imageToolbarOffsetY: this.imageToolbarOffsetY,
+        imageToolbarWidth: this.imageToolbarWidth,
+        imageToolbarMaxHeight: this.imageToolbarMaxHeight,
+        imageToolbarAnchorGeometry: (targetPane: string): number[] =>
+          this.imageToolbarAnchorGeometry(targetPane),
+        closeImageToolbar: (restoreFocus: boolean): void => {
+          this.closeImageToolbar(restoreFocus);
+        },
+        openImageBlockPanel: (targetPane: string): void => {
+          this.openImageBlockPanel(targetPane);
+        }
+      })
+    }
+  }
+
   private openBlockPropertyPanel(pane: string, tappedAnchor: PreviewBlockAnchor | null = null): void {
     if (!this.hasBlockPropertyPanelForPane(pane, tappedAnchor)) {
       return;
@@ -11705,6 +12319,7 @@ struct Index {
           }
         this.PreviewBlockPanel('right')
         this.PreviewBlockToolbar('right')
+        this.PreviewImageToolbar('right')
           if (this.rightFilePath.length === 0) {
             this.EmptyPane('right')
           }
@@ -11727,6 +12342,7 @@ struct Index {
         .backgroundColor($r('app.color.bg_card'))
         .onAreaChange((oldArea: Area, newArea: Area) => {
           this.recordBlockToolbarPaneArea('right', newArea);
+          this.recordImageToolbarPaneArea('right', newArea);
         })
       }
       .layoutWeight(1)
@@ -12014,6 +12630,7 @@ struct Index {
         }
         this.PreviewBlockPanel('left')
         this.PreviewBlockToolbar('left')
+        this.PreviewImageToolbar('left')
         if (this.currentFilePath.length === 0) {
           this.EmptyPane('left')
         }
@@ -12022,6 +12639,7 @@ struct Index {
       .width('100%')
       .onAreaChange((oldArea: Area, newArea: Area) => {
         this.recordBlockToolbarPaneArea('left', newArea);
+        this.recordImageToolbarPaneArea('left', newArea);
       })
     }
     .width('100%')

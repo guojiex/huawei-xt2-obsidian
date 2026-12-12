@@ -3671,3 +3671,25 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 ### AX3 ❓ 真机收益待复测
 
 - SDK 只声明「提升启动性能」，未给毫秒数。预热把多少内核初始化成本真正移出「点击跳过 → 内容可见」空窗，需 XT2 真机 SmartPerf / 体感复测；模拟器（x86_64）内核加载耗时不外推真机。该预热是独立可回退增量，删除 `preheatWebEngine` 调用即恢复 §7 行为。
+
+## AY 组：bindMenu / bindContextMenu 的触发语义与定位能力（2026-12-12，v2.49 笔记内图片跟手浮条前置核实，本机 API 26 SDK `26.0.0.105` 声明核对）
+
+> 背景：v2.49 要在简单模式编辑态点按正文图片时弹「跟手浮条」（查看 / 替换 / 删除 / 更多），用户明确要求「尽量用上鸿蒙的跟手展示」。核实 ArkUI 菜单类通用属性是否比现有 `bindPopup` 锚点体系更合适。核对文件：`sdk/default/openharmony/ets/component/common.d.ts`、`component/enums.d.ts`。
+
+### AY1 ✅ bindContextMenu 只响应长按 / 右键，不响应轻点
+
+- `common.d.ts:21495` 声明 `bindContextMenu(content: CustomBuilder, responseType: ResponseType, options?: ContextMenuOptions): T`（@since 8）；`enums.d.ts:2979` `declare enum ResponseType { RightClick, LongPress }`，JSDoc 原文：RightClick = "Shows the shortcut menu by right-clicking the text"，LongPress = "The menu is displayed when the component is long-pressed"。**两个成员都不是轻点（tap/click）**——本需求触发手势是点按，直接绑 `bindContextMenu` 不会在点击时弹出。
+- @since 12 重载 `bindContextMenu(isShown: boolean, content: CustomBuilder, options?)`（common.d.ts:21562）虽可用布尔状态手动控制显隐，但此时它只是「带 ContextMenu 样式的受控弹层」，触发时机仍要自己在 onClick 里翻转 isShown，并未省掉手势处理；且其定位走 `ContextMenuOptions` / `Placement`，与下面 AY2 的限制相同。
+- 另有 `bindContextMenuWithResponse`（:21526，@since 23）与 `bindContextMenuByResponseType`（:21511）同族，仍以 ResponseType 为入参，语义不变。
+
+### AY2 ✅ bindMenu 是组件级静态菜单，锚点是组件本身而非任意坐标
+
+- `common.d.ts:21466` `bindMenu(content: Array<MenuElement> | CustomBuilder, options?: MenuOptions)` 与 :21480 @since 11 的 `bindMenu(isShow, content, options?)` 重载；JSDoc（:14951-14952）明确默认 `Placement.BottomLeft`——相对**绑定它的那个组件**摆放。
+- 本需求的浮条锚点是 Web 组件内部一张图片的 `getBoundingClientRect()`（Web 是单一 ArkUI 组件，图片不是 ArkUI 节点），没有可绑定的图片级组件；要贴图片边缘仍需像现有块浮条那样插 Blank 锚位 + 手动几何换算，`bindMenu` 提供的组件相对定位帮不上忙，反而失去现有 `calculateAnchoredPopupLayout` 的键盘避让 / 上下翻转 / 越界夹取能力。
+
+### AY3 结论（v2.49 采用）
+
+- 笔记内图片跟手浮条**不引入** `bindMenu` / `bindContextMenu`，沿用 v1.18 块浮条已验证的 `bindPopup` + Blank 锚位 + `calculateAnchoredPopupLayout` 体系（`PreviewBlockToolbarAnchor.ets`、`Index.ets` 块表格浮条链路），新场景只复用不新造。
+- 鸿蒙「跟手」在本场景的正确落法 = 图片点击几何（viewport 坐标经 webAreaVp 换算）驱动锚位 + popup 自动翻转夹取 + 键盘 inset 避让，而不是菜单组件；删除确认仍用 `promptAction.showDialog`（中心对话框，破坏性动作不强求贴手，保证取消焦点安全）。
+- 全仓 grep 确认 `onContextMenuShow` 在 SDK d.ts 中无声明（无此公开事件，不可凭记忆使用，硬约束 18）。
+- ❓ 待真机：popup 锚点在三折叠单屏 / 双屏 / 三屏各形态与软键盘弹起时的夹取表现，随 v2.49 XT2 目视验收回填。

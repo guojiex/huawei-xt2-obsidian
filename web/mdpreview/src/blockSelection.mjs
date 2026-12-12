@@ -84,12 +84,14 @@ export function activeTableCellRect(block) {
   return rect
 }
 
-export function lockedBlockAnchor(block, rect, viewportWidth, viewportHeight) {
+/**
+ * v2.49 49.2：通用块锚点构造（不校验 editLocked）——图片浮条的「更多」要打开块属性面板，
+ * 而普通图文段落 data-editLocked 不为 true，lockedBlockAnchor 会直接返回 null。
+ * 锁块通道仍用 lockedBlockAnchor（保留 editLocked 守门，语义一行不变）。
+ */
+export function buildBlockAnchor(block, rect, viewportWidth, viewportHeight) {
   const type = block?.dataset.sourceType ?? ''
-  const tableReady = type === 'table' && block.dataset.tableStructureEditable === 'true'
-  if (!block || (block.dataset.editLocked !== 'true' && !tableReady)) {
-    return null
-  }
+  const tableReady = type === 'table' && block?.dataset.tableStructureEditable === 'true'
   const from = Number(block.dataset.sourceFrom)
   const to = Number(block.dataset.sourceTo)
   const left = Number(rect?.left)
@@ -145,4 +147,14 @@ export function lockedBlockAnchor(block, rect, viewportWidth, viewportHeight) {
     })
   }
   return anchor
+}
+
+/** 锁块通道专用：保留 v1.18 起的 editLocked / table 守门，内部复用通用构造器。 */
+export function lockedBlockAnchor(block, rect, viewportWidth, viewportHeight) {
+  const type = block?.dataset.sourceType ?? ''
+  const tableReady = type === 'table' && block?.dataset.tableStructureEditable === 'true'
+  if (!block || (block.dataset.editLocked !== 'true' && !tableReady)) {
+    return null
+  }
+  return buildBlockAnchor(block, rect, viewportWidth, viewportHeight)
 }

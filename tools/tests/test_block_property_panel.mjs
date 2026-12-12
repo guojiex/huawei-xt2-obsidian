@@ -279,7 +279,7 @@ function makeApp() {
     this.focused.push([from, to])
   }, activateLockedContent(from, to, inlineIndex) {
     this.activated.push([from, to, inlineIndex])
-  } }
+  }, clearImageSelection() {} }
   app.editorBridge = {
     currentDocumentRevision: 11,
     getContent: async () => ''

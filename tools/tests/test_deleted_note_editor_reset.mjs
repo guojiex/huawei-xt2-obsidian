@@ -17,7 +17,8 @@ function extractMethod(signature, nextMarker, modifier = 'private async') {
 
 const deletePathMethod = extractMethod('doDeletePath(relPath: string): Promise<void> {', '\n  /** 注册表操作失败');
 const trashFileMethod = extractMethod('doTrashFile(relPath: string): Promise<void> {', '\n  /** 撤销条：弹出');
-const undoRestoreMethod = extractMethod('undoTrashRestore(): Promise<void> {', '\n  /** 回收站视图「恢复」', 'private async');
+const undoRestoreMethod = extractMethod('undoTrashRestore(): Promise<void> {',
+  '\r\n  /**\r\n   * v2.49 49.4：图片附件从回收站还原后', 'private async');
 const classSource = `class IndexHarness { ${deletePathMethod}\n${trashFileMethod}\n${undoRestoreMethod} }; module.exports = IndexHarness;`;
 const code = transformSync(classSource, { loader: 'ts', format: 'cjs' }).code;
 
@@ -30,6 +31,8 @@ function createHarness(options = {}) {
     VaultRegistry: { get: () => ({}) },
     // v2.17：doDeletePath 成功后联动清理目录历史快照 —— 静默 mock，不进 calls 断言。
     NoteHistoryService: { async discardPath() {} },
+    // v2.49 49.4：undoTrashRestore 用它区分二进制附件与文本笔记；本文件用例全是文本快照，固定 false。
+    VisionIndexSync: { isImagePath: () => false },
     NoteService: {
       async deletePath(_registry, vaultId, path) {
         calls.push(`delete:${vaultId}:${path}`);
@@ -45,6 +48,10 @@ function createHarness(options = {}) {
         if (options.restoreFails) {
           throw new Error('controlled restore conflict');
         }
+      },
+      // v2.49 49.4：二进制附件还原通道；文本用例不会走到，挂上仅为满足符号解析。
+      async restoreBinary(_registry, vaultId, path) {
+        calls.push(`restoreBinary:${vaultId}:${path}`);
       }
     }
   });

@@ -3924,6 +3924,12 @@ export interface PanelImageReplaceContext {
   parts: MarkdownImageParts;
   replaceInlineSource: (raw: string, replacement: string, failToast: string) => Promise<boolean>;
   onImageReplaced: (replacement: string) => void;
+  /**
+   * v2.49 49.2：图片浮条链路不打开块属性面板，无法走 isCurrentBlockSourceTarget 的
+   * 面板开态校验。由调用方提供「图片锚点仍有效」的门控（目标/会话/revision/区间一致）；
+   * 缺省（块面板链路）继续走 picker 内的面板门控，旧行为完全不变。
+   */
+  validateStillCurrent?: () => boolean;
 }
 
 /** v2.29（AO）：列表类型分段控件选项。 */

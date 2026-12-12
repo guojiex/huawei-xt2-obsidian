@@ -267,6 +267,12 @@ const html = `<!doctype html>
     width: auto; height: auto; object-fit: contain; cursor: zoom-in;
   }
   #content img.preview-local-image:focus-visible { outline: var(--focus) solid var(--blue); outline-offset: var(--s1); }
+  /* v2.49 49.1：编辑态点按选中描边（本地图与外链图统一），颜色/圆角只走 token（硬约束 17）。 */
+  #content img.preview-image-selected {
+    outline: var(--focus) solid var(--blue);
+    outline-offset: var(--s1);
+    border-radius: var(--small-r);
+  }
   .image-viewer {
     position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
     gap: var(--s3); padding: var(--s4); box-sizing: border-box;

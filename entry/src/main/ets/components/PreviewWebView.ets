@@ -159,6 +159,110 @@ export interface PreviewBlockInlineItem {
   to: number;
 }
 
+/**
+ * v2.49 49.1：编辑态点按图片的动作锚点（独立通道，与 v1.18 锁块浮条互不污染）。
+ * 几何口径与 PreviewBlockAnchor 完全一致（webAreaVp 换算 web CSS px → ArkUI vp），
+ * vaultRelPath 为解码后的库内相对路径（remote 图为空串）；from/to 为图片所在
+ * Markdown 块的源码区间，供 49.3 精确移除引用定位。
+ */
+export interface PreviewImageActionAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  remote: boolean;
+  vaultRelPath: string;
+  from: number;
+  to: number;
+  /** v2.49 49.2：图片行内精确区间（Web annotateInlineItems 写入；无标注时三者为 -1，退回块区间）。 */
+  inlineIndex: number;
+  itemFrom: number;
+  itemTo: number;
+  /**
+   * v2.49 49.2：「更多」打开块属性面板用的完整块锚点（Web buildBlockAnchor + tapType='image'）。
+   * Web 侧构造失败（块完全滚出视口等）时为 null，「更多」fail-closed 不弹面板。
+   */
+  blockAnchor: PreviewBlockAnchor | null;
+}
+
+/**
+ * v2.49 49.1：解析 Web 侧 onImageActionTap 的 JSON payload 并换算锚点几何。
+ * 与 mapPreviewBlockAnchor 同口径（scaleX/scaleY 用 Web 组件实际区域）；
+ * 任一关键字段非法即 fail-closed 返回 null（浮条不弹，不猜测位置）。
+ */
+export function mapPreviewImageActionAnchor(payload: string, area: number[]): PreviewImageActionAnchor | null {
+  if (payload.length === 0 || area.length < 4 || area[2] <= 0 || area[3] <= 0) {
+    return null;
+  }
+  let source: Record<string, string | number | boolean>;
+  try {
+    source = JSON.parse(payload) as Record<string, string | number | boolean>;
+  } catch {
+    return null;
+  }
+  if (source['type'] !== 'imageAction') {
+    return null;
+  }
+  const left: number = source['left'] as number;
+  const top: number = source['top'] as number;
+  const width: number = source['width'] as number;
+  const height: number = source['height'] as number;
+  const viewportWidth: number = source['viewportWidth'] as number;
+  const viewportHeight: number = source['viewportHeight'] as number;
+  const from: number = source['from'] as number;
+  const to: number = source['to'] as number;
+  if (!Number.isFinite(left) || !Number.isFinite(top) || !Number.isFinite(width) ||
+    !Number.isFinite(height) || width <= 0 || height <= 0 ||
+    !Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight) ||
+    viewportWidth <= 0 || viewportHeight <= 0) {
+    return null;
+  }
+  const rawRelB64: string = typeof source['vaultRelB64'] === 'string' ? source['vaultRelB64'] as string : '';
+  let vaultRelPath: string = '';
+  if (rawRelB64.length > 0) {
+    try {
+      vaultRelPath = BridgeCodec.decode(rawRelB64);
+    } catch {
+      return null;
+    }
+  }
+  const scaleX: number = area[2] / viewportWidth;
+  const scaleY: number = area[3] / viewportHeight;
+  const inlineIndex: number = source['inlineIndex'] as number;
+  const itemFrom: number = source['itemFrom'] as number;
+  const itemTo: number = source['itemTo'] as number;
+  // v2.49 49.2：内嵌块锚点经 mapPreviewBlockAnchor 同口径解析（几何用同一个 Web 区域换算），
+  // 解码 / 解析失败只让「更多」失效（blockAnchor=null），不拖垮图片浮条本身。
+  let blockAnchor: PreviewBlockAnchor | null = null;
+  const rawBlockAnchorB64: string =
+    typeof source['blockAnchorB64'] === 'string' ? source['blockAnchorB64'] as string : '';
+  if (rawBlockAnchorB64.length > 0) {
+    try {
+      blockAnchor = mapPreviewBlockAnchor(BridgeCodec.decode(rawBlockAnchorB64), area);
+    } catch {
+      blockAnchor = null;
+    }
+  }
+  return {
+    x: area[0] + left * scaleX,
+    y: area[1] + top * scaleY,
+    width: width * scaleX,
+    height: height * scaleY,
+    viewportWidth: viewportWidth,
+    viewportHeight: viewportHeight,
+    remote: source['remote'] === true,
+    vaultRelPath: vaultRelPath,
+    from: Number.isInteger(from) ? from : -1,
+    to: Number.isInteger(to) ? to : -1,
+    inlineIndex: Number.isInteger(inlineIndex) ? inlineIndex : -1,
+    itemFrom: Number.isInteger(itemFrom) ? itemFrom : -1,
+    itemTo: Number.isInteger(itemTo) ? itemTo : -1,
+    blockAnchor: blockAnchor
+  };
+}
+
 export interface PreviewCodeEditRequest {
   id: number;
   from: number;
@@ -388,6 +492,8 @@ class PreviewNativeProxy {
   compositionHandler: (state: string) => void = (_state: string) => {};
   lockedContentTapHandler: (payload: string) => void = (_payload: string) => {};
   lockedBlockSelectionHandler: (payload: string) => void = (_payload: string) => {};
+  /** v2.49 49.1：编辑态点按图片（独立通道，payload 为 imageAction JSON） */
+  imageActionTapHandler: (payload: string) => void = (_payload: string) => {};
   previewZoomChangeHandler: (percent: number) => void = (_percent: number) => {};
   codeBlockEditHandler: (request: PreviewCodeEditRequest) => void =
     (_request: PreviewCodeEditRequest) => {};
@@ -462,6 +568,10 @@ class PreviewNativeProxy {
 
   onLockedBlockSelection(payload: string): void {
     this.lockedBlockSelectionHandler(payload);
+  }
+
+  onImageActionTap(payload: string): void {
+    this.imageActionTapHandler(payload);
   }
 
   onPreviewZoomChange(percent: number): void {
@@ -732,6 +842,16 @@ class PreviewImpl {
     this.enqueue('window.__mdpreview.closeImageViewer()');
   }
 
+  /** v2.49 49.1：清除 Web 侧图片选中描边（浮条关闭 / 切笔记 / Esc 后）。 */
+  clearImageSelection(): void {
+    this.enqueue('window.__mdpreview.clearImageSelection()');
+  }
+
+  /** v2.49 49.2：让 Web 侧对当前选中图片打开既有看图器（等价只读态 openImage）。 */
+  openSelectedImageViewer(): void {
+    this.enqueue('window.__mdpreview.openSelectedImageViewer()');
+  }
+
   focusBlock(from: number, to: number): void {
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from) {
       return;
@@ -895,6 +1015,9 @@ export class PreviewBridge {
   onCodeBlockEditingChange: (editing: boolean) => void = (_editing: boolean) => {};
   onLockedContentTap: () => void = () => {};
   onBlockAnchorChange: (anchor: PreviewBlockAnchor | null) => void = (_anchor: PreviewBlockAnchor | null) => {};
+  /** v2.49 49.1：图片动作锚点变化（点击图片给锚点；Web 侧重渲染 / clearImageSelection 后给 null） */
+  onImageActionAnchorChange: (anchor: PreviewImageActionAnchor | null) => void =
+    (_anchor: PreviewImageActionAnchor | null) => {};
   onContentReplacing: () => void = () => {};
 
   bind(impl: PreviewImpl): void {
@@ -965,6 +1088,16 @@ export class PreviewBridge {
   setEditable(editable: boolean): void {
     this.editable = editable;
     this.impl?.setEditable(editable);
+  }
+
+  /** v2.49 49.1：转发 Web 侧清除图片选中描边；页面未就绪时由 enqueue 排队不丢。 */
+  clearImageSelection(): void {
+    this.impl?.clearImageSelection();
+  }
+
+  /** v2.49 49.2：转发 Web 侧对当前选中图片打开看图器。 */
+  openSelectedImageViewer(): void {
+    this.impl?.openSelectedImageViewer();
   }
 
   /** v2.34 34.5：沉浸只读态（与 editable 独立，Web 重建后由 bind 重放）。 */
@@ -1399,6 +1532,12 @@ export struct PreviewWebView {
       this.latestBlockAnchorPayload = payload;
       this.publishBlockAnchor();
     };
+    // v2.49 49.1：图片点击信号独立通道，几何换算与块锚点同口径，回调交父级弹图片浮条。
+    this.proxy.imageActionTapHandler = (payload: string): void => {
+      const anchor: PreviewImageActionAnchor | null =
+        mapPreviewImageActionAnchor(payload, this.webAreaVp);
+      this.bridge.onImageActionAnchorChange(anchor);
+    };
     this.proxy.codeBlockEditHandler = (request: PreviewCodeEditRequest): void => {
       this.onCodeBlockEdit(request);
     };
@@ -1555,7 +1694,7 @@ export struct PreviewWebView {
         ['readAsset', 'onImageViewerChange', 'onShareCaptureResult', 'onWikiLinkClick', 'onVaultLinkClick', 'onWorkspaceScroll',
           'onImmersiveChromeToggle',
           'onEditableContentChange', 'onEditableContent', 'onCompositionChange', 'onLockedContentTap',
-          'onLockedBlockSelection', 'onPreviewZoomChange', 'onCodeBlockEdit', 'onTableActionMessage',
+          'onLockedBlockSelection', 'onImageActionTap', 'onPreviewZoomChange', 'onCodeBlockEdit', 'onTableActionMessage',
           'onCodeBlockEditingChange',
           'onCopyCodeBlockContent', 'onCodeBlockCopyFailed', 'onSimpleFormatUnsupported', 'onSimpleTextFocusChange',
           'onNoteTagClick', 'requestImageOcr', 'requestImageSuperRes',

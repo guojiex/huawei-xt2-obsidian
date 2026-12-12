@@ -25,13 +25,44 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { atomicWriteText } from '../common/AtomicWrite';
 import { VaultRegistry } from './VaultRegistry';
-import { VaultAccess, VaultDirChild, isVaultNoteName } from './VaultAccess';
+import { VaultAccess, VaultBinaryImportSource, VaultDirChild, isVaultNoteName } from './VaultAccess';
 import { FullTextSearchService } from './FullTextSearchService';
 import { WikiLinkService } from './WikiLinkService';
 import { VisionIndexSync } from './VisionIndexSync';
+import { ImageReferenceCounter, NoteImageContent } from './ImageReferenceCounter';
+import { FileTree } from './FileTree';
 
 const TRASH_DOMAIN: number = 0x0005;
 const TRASH_TAG: string = 'TrashService';
+
+/**
+ * v2.49：库内字节源（附件入回收站 / 还原时的 VaultBinaryImportSource 实现）。
+ * 与 NoteImageService.InMemoryImageBinarySource 同构：字节先读进内存，writeNewBinary
+ * 统一负责唯一命名校验与读回比对；回收站在库外，沙箱实现的 copyToPath 直接走 fileIo。
+ */
+class InVaultMemoryBinarySource implements VaultBinaryImportSource {
+  byteLength: number;
+  private bytes: Uint8Array;
+
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes;
+    this.byteLength = bytes.length;
+  }
+
+  async copyToPath(destinationPath: string): Promise<void> {
+    const file: fileIo.File = fileIo.openSync(destinationPath, fileIo.OpenMode.READ_WRITE |
+      fileIo.OpenMode.CREATE);
+    try {
+      fileIo.writeSync(file.fd, this.bytes.buffer);
+    } finally {
+      fileIo.closeSync(file);
+    }
+  }
+
+  readBytes(): Uint8Array {
+    return this.bytes;
+  }
+}
 
 /** 回收站条目（回收站视图一行） */
 export interface TrashItem {
@@ -61,6 +92,26 @@ export interface UndoSnap {
   wasCurrent: boolean;
   /** 文件是否也在右栏打开；右栏独有笔记撤销后恢复到原栏。 */
   wasRight: boolean;
+  /**
+   * v2.49：是否为二进制附件（图片）。true 时撤销走 restoreBinary（字节写回），
+   * 缺省 false 走文本 restore；旧调用点不传该字段，语义完全不变。
+   */
+  isBinary?: boolean;
+  /**
+   * v2.49 49.4：图片附件删除时，被移除的 Markdown 引用原文（含 ![](...) 整段）。
+   * 仅 isBinary 的图片 snap 携带；撤销在 5 秒窗口内把引用插回原笔记原位置。
+   */
+  imageRaw?: string;
+  /** 引用所在笔记的库内相对路径（撤销时校验仍是当前打开目标，结构变化则放弃插回）。 */
+  imageNotePath?: string;
+  /** 引用被移除前在笔记源码中的起止区间（插入位置；区间内容应与 imageRaw 一致）。 */
+  imageFrom?: number;
+  imageTo?: number;
+  /** 引用所在栏（left/right），撤销定位编辑桥用。 */
+  imagePane?: string;
+  /** 移除时的打开会话 requestId 与文档 revision，撤销前做结构变化校验。 */
+  imageRequestId?: number;
+  imageRevision?: number;
 }
 
 /** readBackWithRetry 的读回校验结果 */
@@ -103,6 +154,174 @@ export class TrashService {
       const content: string = access.readText(relPath);
       return TrashService.moveTextToPrivateTrash(registry, vaultId, relPath, content, access);
     });
+  }
+
+  /**
+   * v2.49 49.4：把二进制附件（图片）移入回收站。
+   * 与文本 moveToTrash 同语义、不同通道：
+   *  - 经 VaultAccess.readBytes 读字节（沙箱 / 外部两实现统一，禁止按 rootKind 分叉，硬约束 14）；
+   *  - 回收站在库外，副本写 fileIo 绝对路径，唯一命名（重名 -2/-3），不用 tmp+rename 模拟原子
+   *    替换（硬约束 10：新建唯一命名文件，写完读回字节校验）；
+   *  - 副本校验通过 + 源文件二次确认未变后才 access.remove 删源，失败保留回收站副本、源不动；
+   *  - 成功后文搜图去索引（deleteImagesSilently 静默失败，不阻塞主链路）。
+   * 返回回收站内实际相对路径（重名加后缀后的真实名），撤销 / 恢复以它为准。
+   */
+  static moveBinaryToTrash(registry: VaultRegistry, vaultId: string, relPath: string): Promise<string> {
+    return TrashService.enqueue<string>(async (): Promise<string> => {
+      const access = registry.accessFor(vaultId);
+      const bytes: Uint8Array = access.readBytes(relPath);
+      if (bytes.length === 0) {
+        throw new Error('附件读取为空，已保留原文件');
+      }
+      // 回收站重名（同一路径删两次且未恢复）：扩展名前加 -2/-3，不覆盖既有恢复副本。
+      let target: string = relPath;
+      if (TrashService.existsInTrash(registry, vaultId, relPath)) {
+        const dot: number = relPath.lastIndexOf('.');
+        const stem: string = dot > 0 ? relPath.substring(0, dot) : relPath;
+        const ext: string = dot > 0 ? relPath.substring(dot) : '';
+        let n: number = 2;
+        target = stem + '-' + n + ext;
+        while (TrashService.existsInTrash(registry, vaultId, target)) {
+          n++;
+          target = stem + '-' + n + ext;
+        }
+      }
+      const trashRoot: string = registry.trashDirOf(vaultId);
+      if (!fileIo.accessSync(trashRoot)) {
+        fileIo.mkdirSync(trashRoot, true);
+      }
+      TrashService.ensureTrashParents(registry, vaultId, target);
+      const dst: string = registry.absoluteInTrash(vaultId, target);
+      const memorySource: VaultBinaryImportSource = new InVaultMemoryBinarySource(bytes);
+      await memorySource.copyToPath(dst);
+      // 读回字节校验（长度 + 逐字节），失败清理半成品副本并保留源文件。
+      let copied: Uint8Array;
+      try {
+        copied = TrashService.readPrivateBinary(dst);
+      } catch (error) {
+        const err = error as BusinessError;
+        TrashService.removePrivateCopy(dst);
+        throw new Error('回收站副本读取失败，原附件未删除：' + (err.message ?? '原因未确定'));
+      }
+      if (!TrashService.sameBinary(bytes, copied)) {
+        TrashService.removePrivateCopy(dst);
+        throw new Error('回收站副本字节校验失败，原附件未删除；期望 ' + bytes.length +
+          ' 字节，读回 ' + copied.length + ' 字节');
+      }
+      // 删源前二次确认源文件未被改动（字节长度口径：内容变了长度大概率变化；
+      // 外部库 stat 走 VaultAccess 统一接口）。
+      const sourceStat = access.stat(relPath);
+      if (sourceStat === null || sourceStat.isDir || sourceStat.size !== bytes.length) {
+        TrashService.removePrivateCopy(dst);
+        throw new Error('附件在删除过程中已变化，已保留原文件');
+      }
+      try {
+        access.remove(relPath);
+      } catch (error) {
+        // 源仍在且未变则丢弃冗余副本；无法确认源状态时保留副本作为恢复路径。
+        try {
+          const still = access.stat(relPath);
+          if (still !== null && still.size === bytes.length) {
+            TrashService.removePrivateCopy(dst);
+          }
+        } catch (readError) {
+          // Keep the verified private copy when source state cannot be established.
+        }
+        const err = error as Error;
+        throw new Error(err.message);
+      }
+      VisionIndexSync.deleteImagesSilently(registry, vaultId, [relPath]);
+      hilog.info(TRASH_DOMAIN, TRASH_TAG, '附件已移入回收站');
+      return target;
+    });
+  }
+
+  /**
+   * v2.49 49.4：从回收站还原二进制附件到原位置（撤销条 / 回收站「恢复」共用）。
+   * 原位置已有同名文件 → 抛错不覆盖（与文本 restore 同口径）；字节经 VaultAccess
+   * 唯一命名写回 + 读回校验，通过后删回收站副本，再重新入文搜图索引。
+   * 成功返回恢复后的库内相对路径（= trashRel 本身）。
+   */
+  static restoreBinary(registry: VaultRegistry, vaultId: string, trashRel: string): Promise<string> {
+    return TrashService.enqueue<string>(async (): Promise<string> => {
+      if (TrashService.existsAtOrigin(registry, vaultId, trashRel)) {
+        throw new Error('原位置已有同名文件，请先处理重名');
+      }
+      const trashAbs: string = registry.absoluteInTrash(vaultId, trashRel);
+      const bytes: Uint8Array = TrashService.readPrivateBinary(trashAbs);
+      if (bytes.length === 0) {
+        throw new Error('回收站附件读取为空，回收站原件已保留');
+      }
+      const access = registry.accessFor(vaultId);
+      // 写回前再查一次重名（写窗口内的并发保护）。
+      if (TrashService.existsAtOrigin(registry, vaultId, trashRel)) {
+        throw new Error('原位置已有同名文件，请先处理重名');
+      }
+      const memorySource: VaultBinaryImportSource = new InVaultMemoryBinarySource(bytes);
+      await access.writeNewBinary(trashRel, memorySource);
+      // writeNewBinary 内部已做 size + sameBytes 读回校验；再显式确认一次落盘可读。
+      const restored: Uint8Array = access.readBytes(trashRel);
+      if (!TrashService.sameBinary(bytes, restored)) {
+        throw new Error('附件恢复读回校验失败，回收站原件仍保留');
+      }
+      fileIo.unlinkSync(trashAbs);
+      VisionIndexSync.indexImageSilently(registry, vaultId, trashRel);
+      hilog.info(TRASH_DOMAIN, TRASH_TAG, '回收站附件已恢复');
+      return trashRel;
+    });
+  }
+
+  /**
+   * v2.49 49.4：枚举全库笔记，统计目标附件被引用的总次数（IO 薄封装）。
+   * 纯聚合逻辑在 ImageReferenceCounter（node 可测）；本方法只负责 FileTree 枚举 +
+   * 逐篇读文本，读取失败的笔记跳过（不计入，偏保守地可能高估引用 → 更不易误删）。
+   */
+  static countImageReferences(registry: VaultRegistry, vaultId: string, imageVaultPath: string): number {
+    const access = registry.accessFor(vaultId);
+    const notePaths: string[] = FileTree.allNotesOf(access);
+    const notes: NoteImageContent[] = [];
+    for (let i = 0; i < notePaths.length; i++) {
+      try {
+        const content: string = access.readText(notePaths[i]);
+        notes.push({ notePath: notePaths[i], content: content });
+      } catch (error) {
+        // 读不到的笔记不参与计数（保守：可能漏计，绝不因此放行删文件）。
+      }
+    }
+    return ImageReferenceCounter.countReferences(notes, imageVaultPath);
+  }
+
+  /**
+   * v2.49：读取回收站（库外绝对路径）上的二进制副本。
+   * API ≤26 的 fileIo 没有 readFileSync：先 statSync 定长分配 buffer，再 openSync(READ_ONLY)
+   * + readSync 一次读满（图片体量与内存字节源一致，单 buffer 安全），finally 关闭 fd。
+   */
+  private static readPrivateBinary(absPath: string): Uint8Array {
+    const stat: fileIo.Stat = fileIo.statSync(absPath);
+    const file: fileIo.File = fileIo.openSync(absPath, fileIo.OpenMode.READ_ONLY);
+    try {
+      const buffer: ArrayBuffer = new ArrayBuffer(stat.size);
+      const read: number = fileIo.readSync(file.fd, buffer);
+      if (read !== stat.size) {
+        throw new Error('回收站附件读取不完整：期望 ' + stat.size + ' 字节，实读 ' + read + ' 字节');
+      }
+      return new Uint8Array(buffer);
+    } finally {
+      fileIo.closeSync(file);
+    }
+  }
+
+  /** 字节数组逐字节相等（长度先判，短路）。 */
+  private static sameBinary(expected: Uint8Array, actual: Uint8Array): boolean {
+    if (expected.length !== actual.length) {
+      return false;
+    }
+    for (let i = 0; i < expected.length; i++) {
+      if (expected[i] !== actual[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static async moveTextToPrivateTrash(registry: VaultRegistry, vaultId: string,
