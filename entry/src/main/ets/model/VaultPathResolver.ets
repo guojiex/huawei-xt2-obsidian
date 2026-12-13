@@ -21,6 +21,7 @@ export class VaultPathResolver {
   private static readonly ZIP_IMPORT_SEG: string = 'zip-import';
   private static readonly APP_BACKUP_EXPORT_SEG: string = 'app-backup-export';
   private static readonly APP_BACKUP_RESTORE_SEG: string = 'app-backup-restore';
+  private static readonly MIGRATIONS_SEG: string = 'migrations';
 
   private context: common.UIAbilityContext;
 
@@ -226,6 +227,23 @@ export class VaultPathResolver {
 
   appBackupRestoreJournal(): string {
     return this.appBackupRestoreRoot() + '/transaction.json';
+  }
+
+  /**
+   * v2.51 迁移 journal 根：filesDir/migrations（App 私有，不进云目录——
+   * journal 是本机恢复提示物，不属于任何库内容；硬约束 16：只含阶段与键，无笔记数据）。
+   */
+  migrationsRoot(): string {
+    return this.context.filesDir + '/' + VaultPathResolver.MIGRATIONS_SEG;
+  }
+
+  /**
+   * 单库迁移 journal 路径：filesDir/migrations/<vaultKey>.json。
+   * 按 vaultKey（稳定库身份）分段：id 变 key 不变，journal 仍可定位；
+   * vaultKey 过 requireSafeSegment 消毒，文件名后缀是本解析器自有约定。
+   */
+  migrationJournalFile(vaultKey: string): string {
+    return this.migrationsRoot() + '/' + this.requireSafeSegment(vaultKey) + '.json';
   }
 
   /** 稳定库身份目录：filesDir/app/agent/vaults/<vaultKey>。 */
