@@ -211,28 +211,36 @@ test('Git sync demo validates branches and renders progress and failure results 
   f.run(`gitSyncState.stage='done';gitSyncState.outcome=${JSON.stringify(outcome)};renderGitSync()`);
   assert(f.get('gitSyncBody').innerHTML.includes(expected));
  }
- // v1.73：手动拉取——正文「拉取远端更新」链接（有改动时不渲染）、落后提示、快进合并、
- // 已是最新与失败结果都在本地渲染；页脚保持两按钮。
- f.run("gitSyncState.stage='ready';gitSyncState.clean=false;gitSyncState.behind=0;renderGitSync()");
- assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
- f.run("gitSyncState.stage='ready';gitSyncState.clean=true;gitSyncState.behind=2;renderGitSync()");
- assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交；推送会被拒绝，请在电脑上处理。'));
- assert(f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
- assert(f.get('gitSyncBody').innerHTML.includes('拉取远端更新'));
- f.get('gitSyncPull').onclick();
- assert(f.get('gitSyncBody').innerHTML.includes('正在拉取 main…'));
- assert.equal(f.get('gitSyncPush').textContent,'正在拉取…');
- assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
- f.flush();
- assert(f.get('gitSyncBody').innerHTML.includes('已拉取远端更新'));
- assert(f.get('gitSyncBody').innerHTML.includes('本地已快进合并远端 main 的新提交。'));
- assert.equal(f.run('gitSyncState.behind'),0);
- assert.equal(f.get('gitSyncCancel').textContent,'完成');
- f.run("gitSyncState.stage='ready';gitSyncState.behind=0");
- f.get('gitSyncPull').onclick();
- f.flush();
- assert(f.get('gitSyncBody').innerHTML.includes('远端 main 没有新提交，本地已是最新。'));
- assert.equal(f.run('gitSyncState.stage'),'ready');
+  // v1.73/v2.54：手动拉取操作优先化——拉取是「选择操作」的操作行，页脚主按钮跟随为「拉取」；
+  // 快进合并、已是最新与失败结果都在本地渲染；页脚保持两按钮。
+  const opRows={push:{dataset:{syncOp:'push'}},pull:{dataset:{syncOp:'pull'}},discard:{dataset:{syncOp:'discard'}}};
+  f.get('gitSyncBody').querySelectorAll=selector=>selector==='[data-sync-op]'?[opRows.push,opRows.pull,opRows.discard]:[];
+  f.run("gitSyncState.stage='ready';gitSyncState.clean=false;gitSyncState.behind=0;renderGitSync()");
+  assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
+  assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'dirty worktree must offer the discard op');
+  f.run("gitSyncState.stage='ready';gitSyncState.clean=true;gitSyncState.behind=2;renderGitSync()");
+  assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交；推送会被拒绝，请在电脑上处理。'));
+  assert(!f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'clean worktree must not offer the discard op');
+  assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="pull"'));
+  assert(f.get('gitSyncBody').innerHTML.includes('拉取远端更新'));
+  opRows.pull.onclick();
+  assert(f.get('gitSyncBody').innerHTML.includes('aria-label="拉取详情"'));
+  assert.equal(f.get('gitSyncPush').textContent,'拉取');
+  f.get('gitSyncPush').onclick();
+  assert(f.get('gitSyncBody').innerHTML.includes('正在拉取 main…'));
+  assert.equal(f.get('gitSyncPush').textContent,'正在拉取…');
+  assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
+  f.flush();
+  assert(f.get('gitSyncBody').innerHTML.includes('已拉取远端更新'));
+  assert(f.get('gitSyncBody').innerHTML.includes('本地已快进合并远端 main 的新提交。'));
+  assert.equal(f.run('gitSyncState.behind'),0);
+  assert.equal(f.get('gitSyncCancel').textContent,'完成');
+  f.run("gitSyncState.stage='ready';gitSyncState.behind=0");
+  opRows.pull.onclick();
+  f.get('gitSyncPush').onclick();
+  f.flush();
+  assert(f.get('gitSyncBody').innerHTML.includes('远端 main 没有新提交，本地已是最新。'));
+  assert.equal(f.run('gitSyncState.stage'),'ready');
  for(const [outcome,expected] of [
   ['local','本地有未提交更改'],
   ['stale','本地有未推送提交'],

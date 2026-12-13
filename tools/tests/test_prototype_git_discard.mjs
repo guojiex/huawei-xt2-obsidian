@@ -1,11 +1,13 @@
 /*
- * Git 同步「丢弃本地改动，对齐远端」设计稿契约测试（v2.47 失败卡片入口 / v2.52 就绪态常显入口）。
+ * Git 同步「丢弃本地改动，对齐远端」设计稿契约测试（v2.47 失败卡片入口 / v2.54 操作优先重构）。
  *
- * 锁四件事：
- * 1. 入口结构 —— 就绪态常显入口（有可丢弃内容才出现）与拉取失败 local/stale 卡片入口并存，同文案同危险色；
- * 2. 两步确认 —— 确认弹窗存在，正文逐条列「N 处未提交更改 / M 个未推送提交不可找回 / K 个未跟踪文件保留」；
- * 3. 演示执行 —— runGitDiscard 走 running→done，成功卡「已对齐远端」且演示置 clean（工作区清空），推送键在 done 态复位而非误起推送；
- * 4. 视觉边界 —— 危险色只引用 --danger token，不散写色值。
+ * v2.54 起同步页 user story 是「先选操作，再展示该操作详情」，本文件锁五件事：
+ * 1. 操作选择器 —— 「选择操作」卡内三个操作行（推送 / 拉取 / 丢弃对齐），各带上下文摘要；
+ *    丢弃行仅有可丢弃内容（未提交更改或未推送提交）时出现，选中后无内容可丢弃自动回落推送；
+ * 2. 详情与页脚跟随 —— 选中操作只渲染该操作的详情卡，页脚主按钮文案、危险色与点击路由跟随操作；
+ * 3. 两步确认 —— 确认弹窗存在，正文逐条列「N 处未提交更改 / M 个未推送提交不可找回 / K 个未跟踪文件保留」；
+ * 4. 演示执行 —— runGitDiscard 走 running→done，成功卡「已对齐远端」且演示置 clean、操作回落推送；
+ * 5. 旧入口退役 —— 正文拉取链接与 v2.52 就绪态直接入口被操作行取代；v2.47 失败卡片入口改为切到丢弃操作。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,16 +21,53 @@ function pullResultRow(kind) {
   return m[0];
 }
 
-test('v2.52 ready state exposes a persistent danger discard entry only when discardable', () => {
-  // 就绪态直接入口：拉取链接之后、有可丢弃内容（未提交更改或未推送提交）才显示。
-  const pullLine = html.match(/^ if\(!changes\.length&&s\.stage==='ready'\)[^\n]*$/m);
-  assert.ok(pullLine, 'pull link still rendered from ready state');
-  assert.match(html, /if\(s\.stage==='ready'&&\(changes\.length\|\|ahead\)\)html\+='<button id="gitSyncDiscard" class="sync-pull-link danger" type="button">丢弃本地改动，对齐远端<\/button>';/);
-  // 与失败卡片入口同文案、同 danger 链接规格。
-  assert.match(html, /\.sync-pull-link\.danger\{color:var\(--danger\)\}/);
-  assert.ok(!/sync-pull-link\.danger\{[^}]*#[0-9a-fA-F]{3,8}/.test(html), 'danger link color must come from --danger token');
-  // 点击进两步确认，不直接执行。
-  assert.match(html, /const discardEntry=\$\('gitSyncDiscard'\);if\(discardEntry\)discardEntry\.onclick=openGitSyncDiscardConfirm;/);
+test('v2.54 op-first selector lists push/pull/discard rows with per-op summaries', () => {
+  // 操作选择器卡：先选操作，下方展示该操作详情。
+  assert.match(html, /<section class="sync-block" aria-label="选择操作"><div class="sync-block-head"><h3>选择操作<\/h3>/);
+  assert.match(html, /<span>先选操作，下方展示详情<\/span>/);
+  // 三个操作行；丢弃行仅有可丢弃内容（未提交更改或未推送提交）时出现。
+  assert.match(html, /const discardable=!!\(changes\.length\|\|ahead\);/);
+  assert.match(html, /\['push','推送改动',/);
+  assert.match(html, /\['pull','拉取远端更新',/);
+  assert.match(html, /if\(discardable\)ops\.push\(\['discard','丢弃本地改动，对齐远端',/);
+  // 操作行是按钮 + aria-pressed 选中态 + 危险行 danger 类；running 态禁点。
+  assert.match(html, /class="sync-op-row'\+\(o\[4\]\?' danger':''\)\+'"/);
+  assert.match(html, /data-sync-op="'\+o\[0\]\+'" aria-pressed="'\+\(s\.op===o\[0\]\)\+'"/);
+  assert.match(html, /\(s\.stage==='running'\?' disabled':''\)/);
+  // 状态新增选中操作字段，进页默认推送。
+  assert.match(html, /mode:'push',op:'push',pullOutcome:'auto'/);
+  // 旧正文拉取链接与 v2.52 就绪态直接入口退役。
+  assert.ok(!html.includes('id="gitSyncPull"'), 'legacy pull link must be gone');
+  assert.ok(!html.includes('id="gitSyncDiscard"'), 'legacy ready-state discard entry must be gone');
+});
+
+test('v2.54 selected op renders only its own detail block', () => {
+  // 拉取详情：跟踪分支 + 仅快进语义。
+  assert.match(html, /if\(s\.op==='pull'\)html\+='<section class="sync-block" aria-label="拉取详情">/);
+  assert.match(html, /与推送分支 '\+esc\(s\.branch\)\+' 无关；只做快进合并/);
+  assert.match(html, /本地有未提交更改或未推送提交时拒绝拉取，手机端不做合并/);
+  // 丢弃详情：清单与确认弹窗同口径 + 不可撤销警示。
+  assert.match(html, /else if\(s\.op==='discard'\)\{const untracked=s\.clean\?0:1;html\+='<section class="sync-block" aria-label="丢弃对齐详情">/);
+  assert.match(html, /<li>将丢弃 '\+changes\.length\+' 处未提交更改<\/li>/);
+  assert.match(html, /<li>'\+untracked\+' 个未跟踪文件会原样保留<\/li>/);
+  assert.match(html, /此操作不可撤销：执行前会再次确认，执行后本地与远端 '\+gitSyncTrack\(\)\+' 完全一致。/);
+  // 推送详情沿用既有本地改动卡（含提交者字段）。
+  assert.match(html, /else if\(changes\.length\)\{html\+='<section class="sync-block" aria-label="本地改动">/);
+  assert.match(html, /提交者名称 <em>必填<\/em>/);
+});
+
+test('v2.54 footer primary button follows the selected op (label, danger style, routing)', () => {
+  // 就绪态文案按操作分流。
+  assert.match(html, /else pushLabel=s\.op==='pull'\?'拉取':s\.op==='discard'\?'丢弃并对齐':\(changes\.length\?'提交并推送':'推送'\);/);
+  // 丢弃操作时页脚主按钮转危险色；danger 按钮色只引 token。
+  assert.match(html, /push\.classList\.toggle\('danger-button',s\.stage==='ready'&&s\.op==='discard'\);/);
+  assert.match(html, /\.sync-page-foot \.utility-actions \.danger-button\{background:var\(--danger\);border-color:var\(--danger\);color:var\(--paper\)\}/);
+  // 主按钮就绪态按操作路由：拉取直接拉、丢弃先两步确认、其余走推送。
+  assert.match(html, /if\(s\.stage==='ready'&&s\.op==='pull'\)\{runGitPull\(\);return;\}if\(s\.stage==='ready'&&s\.op==='discard'\)\{openGitSyncDiscardConfirm\(\);return;\}runGitSync\(\);/);
+  // 操作行切换接线：切操作、复位令牌编辑与拉取结果、从结果态切回就绪、焦点回操作行。
+  assert.match(html, /body\.querySelectorAll\('\[data-sync-op\]'\)\.forEach\(b=>b\.onclick=\(\)=>\{if\(s\.stage==='running'\)return;s\.op=b\.dataset\.syncOp;s\.tokenEditing=false;s\.pullOutcome='auto';if\(s\.stage==='done'\)s\.stage='ready';renderGitSync\(\);/);
+  // 选中丢弃但已无内容可丢弃时自动回落推送。
+  assert.match(html, /const discardable=!!\(changes\.length\|\|ahead\);\s*if\(s\.op==='discard'&&!discardable\)s\.op='push';/);
 });
 
 test('v2.47 pull failure cards (local/stale) carry the discard entry as card action', () => {
@@ -36,8 +75,8 @@ test('v2.47 pull failure cards (local/stale) carry the discard entry as card act
     const row = pullResultRow(kind);
     assert.match(row, /<button class="sync-pull-link danger" type="button" data-sync-act="discard">丢弃本地改动，对齐远端<\/button>/);
   }
-  // 卡片入口与直接入口共用 data-sync-act 分派 → 两步确认。
-  assert.match(html, /else if\(b\.dataset\.syncAct==='discard'\)\{openGitSyncDiscardConfirm\(\);\}/);
+  // v2.54：卡片入口不再直接弹确认，改为切到丢弃操作先看详情，再由页脚主按钮进两步确认。
+  assert.match(html, /else if\(b\.dataset\.syncAct==='discard'\)\{[^\n]*s\.op='discard';s\.stage='ready';s\.pullOutcome='auto';s\.tokenEditing=false;renderGitSync\(\);/);
 });
 
 test('discard confirm dialog lists irreversible consequences and keeps untracked files', () => {
@@ -58,11 +97,13 @@ test('discard confirm dialog lists irreversible consequences and keeps untracked
   assert.match(html, /<button\s+class="danger-text" id="confirmGitSyncDiscard" type="button">丢弃并对齐<\/button>/);
 });
 
-test('runGitDiscard demos alignment: running message, success card, clean worktree', () => {
+test('runGitDiscard demos alignment: running message, success card, clean worktree, op fallback', () => {
   const runFn = html.match(/^function runGitDiscard\(\)\{[^\n]*$/m);
   assert.ok(runFn, 'prototype must define runGitDiscard');
-  assert.match(runFn[0], /s\.mode='discard';s\.stage='running';/);
+  assert.match(runFn[0], /s\.mode='discard';s\.op='discard';s\.stage='running';/);
   assert.match(runFn[0], /s\.stage='done';s\.clean=true;s\.behind=0;/);
+  // 对齐完成后选中操作回落推送：干净工作区不再提供丢弃操作。
+  assert.match(runFn[0], /s\.outcome='ok';s\.op='push';renderGitSync\(\);/);
   // running 态显示「正在对齐远端…」，与拉取的「正在拉取…」分开。
   assert.match(html, /else if\(s\.stage==='running'&&s\.mode==='discard'\)html\+='<p class="sync-status-msg" role="status" aria-live="polite">正在对齐远端…<\/p>';/);
   // done 态成功卡复刻原生文案：已对齐远端 + 未跟踪文件保留。
@@ -73,8 +114,20 @@ test('runGitDiscard demos alignment: running message, success card, clean worktr
 
 test('done discard state resets to ready on push click instead of starting a push', () => {
   assert.match(html, /if\(s\.mode==='discard'\)\{s\.mode='push';s\.stage='ready';renderGitSync\(\);return;\}/);
-  // 打开同步页复位 mode，直接入口按 clean 状态重新门控。
-  assert.match(html, /function openGitSync\(\)\{const s=gitSyncState;s\.editing=false;s\.tokenEditing=false;s\.tokenDraft='';s\.tokenVisible=false;s\.stage='ready';s\.outcome='ok';s\.clean=false;s\.mode='push';/);
+  // 打开同步页复位 mode 与选中操作。
+  assert.match(html, /s\.clean=false;s\.mode='push';s\.op='push';s\.pullOutcome='auto';s\.behind=0;/);
+});
+
+test('v2.54 op selector and op facts styles reference tokens only', () => {
+  const start = html.indexOf('.sync-op-list{');
+  const end = html.indexOf('.vault-manager-actions{');
+  assert.ok(start > 0 && end > start, 'op selector CSS block must exist');
+  const seg = html.slice(start, end);
+  // 选中态：品牌色左边轨 + 浅底，语言与文件行选中一致；危险行选中用 danger + diff-del-bg。
+  assert.match(seg, /\.sync-op-row\[aria-pressed=true\]\{border-color:var\(--blue\);border-left:calc\(var\(--s1\)\*2\) solid var\(--blue\);background:var\(--blue-soft\)\}/);
+  assert.match(seg, /\.sync-op-row\.danger\[aria-pressed=true\]\{border-color:var\(--danger\);border-left-color:var\(--danger\);background:var\(--diff-del-bg\)\}/);
+  assert.match(seg, /\.sync-op-note\.danger\{color:var\(--danger\)\}/);
+  assert.ok(!/#[0-9a-fA-F]{3,8}/.test(seg), 'no hardcoded hex colors in op selector CSS');
 });
 
 test('pullDemo URL deep link lands on the failed card with discard entry (shareable)', () => {

@@ -62,8 +62,8 @@ test('v1.77 sync page opens with first diff selected and card-based hierarchy', 
   const block = html.slice(start, html.indexOf('</style>', start));
   // 打开即选中首个有 diff 的文件，右栏直接有内容。
   assert.match(html, /s\.openFile=\(gitSyncChanges\.find\(\(\[k,p\]\)=>!!gitSyncFileDiff\[p\]\)\|\|\[\]\)\[1\]\|\|''/);
-  // 左栏两张分组卡 + 加宽 + 标签列不换行。
-  assert.match(html, /<section class="sync-block" aria-label="推送概览">/);
+  // 左栏分组卡 + 加宽 + 标签列不换行（v2.54 首卡更名「仓库状态」）。
+  assert.match(html, /<section class="sync-block" aria-label="仓库状态">/);
   assert.match(html, /<section class="sync-block" aria-label="本地改动">/);
   assert.match(block, /\.sync-side\{width:calc\(var\(--nav-width\) \* 1\.65\)/);
   assert.match(block, /\.sync-side \.sync-row>span:first-child\{width:var\(--s16\)\}/);
