@@ -76,3 +76,12 @@ test('done discard state resets to ready on push click instead of starting a pus
   // 打开同步页复位 mode，直接入口按 clean 状态重新门控。
   assert.match(html, /function openGitSync\(\)\{const s=gitSyncState;s\.editing=false;s\.tokenEditing=false;s\.tokenDraft='';s\.tokenVisible=false;s\.stage='ready';s\.outcome='ok';s\.clean=false;s\.mode='push';/);
 });
+
+test('pullDemo URL deep link lands on the failed card with discard entry (shareable)', () => {
+  // 捕获区在 syncUrl 重写/丢弃未知参数之前，白名单外的值直接丢弃，不进 URL 状态机。
+  assert.match(html, /\['ok','uptodate','local','stale','auth','network'\]\.indexOf\(q\.get\('pullDemo'\)\|\|''\)>=0\)window\.__initialPullDemo=q\.get\('pullDemo'\)/);
+  // view=sync 打开同步页后自动点对应拉取演示按钮；local/stale 落在带丢弃对齐入口的失败卡片。
+  assert.match(html, /if\(window\.__initialViewSync&&window\.__initialPullDemo\)\{const pdButton=document\.querySelector\('\[data-pull-demo="'\+window\.__initialPullDemo\+'"\]'\);if\(pdButton\)pdButton\.click\(\);\}/);
+  // 深链是一次性的：pullDemo 不进 urlChoices，不随 restoreUrl 回放。
+  assert.ok(!/pullDemo/.test(html.match(/view:\[[^\n]*\]/)[0]), 'pullDemo must not join the URL state machine');
+});
