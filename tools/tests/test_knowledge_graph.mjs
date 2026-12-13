@@ -398,6 +398,23 @@ test('layout：同输入同输出（确定性），每个节点都有坐标（13
   assert.notEqual(wide.get(LAYOUT_FILES[0]).x, a.get(LAYOUT_FILES[0]).x);
 });
 
+test('layoutCoords：纯数组内核与 layout 坐标逐点等价（TaskPool DTO 边界）', () => {
+  const data = KGS.buildData(LAYOUT_FILES, LAYOUT_EDGES);
+  const nodeInputs = data.nodes.map((n) => ({ path: n.path, degree: n.degree, toneIndex: n.toneIndex }));
+  const edgeInputs = data.edges.map((e) => ({ source: e.source, target: e.target }));
+  const coords = KGS.layoutCoords(nodeInputs, edgeInputs, 800, 600, true);
+  const viaLayout = KGS.layout(data, 800, 600, true);
+  assert.equal(coords.length, LAYOUT_FILES.length);
+  for (let i = 0; i < LAYOUT_FILES.length; i++) {
+    const expected = viaLayout.get(LAYOUT_FILES[i]);
+    assert.ok(Number.isFinite(coords[i].x) && Number.isFinite(coords[i].y), '坐标必须有限');
+    assert.equal(coords[i].x, expected.x, `x 不一致：${LAYOUT_FILES[i]}`);
+    assert.equal(coords[i].y, expected.y, `y 不一致：${LAYOUT_FILES[i]}`);
+  }
+  // 空输入安全空操作，不抛错（空库进图谱路径）。vm 跨上下文数组不做引用 deepEqual，只验长度。
+  assert.equal(KGS.layoutCoords([], [], 800, 600, true).length, 0);
+});
+
 test('fitToViewport：就地改写，全部坐标落进 pad 留白后的可视区', () => {
   const data = KGS.buildData(LAYOUT_FILES, LAYOUT_EDGES);
   const points = KGS.layout(data, 800, 600, true);
@@ -488,6 +505,8 @@ const pageSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/KnowledgeGraphPage.ets', import.meta.url));
 const wikiSource = readSourceFile(
   new URL('../../entry/src/main/ets/model/WikiLinkService.ets', import.meta.url));
+const taskSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/KnowledgeGraphLayoutTask.ets', import.meta.url));
 const serviceText = serviceSource;
 
 test('源级：Index 双入口接线（应用组全库视角 + 笔记组本篇视角）', () => {
@@ -725,8 +744,17 @@ test('源级：全库 filter 复用全量布局缓存，不再每次重跑 O(n²
   const cacheAssigns = (pageSource.match(/this\.globalLayout = layout;/g) || []).length;
   assert.equal(cacheAssigns, 1, `globalLayout 应只在 resolveGlobalLayout 缓存命中处赋值一次（实际 ${cacheAssigns}）`);
   // 本篇（local）真 BFS 裁剪仍按子集异步布局。
-  assert.ok(/} else \{[\s\S]*?computeGraphLayoutAsync\(view, this\.stageW, this\.stageH, this\.cosmos\)/.test(pageSource),
+  assert.ok(/} else \{[\s\S]*?computeGraphLayoutAsync\(nodeInputs, edgeInputs,[\s\S]*?this\.stageW, this\.stageH, this\.cosmos\)/.test(pageSource),
     '本篇视角真裁剪必须仍按子集异步布局');
+  // 2026-12-13 空图修复防回归：TaskPool 不接受 ArkUI 响应式 Proxy / 嵌套 Map，
+  // 入参必须是逐字段浅拷贝的纯数组 DTO（GraphLayoutNodeInput / GraphLayoutEdgeInput），
+  // 不得再把 @State fullData/view（GraphData，含 mtimes: Map）直接传进任务。
+  assert.ok(pageSource.includes('GraphLayoutNodeInput[]') && pageSource.includes('GraphLayoutEdgeInput[]'),
+    'TaskPool 入参必须声明为纯数组 DTO 类型');
+  assert.ok(!/computeGraphLayoutAsync\((view|full),/.test(pageSource),
+    '禁止把 GraphData 响应式对象直接传入 TaskPool（Proxy 序列化失败会导致空图）');
+  assert.ok(taskSource.includes('GraphLayoutCoord[]'),
+    'TaskPool 任务必须返回纯坐标数组 DTO，由主线程组装 Map');
   // 纯逻辑层提供可单测的投影函数。
   assert.ok(serviceText.includes('static projectPoints('), 'KnowledgeGraphService.projectPoints 缺失');
 });

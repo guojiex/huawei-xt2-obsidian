@@ -45,6 +45,29 @@ export interface GraphPoint {
   y: number;
 }
 
+/**
+ * TaskPool 跨线程布局的纯数据入参（2026-12-13 空图修复）。
+ * TaskPool 结构化克隆不接受 ArkUI 响应式 Proxy 与嵌套 Map（实测报
+ * "Serialize don't support object type: Proxy"），故布局任务只传无代理的
+ * 普通对象数组；字段仅保留 layout 实际用到的几何 / 着色输入。
+ */
+export interface GraphLayoutNodeInput {
+  path: string;
+  degree: number;
+  toneIndex: number;
+}
+
+export interface GraphLayoutEdgeInput {
+  source: string;
+  target: string;
+}
+
+/** 布局结果平行数组：coords[i] 与入参 nodes[i] 一一对应，回主线程再组装 Map。 */
+export interface GraphLayoutCoord {
+  x: number;
+  y: number;
+}
+
 interface GraphLayoutPoint extends GraphPoint {
   vx: number;
   vy: number;
@@ -345,12 +368,17 @@ export class KnowledgeGraphService {
 
   /** 半径口径唯一（13.20 星图 8–22；一/二稿简洁外观 5–15 档）。 */
   static nodeRadius(node: GraphNode, cosmos: boolean): number {
+    return KnowledgeGraphService.nodeRadiusOf(node.degree, cosmos);
+  }
+
+  /** 按度数计算半径（TaskPool 纯数组内核用，无需完整 GraphNode），口径与 nodeRadius 完全一致。 */
+  static nodeRadiusOf(degree: number, cosmos: boolean): number {
     if (cosmos) {
       return Math.max(Graph.nodeRMin,
-        Math.min(Graph.nodeRMax, Graph.nodeRMin + node.degree * Graph.nodeRGrowth));
+        Math.min(Graph.nodeRMax, Graph.nodeRMin + degree * Graph.nodeRGrowth));
     }
     return Math.max(Graph.plainRMin,
-      Math.min(Graph.plainRMax, Graph.plainRMin + node.degree * Graph.plainRGrowth));
+      Math.min(Graph.plainRMax, Graph.plainRMin + degree * Graph.plainRGrowth));
   }
 
   /** 顶栏查找（13.6）：标题包含匹配（大小写不敏感；空查询恒不匹配）。 */
@@ -448,13 +476,37 @@ export class KnowledgeGraphService {
    * 实现用平行数组（nodes[i] ↔ points[i]），避免 Map 取值非空断言。
    */
   static layout(data: GraphData, width: number, height: number, cosmos: boolean): Map<string, GraphPoint> {
-    const nodes: GraphNode[] = data.nodes;
+    const nodeInputs: GraphLayoutNodeInput[] = [];
+    for (let i = 0; i < data.nodes.length; i++) {
+      const node: GraphNode = data.nodes[i];
+      nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
+    }
+    const edgeInputs: GraphLayoutEdgeInput[] = [];
+    for (let i = 0; i < data.edges.length; i++) {
+      edgeInputs.push({ source: data.edges[i].source, target: data.edges[i].target });
+    }
+    const coords: GraphLayoutCoord[] =
+      KnowledgeGraphService.layoutCoords(nodeInputs, edgeInputs, width, height, cosmos);
+    const result: Map<string, GraphPoint> = new Map<string, GraphPoint>();
+    for (let i = 0; i < nodeInputs.length; i++) {
+      result.set(nodeInputs[i].path, { x: coords[i].x, y: coords[i].y });
+    }
+    return result;
+  }
+
+  /**
+   * 力导向布局的纯数组内核：入参 / 返回都是可结构化克隆的普通对象数组（无 Map、
+   * 无 GraphData、无响应式 Proxy），这是唯一允许进 TaskPool 的形态。节点半径只依赖
+   * degree / toneIndex / cosmos，故无需完整 GraphNode。
+   */
+  static layoutCoords(nodes: GraphLayoutNodeInput[], edges: GraphLayoutEdgeInput[],
+    width: number, height: number, cosmos: boolean): GraphLayoutCoord[] {
     const count: number = nodes.length;
     const points: GraphLayoutPoint[] = [];
     const radii: number[] = [];
     const indexOf: Map<string, number> = new Map<string, number>();
     for (let i = 0; i < count; i++) {
-      const node: GraphNode = nodes[i];
+      const node: GraphLayoutNodeInput = nodes[i];
       const hash: number = KnowledgeGraphService.hashOf(node.path);
       const angle: number = (i / count) * Math.PI * 2 + (hash % 7 - 3) * 0.02;
       points.push({
@@ -463,7 +515,7 @@ export class KnowledgeGraphService {
         vx: 0,
         vy: 0
       });
-      radii.push(KnowledgeGraphService.nodeRadius(node, cosmos));
+      radii.push(KnowledgeGraphService.nodeRadiusOf(node.degree, cosmos));
       indexOf.set(node.path, i);
     }
     // 大库自适应（冻屏修复）：n > bigGraphNodes 时 400 轮 O(n²) 单次可达 7s+，收敛迭代轮数。
@@ -485,9 +537,9 @@ export class KnowledgeGraphService {
           b.vy -= dy;
         }
       }
-      for (let e = 0; e < data.edges.length; e++) {
-        const ia: number | undefined = indexOf.get(data.edges[e].source);
-        const ib: number | undefined = indexOf.get(data.edges[e].target);
+      for (let e = 0; e < edges.length; e++) {
+        const ia: number | undefined = indexOf.get(edges[e].source);
+        const ib: number | undefined = indexOf.get(edges[e].target);
         if (ia === undefined || ib === undefined) {
           continue;
         }
@@ -538,11 +590,11 @@ export class KnowledgeGraphService {
         }
       }
     }
-    const result: Map<string, GraphPoint> = new Map<string, GraphPoint>();
+    const coords: GraphLayoutCoord[] = [];
     for (let i = 0; i < count; i++) {
-      result.set(nodes[i].path, { x: points[i].x, y: points[i].y });
+      coords.push({ x: points[i].x, y: points[i].y });
     }
-    return result;
+    return coords;
   }
 
   /**

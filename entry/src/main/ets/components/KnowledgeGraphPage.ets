@@ -22,7 +22,8 @@
  *
  * 红线（硬约束 16）：图谱不埋点、不写日志、不上报。
  */
-import { GraphClusterLabel, GraphData, GraphEdge, GraphLinkItem, GraphLinks, GraphNeighborSets,
+import { GraphClusterLabel, GraphData, GraphEdge, GraphLayoutEdgeInput, GraphLayoutNodeInput,
+  GraphLinkItem, GraphLinks, GraphNeighborSets,
   GraphNode, GraphPoint, GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
@@ -369,7 +370,19 @@ export struct KnowledgeGraphPage {
         view.nodes, this.stageW / 2, this.stageH / 2);
     } else {
       // 本篇视角是真 BFS 裁剪（图结构变化），仍按子集异步布局。
-      points = await computeGraphLayoutAsync(view, this.stageW, this.stageH, this.cosmos);
+      // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝。
+      const nodeInputs: GraphLayoutNodeInput[] = [];
+      for (let i = 0; i < view.nodes.length; i++) {
+        const node: GraphNode = view.nodes[i];
+        nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
+      }
+      const edgeInputs: GraphLayoutEdgeInput[] = [];
+      for (let i = 0; i < view.edges.length; i++) {
+        const edge: GraphEdge = view.edges[i];
+        edgeInputs.push({ source: edge.source, target: edge.target });
+      }
+      points = await computeGraphLayoutAsync(nodeInputs, edgeInputs,
+        this.stageW, this.stageH, this.cosmos);
     }
     if (seq !== this.layoutSeq || this.disposed) {
       return;
@@ -418,8 +431,19 @@ export struct KnowledgeGraphPage {
     if (inFlight !== null) {
       return inFlight;
     }
+    // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝全量节点 / 边。
+    const nodeInputs: GraphLayoutNodeInput[] = [];
+    for (let i = 0; i < full.nodes.length; i++) {
+      const node: GraphNode = full.nodes[i];
+      nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
+    }
+    const edgeInputs: GraphLayoutEdgeInput[] = [];
+    for (let i = 0; i < full.edges.length; i++) {
+      const edge: GraphEdge = full.edges[i];
+      edgeInputs.push({ source: edge.source, target: edge.target });
+    }
     const task: Promise<Map<string, GraphPoint>> =
-      computeGraphLayoutAsync(full, this.stageW, this.stageH, this.cosmos);
+      computeGraphLayoutAsync(nodeInputs, edgeInputs, this.stageW, this.stageH, this.cosmos);
     this.globalLayoutInFlight = task;
     try {
       const layout: Map<string, GraphPoint> = await task;
