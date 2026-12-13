@@ -84,6 +84,26 @@ trusted app source`，**连真机都部署不上去**。当时是把 profile 换
 
 机制与 ⚠️ 运行时 schema（**只接受 `material` / `type`，写 `name` 构建失败**）见 `api_notes.md` **I4**；日常用 `.\tools\signing.ps1 -Import` 抽凭据，`-InstallHook` 装 pre-commit 兜底 |
 
+## ArkTS 代码风格（约定层）
+
+机器规则不在这里重复：格式（分号、单引号、缩进、尾随空白）归根 `code-linter.json5`，
+ArkTS 编译红线（无类型对象字面量等）归 hvigor 严格模式与编译器。本节只记录**工具管不到、
+但仓库已稳定遵守**的项目级约定；与硬约束冲突时以硬约束为准。
+
+1. **声明尽量带显式类型**：函数签名、局部变量、对象字面量都写类型，不靠类型推断。现状 model 层
+   约九成 `const` 带显式注解，新代码向此看齐；ArkTS「不允许无类型对象字面量」是编译红线，不在此重复。
+2. **私有成员不加 `_` 前缀**，统一用 `private` 关键字（全仓现状零下划线前缀）。纯数据形态优先
+   `interface`，需要行为 / 封装才用 `class`；类型定义放 `model/`，不要寄生在 `components/` 文件里。
+3. **禁止结构化类型**：字段相同、名字不同的接口不能互传，抽公共基接口 + `extends` 解决
+   （细节与实测见 `docs/harmonyos/api_notes.md` T9，不在此复制）。
+4. **组件通信只用「@Prop 单向下传 + 回调闭包上抛」**：全仓零 `@Link` / `@Provide` / `@Consume` /
+   `@ObjectLink`；既有三种特殊通道（bridge 引用、命令式句柄如 ShareFlowApi、seq 数字信号）按
+   `docs/engineering/代码重构分析.md` 1.5 沿用，拆新组件不引入新状态机制。
+5. **窗口度量新组件一律 `@StorageProp('windowWidthVp')`**（先例 `components/StartupMask.ets`），
+   不再新增逐层透传的 `@Prop windowWidthVp` 钻孔；老组件不专门返工，背景见重构分析 2.5。
+6. **样式只引用 token**（`app.color.*` / `app.float.*` 或 `common/Tokens.ets`），组件里不散写数值——
+   即硬约束 17，此处只做交叉引用，细节以该条为准。
+
 ## 目录地图
 
 ```
