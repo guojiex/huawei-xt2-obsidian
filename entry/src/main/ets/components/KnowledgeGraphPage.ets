@@ -123,8 +123,12 @@ export struct KnowledgeGraphPage {
    * 切到本篇（local，真裁剪）再回到全库时仍命中；aboutToDisappear 随组件回收。
    */
   private globalLayout: Map<string, GraphPoint> | null = null;
+  /** globalLayout 对应的动态展示上限（缓存键）：折叠 / 展开使 cap 变化时缓存失效，防 projectPoints miss。 */
+  private globalLayoutCap: number = -1;
   /** 在途的全量布局任务：连续触发 filter 时复用同一个 Promise，避免 TaskPool 任务堆积。 */
   private globalLayoutInFlight: Promise<Map<string, GraphPoint>> | null = null;
+  /** 在途任务对应的 cap：不同 cap 的任务互不复用，旧 cap 任务完成不得污染新缓存。 */
+  private globalLayoutInFlightCap: number = -1;
   /** 页面销毁标记：aboutToDisappear 后异步布局续体不得再落结果 / 重启帧驱动，否则孤儿 16ms 定时器会把全图重绘挂在别的页面上。 */
   private disposed: boolean = false;
   private pathToNode: Map<string, GraphNode> = new Map<string, GraphNode>();
@@ -388,11 +392,14 @@ export struct KnowledgeGraphPage {
       showOrphans: this.showOrphans,
       hiddenFolders: new Set<string>(this.hiddenFolders)
     };
-    // 全库展示上限（2026-12-13 用户拍板「要做限制」）：711 节点全画不可读，超限时按
-    // 连接度保留前 Graph.globalViewNodeCap 个核心节点；先裁再筛——布局与视图同源，
-    // 显隐筛选只投影缓存坐标不重排。本篇视角 BFS 深度天然裁剪、不受限。
+    // 全库展示上限（2026-12-13 用户拍板「要做限制」+ 验收反馈改随屏幕动态「还是
+    // 太多了，你不考虑我是单屏还是多屏的吗」）：上限 = clamp(舞台面积 / 每节点
+    // 面积预算, 24, 120)——XT2 单屏 380×689 → 32、全展开 1061×671 → 89；超限时按
+    // 连接度保留前 N 个核心节点；先裁再筛——布局与视图同源，显隐筛选只投影缓存
+    // 坐标不重排。本篇视角 BFS 深度天然裁剪、不受限。
+    const globalCap: number = KnowledgeGraphService.dynamicGlobalCap(this.stageW, this.stageH);
     const layoutSource: GraphData = this.viewFocus === 'global'
-      ? KnowledgeGraphService.capGlobalData(full)
+      ? KnowledgeGraphService.capGlobalData(full, globalCap)
       : full;
     this.globalCapped = layoutSource.nodes.length < full.nodes.length;
     this.globalTotal = full.nodes.length;
@@ -403,7 +410,8 @@ export struct KnowledgeGraphPage {
       if (this.viewFocus === 'global') {
         // 全库视角：全量力导向布局只算一次并缓存；纯显隐筛选只投影缓存坐标（O(n)），
         // 不再每次重跑 O(n²) 布局，也不再向 TaskPool 堆积重复任务（2026-12-07 性能修复）。
-        const cachedLayout: Map<string, GraphPoint> = await this.resolveGlobalLayout(layoutSource);
+        const cachedLayout: Map<string, GraphPoint> =
+          await this.resolveGlobalLayout(layoutSource, globalCap);
         points = KnowledgeGraphService.projectPoints(cachedLayout,
           view.nodes, this.stageW / 2, this.stageH / 2);
       } else {
@@ -465,43 +473,51 @@ export struct KnowledgeGraphPage {
   }
 
   /**
-   * 全库视角的全量力导向布局（缓存 + 在途去重）：
-   *  - 已有缓存直接返回，filter 连点零重算；
-   *  - 同一时刻只允许一个 TaskPool 布局任务，连续触发复用同一 Promise，避免任务排队堆积；
-   *  - 入参用 full（全量节点 / 边），与首次进入全库视角的布局同输入，坐标确定、稳定。
-   * 存的是未视口拟合的原始坐标；调用方 projectPoints 出副本后再 fitToViewport。
-   */
-  private async resolveGlobalLayout(full: GraphData): Promise<Map<string, GraphPoint>> {
+    * 全库视角的全量力导向布局（缓存 + 在途去重，均按动态展示上限 cap 做键）：
+    *  - 同 cap 已有缓存直接返回，filter 连点零重算；
+    *  - 折叠 / 展开使 cap 变化（2026-12-13 验收反馈动态上限）：旧缓存只覆盖旧节点
+    *    子集，直接复用会让新节点 projectPoints miss——cap 变了必须重排；
+    *  - 同一时刻只允许一个 TaskPool 布局任务，连续触发复用同一 Promise，避免任务排队堆积；
+    *  - 不同 cap 的在途任务互不复用，旧 cap 任务完成不得把旧坐标写进新缓存；
+    *  - 入参用 layoutSource（capGlobalData 裁剪后的节点 / 边），与视图同源——坐标确定、稳定。
+    * 存的是未视口拟合的原始坐标；调用方 projectPoints 出副本后再 fitToViewport。
+    */
+  private async resolveGlobalLayout(source: GraphData, cap: number): Promise<Map<string, GraphPoint>> {
     const cached: Map<string, GraphPoint> | null = this.globalLayout;
-    if (cached !== null) {
+    if (cached !== null && this.globalLayoutCap === cap) {
       return cached;
     }
     const inFlight: Promise<Map<string, GraphPoint>> | null = this.globalLayoutInFlight;
-    if (inFlight !== null) {
+    if (inFlight !== null && this.globalLayoutInFlightCap === cap) {
       return inFlight;
     }
-    // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝全量节点 / 边。
+    // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝节点 / 边。
     const nodeInputs: GraphLayoutNodeInput[] = [];
-    for (let i = 0; i < full.nodes.length; i++) {
-      const node: GraphNode = full.nodes[i];
+    for (let i = 0; i < source.nodes.length; i++) {
+      const node: GraphNode = source.nodes[i];
       nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
     }
     const edgeInputs: GraphLayoutEdgeInput[] = [];
-    for (let i = 0; i < full.edges.length; i++) {
-      const edge: GraphEdge = full.edges[i];
+    for (let i = 0; i < source.edges.length; i++) {
+      const edge: GraphEdge = source.edges[i];
       edgeInputs.push({ source: edge.source, target: edge.target });
     }
     const task: Promise<Map<string, GraphPoint>> =
       computeGraphLayoutAsync(nodeInputs, edgeInputs, this.stageW, this.stageH, this.cosmos);
     this.globalLayoutInFlight = task;
+    this.globalLayoutInFlightCap = cap;
     try {
       const layout: Map<string, GraphPoint> = await task;
-      if (!this.disposed) {
+      if (!this.disposed && this.globalLayoutInFlightCap === cap) {
         this.globalLayout = layout;
+        this.globalLayoutCap = cap;
       }
       return layout;
     } finally {
-      this.globalLayoutInFlight = null;
+      if (this.globalLayoutInFlightCap === cap) {
+        this.globalLayoutInFlight = null;
+        this.globalLayoutInFlightCap = -1;
+      }
     }
   }
 

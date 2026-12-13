@@ -415,7 +415,7 @@ test('layoutCoords：纯数组内核与 layout 坐标逐点等价（TaskPool DTO
   assert.equal(KGS.layoutCoords([], [], 800, 600, true).length, 0);
 });
 
-test('capGlobalData：超限按度数降序截前 N + 诱导子图边，未超限原样返回（2026-12-13 全库展示上限）', () => {
+test('capGlobalData(data, cap)：超限按度数降序截前 cap 个 + 诱导子图边，未超限 / cap≤0 原样返回（2026-12-13 全库展示上限，验收反馈改显式 cap）', () => {
   // 200 节点星形：中心度 199、叶子度 1（同度按路径升序打破平级，确定性裁剪）。
   const files = [];
   for (let i = 0; i < 200; i++) {
@@ -427,8 +427,8 @@ test('capGlobalData：超限按度数降序截前 N + 诱导子图边，未超�
   }
   const data = KGS.buildData(files, starEdges);
   assert.equal(data.nodes.length, 200);
-  const capped = KGS.capGlobalData(data);
-  assert.equal(capped.nodes.length, Graph.globalViewNodeCap, '超限必须截到上限值');
+  const capped = KGS.capGlobalData(data, 100);
+  assert.equal(capped.nodes.length, 100, '超限必须截到显式传入的 cap');
   const keptPaths = new Set(capped.nodes.map((n) => n.path));
   assert.ok(keptPaths.has(files[0]), '最高度节点（中心）必须保留');
   assert.ok(!keptPaths.has(files[199]), '同度且路径排序最后的节点应被裁');
@@ -449,7 +449,7 @@ test('capGlobalData：超限按度数降序截前 N + 诱导子图边，未超�
     assert.ok(keptPaths.has(e.source) && keptPaths.has(e.target), '诱导子图边泄漏到被裁节点');
   }
   // 确定性：两次裁剪路径序列一致；入参不被修改。
-  const again = KGS.capGlobalData(data);
+  const again = KGS.capGlobalData(data, 100);
   assert.deepEqual(
     capped.nodes.map((n) => n.path),
     again.nodes.map((n) => n.path));
@@ -457,7 +457,25 @@ test('capGlobalData：超限按度数降序截前 N + 诱导子图边，未超�
   assert.equal(data.edges.length, 199, '入参 edges 不得被就地修改');
   // 未超限：原样返回同一引用（小库零开销）。
   const small = KGS.buildData(LAYOUT_FILES, LAYOUT_EDGES);
-  assert.equal(KGS.capGlobalData(small), small);
+  assert.equal(KGS.capGlobalData(small, Graph.globalViewNodeCapMin), small);
+  // cap ≤ 0 防御性原样返回（动态 cap 异常时不清空视图）。
+  assert.equal(KGS.capGlobalData(data, 0), data);
+});
+
+test('dynamicGlobalCap：上限随舞台面积动态——单屏 32 / 全展开 89，clamp 到 [24, 120]（2026-12-13 验收反馈「还是太多了，不考虑单屏多屏吗」）', () => {
+  // XT2 实测舞台尺寸（vp）：验收反馈前固定 150 全屏仍太密；上限改随面积走。
+  assert.equal(KGS.dynamicGlobalCap(380, 689), 32, '单屏舞台（XT2 实测 380×689）应展示 32 个');
+  assert.equal(KGS.dynamicGlobalCap(1061.333, 671), 89, '全展开舞台（XT2 实测 1061.333×671）应展示 89 个');
+  // clamp：极小窗落地板、超大窗顶天花板。
+  assert.equal(KGS.dynamicGlobalCap(100, 100), Graph.globalViewNodeCapMin, '极小舞台应落地板 24');
+  assert.equal(KGS.dynamicGlobalCap(2000, 1200), Graph.globalViewNodeCap, '超大舞台应顶天花板 120');
+  // 非法尺寸（≤0）：回落绝对上限，不清空视图。
+  assert.equal(KGS.dynamicGlobalCap(0, 689), Graph.globalViewNodeCap);
+  assert.equal(KGS.dynamicGlobalCap(380, 0), Graph.globalViewNodeCap);
+  // token 锁定：密度预算 / 地板 / 天花板。
+  assert.equal(Graph.globalViewNodeArea, 8000);
+  assert.equal(Graph.globalViewNodeCapMin, 24);
+  assert.equal(Graph.globalViewNodeCap, 120);
 });
 
 test('layoutCoords：大库（>bigGraphNodes）数值不爆炸——711 节点 2316 边全有限、几乎全不重叠、被硬夹紧（2026-12-13 全库同点修复）', () => {
@@ -814,14 +832,21 @@ test('源级：全库 filter 复用全量布局缓存，不再每次重跑 O(n²
     '全库全量布局缓存字段缺失');
   assert.ok(pageSource.includes('private globalLayoutInFlight: Promise<Map<string, GraphPoint>> | null = null;'),
     '在途布局去重字段缺失');
-  assert.ok(pageSource.includes('private async resolveGlobalLayout(full: GraphData)'),
-    '全量布局缓存 / 去重解析方法缺失');
+  assert.ok(pageSource.includes('private async resolveGlobalLayout(source: GraphData, cap: number)'),
+    '全量布局缓存 / 去重解析方法缺失（须带 cap 缓存键）');
   // 2026-12-13 全库展示上限：缓存布局的入参从全量 full 改为裁剪后的 layoutSource
-  // （先 capGlobalData 再筛），保证布局与视图同源——projectPoints 不 miss。
-  assert.ok(/if \(this\.viewFocus === 'global'\) \{[\s\S]*?this\.resolveGlobalLayout\(layoutSource\)/.test(pageSource),
+  // （先 capGlobalData 再筛），保证布局与视图同源——projectPoints 不 miss；
+  // 验收反馈改动态上限后 cap 本身也是缓存键——折叠 / 展开切换必须重排。
+  assert.ok(/if \(this\.viewFocus === 'global'\) \{[\s\S]*?this\.resolveGlobalLayout\(layoutSource, globalCap\)/.test(pageSource),
     '全库视角必须经 resolveGlobalLayout 复用缓存，而非重新布局');
-  assert.ok(pageSource.includes('KnowledgeGraphService.capGlobalData(full)'),
+  assert.ok(pageSource.includes('KnowledgeGraphService.dynamicGlobalCap(this.stageW, this.stageH)'),
+    '全库展示上限必须随舞台面积动态计算（验收反馈：单屏 / 多屏不同量级）');
+  assert.ok(pageSource.includes('KnowledgeGraphService.capGlobalData(full, globalCap)'),
     '全库视角必须先经 capGlobalData 按连接度裁剪（用户拍板「要做限制」）');
+  assert.ok(pageSource.includes('private globalLayoutCap: number = -1;'),
+    '布局缓存必须带 cap 键（折叠切换 cap 变化时旧缓存失效，防 projectPoints miss）');
+  assert.ok(pageSource.includes('private globalLayoutInFlightCap: number = -1;'),
+    '在途布局任务必须带 cap 键（旧 cap 任务完成不得污染新缓存）');
   assert.ok(pageSource.includes('subsetOf(layoutSource, filter)'),
     '视图裁剪必须与布局同源（layoutSource），防 projectPoints miss 回落中心');
   assert.ok(pageSource.includes('KnowledgeGraphService.projectPoints('),

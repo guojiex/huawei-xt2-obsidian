@@ -202,14 +202,14 @@ export class KnowledgeGraphService {
   }
 
   /**
-   * 全库展示上限（2026-12-13 用户拍板「要做限制」，711 节点 / 2316 边全画不可读）：
-   * 节点数超过 Graph.globalViewNodeCap 时按度数降序（同度按路径升序，确定性）
-   * 保留前 N 个节点，边取两端都保留的诱导子图；mtimes 共享引用（只读排序依据）。
-   * 未超限原样返回同一引用。纯函数无副作用，供 Node vm 直接测试。
+   * 全库展示上限（2026-12-13 用户拍板「要做限制」，711 节点 / 2316 边全画不可读；
+   * 验收反馈改随舞台面积动态，见 dynamicGlobalCap）：节点数超过 cap 时按度数降序
+   * （同度按路径升序，确定性）保留前 cap 个节点，边取两端都保留的诱导子图；
+   * mtimes 共享引用（只读排序依据）。cap ≤ 0 或未超限原样返回同一引用。
+   * 纯函数无副作用，输入不被修改，供 Node vm 直接测试。
    */
-  static capGlobalData(data: GraphData): GraphData {
-    const cap: number = Graph.globalViewNodeCap;
-    if (data.nodes.length <= cap) {
+  static capGlobalData(data: GraphData, cap: number): GraphData {
+    if (cap <= 0 || data.nodes.length <= cap) {
       return data;
     }
     const ordered: GraphNode[] = data.nodes.slice().sort((a: GraphNode, b: GraphNode): number => {
@@ -231,6 +231,21 @@ export class KnowledgeGraphService {
       }
     }
     return { nodes: nodes, edges: edges, mtimes: data.mtimes };
+  }
+
+  /**
+   * 全库视角动态展示上限（2026-12-13 验收反馈「还是太多了，你不考虑我是单屏还是
+   * 多屏的吗」）：上限随舞台面积走——cap = clamp(面积 / Graph.globalViewNodeArea,
+   * Graph.globalViewNodeCapMin, Graph.globalViewNodeCap)。XT2 实测舞台：
+   * 单屏 380×689 → 32、全展开 1061×671 → 89。舞台尺寸非法（≤0）回落绝对上限。
+   * 纯函数，供 Node vm 直接测试。
+   */
+  static dynamicGlobalCap(stageW: number, stageH: number): number {
+    if (!(stageW > 0) || !(stageH > 0)) {
+      return Graph.globalViewNodeCap;
+    }
+    const byArea: number = Math.floor(stageW * stageH / Graph.globalViewNodeArea);
+    return Math.max(Graph.globalViewNodeCapMin, Math.min(Graph.globalViewNodeCap, byArea));
   }
 
   /**
