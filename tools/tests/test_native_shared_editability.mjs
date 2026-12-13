@@ -8,7 +8,7 @@ const require = createRequire(new URL('../../web/mdpreview/package.json', import
 const { transformSync } = require('esbuild');
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const methodNames = [
-  ['sharedNoteEditor', '  private sharedNoteEditor(): EditorBridge {', '\n  private parseChapterEntries('],
+  ['sharedNoteEditor', '  private sharedNoteEditor(): EditorBridge {', '\n  private updateChapterEntries('],
   ['simpleWorkspacePane', '  private simpleWorkspacePane(): string {', '\n  @Builder\n  PaneModeButton('],
   ['refreshSharedEditability', '  private async refreshSharedEditability(): Promise<void> {', '\n  private toggleActivePane()'],
   ['isPaneEditable', '  private isPaneEditable(pane: string): boolean {', '\n  private isImagePickerBusy(']

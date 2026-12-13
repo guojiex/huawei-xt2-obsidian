@@ -6,12 +6,15 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
-const source = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
-const methodStart = source.indexOf('  private parseChapterEntries(text: string): ChapterEntry[] {');
-const methodEnd = source.indexOf('\n  private updateChapterEntries(', methodStart);
-assert.ok(methodStart >= 0 && methodEnd > methodStart, 'could not find Index.parseChapterEntries');
-const method = source.slice(methodStart, methodEnd).trim();
-const code = transformSync(`class IndexHarness { ${method} }; module.exports = IndexHarness;`, {
+const source = fs.readFileSync(
+  new URL('../../entry/src/main/ets/model/ChapterOutline.ets', import.meta.url), 'utf8');
+const methodStart = source.indexOf('export function parseChapterEntries(text: string): ChapterEntry[] {');
+assert.ok(methodStart >= 0, 'could not find ChapterOutline.parseChapterEntries');
+// 该纯函数是模块最后一个顶层声明，取到文件尾即为完整函数体；护栏确保未来新增声明时显式调整。
+const method = source.slice(methodStart).trim();
+assert.equal((method.match(/^export function /gm) || []).length, 1,
+  'ChapterOutline.ets 末尾应恰好保留 parseChapterEntries 一个顶层导出函数');
+const code = transformSync(`${method}; module.exports = { parseChapterEntries };`, {
   loader: 'ts',
   format: 'cjs'
 }).code;
@@ -19,7 +22,7 @@ const code = transformSync(`class IndexHarness { ${method} }; module.exports = I
 function parseChapterEntries(text) {
   const context = vm.createContext({ module: { exports: {} } });
   vm.runInContext(code, context);
-  return Array.from(new context.module.exports().parseChapterEntries(text), (entry) => ({
+  return Array.from(context.module.exports.parseChapterEntries(text), (entry) => ({
     index: entry.index,
     level: entry.level,
     title: entry.title,

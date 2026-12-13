@@ -34,7 +34,8 @@ import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/
 import { WikiLinkService, WikiLinkUpdateReport, WikiLinkGraphSnapshot } from '../model/WikiLinkService';
 import { GraphData, GraphEdge, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { MarkdownImageParts, MarkdownInlineParser } from '../model/MarkdownInlineParser';
-import { ChapterEntry, VaultSidebar } from '../components/VaultSidebar';
+import { VaultSidebar } from '../components/VaultSidebar';
+import { ChapterEntry, parseChapterEntries } from '../model/ChapterOutline';
 import { VaultManagerShareSummary, VaultManagerView } from '../components/VaultManagerView';
 import {
   countNonWhitespace,
@@ -4154,49 +4155,6 @@ struct Index {
     return this.editorBridge;
   }
 
-  private parseChapterEntries(text: string): ChapterEntry[] {
-    const entries: ChapterEntry[] = [];
-    const frontmatter = text.match(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/);
-    const contentOffset: number = frontmatter !== null ? frontmatter[0].length : 0;
-    const lines: string[] = text.substring(contentOffset).split('\n');
-    let offset: number = contentOffset;
-    let fenceChar: string = '';
-    for (let i: number = 0; i < lines.length; i++) {
-      const line: string = lines[i];
-      const fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
-      if (fence) {
-        const marker: string = fence[1].substring(0, 1);
-        fenceChar = fenceChar.length === 0 ? marker : (fenceChar === marker ? '' : fenceChar);
-        offset += line.length + 1;
-        continue;
-      }
-      if (fenceChar.length === 0) {
-        const heading = line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/);
-        const setext = i + 1 < lines.length ? lines[i + 1].match(/^ {0,3}(=+|-+)\s*$/) : null;
-        if (heading) {
-          const title: string = heading[2].replace(/\s+#+\s*$/, '').trim();
-          if (title.length > 0) {
-            entries.push({
-              index: entries.length,
-              level: heading[1].length,
-              title: title,
-              offset: offset
-            });
-          }
-        } else if (setext && line.trim().length > 0) {
-          entries.push({
-            index: entries.length,
-            level: setext[1].startsWith('=') ? 1 : 2,
-            title: line.trim(),
-            offset: offset
-          });
-        }
-      }
-      offset += line.length + 1;
-    }
-    return entries;
-  }
-
   private updateChapterEntries(text: string, path: string): void {
     if (path.length === 0 || path !== this.activeFilePath()) {
       return;
@@ -4205,7 +4163,7 @@ struct Index {
       this.selectedChapterIndex = -1;
       this.chapterPath = path;
     }
-    this.chapterEntries = this.parseChapterEntries(text);
+    this.chapterEntries = parseChapterEntries(text);
     if (this.selectedChapterIndex >= this.chapterEntries.length) {
       this.selectedChapterIndex = -1;
     }

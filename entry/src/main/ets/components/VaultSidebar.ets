@@ -22,13 +22,7 @@ import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { FocusRequest } from '../common/FocusRequest';
 import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
-
-export interface ChapterEntry {
-  index: number;
-  level: number;
-  title: string;
-  offset: number;
-}
+import { ChapterEntry } from '../model/ChapterOutline';
 
 @Component
 export struct VaultSidebar {
