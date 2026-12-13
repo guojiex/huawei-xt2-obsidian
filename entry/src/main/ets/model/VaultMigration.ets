@@ -386,3 +386,265 @@ export function planMigrationSweep(journal: MigrationJournal | null): MigrationS
   };
   return preCommit;
 }
+
+/* ================================================================
+ * 复制引擎（fs 端口，Node 假 fs 可测；真机端口在设备层）
+ * ================================================================ */
+
+/**
+ * 迁移复制引擎的最小文件系统端口。真机由设备层（VaultMigrationService）用
+ * @ohos.file.fs 实现；Node 测试注入内存假 fs。接口类型不进系统类型（api_notes T9）。
+ */
+export interface MigrationFsPort {
+  accessSync(absPath: string): boolean;
+  mkdirSync(absPath: string, recursive: boolean): void;
+  /** 返回子项名（不含路径），与 fileIo.listFileSync 口径一致。 */
+  listFileSync(absDir: string): string[];
+  statSync(absPath: string): MigrationStatLike;
+  copyFileSync(src: string, dest: string): void;
+  utimesSync(absPath: string, mtimeMs: number): void;
+  unlinkSync(absPath: string): void;
+  rmdirSync(absDir: string): void;
+}
+
+/** stat 摘要：fileIo.Stat 的 {size, mtime(秒), location(位掩码), isDirectory} 投影。 */
+export interface MigrationStatLike {
+  isDirectory(): boolean;
+  /** 字节数。 */
+  size: number;
+  /** 源 mtime，秒（fileIo.Stat.mtime；fs.utimes 收毫秒，回填时 ×1000）。 */
+  mtimeSec: number;
+  /** LocationType 位掩码：1=LOCAL（1<<0），2=CLOUD（1<<1），可叠加。 */
+  locationMask: number;
+}
+
+/** copying 阶段用户取消（D7）：源未动；目标半成品去留由调用方决定（放弃 = 删半成品 + journal）。 */
+export class MigrationCancelledError extends Error {
+}
+
+/** 复制引擎钩子（只含计数，硬约束 16：回调绝不携带文件名 / 路径 / 内容）。 */
+export interface MigrationCopyHooks {
+  /** 每复制完一个文件回调一次（累计口径）。 */
+  onFileCopied?: (copiedFiles: number, copiedBytes: number) => void;
+  /** copying 阶段取消探针（D7：返回 false 立即中止，抛 MigrationCancelledError）。 */
+  shouldContinue?: () => boolean;
+}
+
+/** 隐藏项口径与文件树一致：段名以点开头即跳过（.git / .trash 不会出现在沙箱库根——回收站在库外）。 */
+export function migrationSegmentHidden(name: string): boolean {
+  return name.startsWith('.');
+}
+
+/** 递归统计一棵树（文件数 + 总字节数，隐藏项跳过）；根不存在抛错。 */
+export function measureMigrationTree(fs: MigrationFsPort, rootDir: string): MigrationTreeStats {
+  if (!fs.accessSync(rootDir)) {
+    throw new Error('VaultMigration: 待统计目录不存在');
+  }
+  const stats: MigrationTreeStats = { fileCount: 0, totalBytes: 0 };
+  measureMigrationDir(fs, rootDir, stats);
+  return stats;
+}
+
+function measureMigrationDir(fs: MigrationFsPort, dir: string, stats: MigrationTreeStats): void {
+  const names: string[] = sortedMigrationChildNames(fs, dir);
+  for (let i: number = 0; i < names.length; i++) {
+    const name: string = names[i];
+    if (migrationSegmentHidden(name)) {
+      continue;
+    }
+    const path: string = joinMigrationPath(dir, name);
+    const stat: MigrationStatLike = fs.statSync(path);
+    if (stat.isDirectory()) {
+      measureMigrationDir(fs, path, stats);
+      continue;
+    }
+    stats.fileCount += 1;
+    stats.totalBytes += stat.size;
+  }
+}
+
+/**
+ * 递归覆盖式复制整棵树（幂等：copyFile 默认覆盖同名目标，重试 = 覆盖重拷）。
+ * 逐文件三步（需求 51.1）：copyFile → 源/目标 stat 长度比对（不一致抛错，D4 防线前置）
+ * → utimes 回填（源 stat.mtimeSec × 1000，fs.utimes 收毫秒；目录 mtime 不追，D3）。
+ * 返回目标树统计（与 measureMigrationTree 同口径，可直接喂终检）。
+ */
+export function copyMigrationTree(fs: MigrationFsPort, srcRoot: string, destRoot: string,
+  hooks?: MigrationCopyHooks): MigrationTreeStats {
+  if (!fs.accessSync(srcRoot)) {
+    throw new Error('VaultMigration: 迁移源目录不存在');
+  }
+  const stats: MigrationTreeStats = { fileCount: 0, totalBytes: 0 };
+  copyMigrationDir(fs, srcRoot, destRoot, stats, hooks);
+  return stats;
+}
+
+function copyMigrationDir(fs: MigrationFsPort, srcDir: string, destDir: string,
+  stats: MigrationTreeStats, hooks?: MigrationCopyHooks): void {
+  fs.mkdirSync(destDir, true);
+  const names: string[] = sortedMigrationChildNames(fs, srcDir);
+  for (let i: number = 0; i < names.length; i++) {
+    const name: string = names[i];
+    if (migrationSegmentHidden(name)) {
+      continue; // 隐藏项口径与文件树一致
+    }
+    const srcPath: string = joinMigrationPath(srcDir, name);
+    const destPath: string = joinMigrationPath(destDir, name);
+    const srcStat: MigrationStatLike = fs.statSync(srcPath);
+    if (srcStat.isDirectory()) {
+      copyMigrationDir(fs, srcPath, destPath, stats, hooks);
+      continue;
+    }
+    if (hooks !== undefined && hooks.shouldContinue !== undefined && !hooks.shouldContinue()) {
+      throw new MigrationCancelledError('VaultMigration: copying 阶段取消');
+    }
+    fs.copyFileSync(srcPath, destPath);
+    const destStat: MigrationStatLike = fs.statSync(destPath);
+    if (destStat.size !== srcStat.size) {
+      throw new Error('VaultMigration: 复制后目标长度与源不一致');
+    }
+    // D3 mtime 回填：不回填则热力图 / 连写 / 累计天数全部塌缩到迁移当天
+    fs.utimesSync(destPath, srcStat.mtimeSec * 1000);
+    stats.fileCount += 1;
+    stats.totalBytes += destStat.size;
+    if (hooks !== undefined && hooks.onFileCopied !== undefined) {
+      hooks.onFileCopied(stats.fileCount, stats.totalBytes);
+    }
+  }
+}
+
+/**
+ * 整树删除（放弃半成品 / to-cloud 成功后删源 / to-local 删云目录共用）。
+ * 幂等：根不存在即已完成。不跳隐藏项——删除的是整棵目录本身，删就是删干净。
+ */
+export function removeMigrationTree(fs: MigrationFsPort, rootDir: string): void {
+  if (!fs.accessSync(rootDir)) {
+    return;
+  }
+  removeMigrationDir(fs, rootDir);
+}
+
+function removeMigrationDir(fs: MigrationFsPort, dir: string): void {
+  const names: string[] = fs.listFileSync(dir);
+  for (let i: number = 0; i < names.length; i++) {
+    const path: string = joinMigrationPath(dir, names[i]);
+    const stat: MigrationStatLike = fs.statSync(path);
+    if (stat.isDirectory()) {
+      removeMigrationDir(fs, path);
+    } else {
+      fs.unlinkSync(path);
+    }
+  }
+  fs.rmdirSync(dir);
+}
+
+/* ---------------- to-local 缓存取回计划（AN2 / AN3） ---------------- */
+
+/** LocationType 位掩码值（与 CloudSyncState.CLOUD_LOCATION_*_BIT 同款；本文件零 import 故本地声明）。 */
+export const MIGRATION_LOCATION_LOCAL_BIT: number = 1; // LocationType.LOCAL = 1 << 0
+export const MIGRATION_LOCATION_CLOUD_BIT: number = 2; // LocationType.CLOUD = 1 << 1
+
+/** 仅云端（无本地实体）→ 读前必须缓存取回（AN3；口径同 cloudFileNeedsCache：按位与，不线性相等）。 */
+export function migrationFileNeedsCache(locationMask: number): boolean {
+  return (locationMask & MIGRATION_LOCATION_CLOUD_BIT) !== 0 &&
+    (locationMask & MIGRATION_LOCATION_LOCAL_BIT) === 0;
+}
+
+/** 扫描云树，收集读前需缓存取回的文件绝对路径（to-local 迁回前置；隐藏项跳过同文件树口径）。 */
+export function collectMigrationCacheFiles(fs: MigrationFsPort, rootDir: string): string[] {
+  if (!fs.accessSync(rootDir)) {
+    return [];
+  }
+  const files: string[] = [];
+  collectMigrationCacheDir(fs, rootDir, files);
+  return files;
+}
+
+function collectMigrationCacheDir(fs: MigrationFsPort, dir: string, out: string[]): void {
+  const names: string[] = sortedMigrationChildNames(fs, dir);
+  for (let i: number = 0; i < names.length; i++) {
+    const name: string = names[i];
+    if (migrationSegmentHidden(name)) {
+      continue;
+    }
+    const path: string = joinMigrationPath(dir, name);
+    const stat: MigrationStatLike = fs.statSync(path);
+    if (stat.isDirectory()) {
+      collectMigrationCacheDir(fs, path, out);
+      continue;
+    }
+    if (migrationFileNeedsCache(stat.locationMask)) {
+      out.push(path);
+    }
+  }
+}
+
+/** CloudFileCache.startBatch 单批 URI 上限（AN2：超限抛 22400004）。 */
+export const MIGRATION_CACHE_BATCH_MAX: number = 400;
+
+/** 按 ≤maxPerBatch 分批（maxPerBatch 非正抛错；空输入返回空批列表）。 */
+export function planCacheBatches(files: string[], maxPerBatch: number): string[][] {
+  if (maxPerBatch <= 0) {
+    throw new Error('VaultMigration: 单批上限必须为正数');
+  }
+  const batches: string[][] = [];
+  let index: number = 0;
+  while (index < files.length) {
+    const end: number = index + maxPerBatch < files.length ? index + maxPerBatch : files.length;
+    const batch: string[] = [];
+    for (let j: number = index; j < end; j++) {
+      batch.push(files[j]);
+    }
+    batches.push(batch);
+    index = end;
+  }
+  return batches;
+}
+
+/* ---------------- 步骤完成后的阶段推进（设备层每步一落盘） ---------------- */
+
+/**
+ * 步骤完成后的 journal 阶段推进（崩溃点即恢复点）：
+ * - COPY 不推进：copying → verifying 要等终检过——D4 重试 = 增量补拷后重新终检，
+ *   verify 未过的重试必须能重新覆盖拷贝，故源 / 目标一致性确认前 journal 停在 copying；
+ * - VERIFY（过）→ verifying；COMMIT → committed（D2 commit 点）；
+ * - WRITE_MANIFEST / TOMBSTONE_MANIFEST → manifest-written；
+ * - DELETE_SOURCE：to-cloud → done（源删除是最后一步内容操作）；to-local 不推进
+ *   （D8：删云目录在 committed 与 tombstone 之间，tombstone 未写不算 manifest-written）；
+ * - FINISH → done（to-cloud 已是 done，同阶段幂等；to-local 从 manifest-written 收尾）。
+ */
+export function journalAfterStep(journal: MigrationJournal, step: string): MigrationJournal {
+  if (step === MIGRATION_STEP_COPY) {
+    return journal;
+  }
+  if (step === MIGRATION_STEP_VERIFY) {
+    return withMigrationPhase(journal, MIGRATION_PHASE_VERIFYING);
+  }
+  if (step === MIGRATION_STEP_COMMIT) {
+    return withMigrationPhase(journal, MIGRATION_PHASE_COMMITTED);
+  }
+  if (step === MIGRATION_STEP_WRITE_MANIFEST || step === MIGRATION_STEP_TOMBSTONE_MANIFEST) {
+    return withMigrationPhase(journal, MIGRATION_PHASE_MANIFEST_WRITTEN);
+  }
+  if (step === MIGRATION_STEP_DELETE_SOURCE && journal.direction === MIGRATION_TO_CLOUD) {
+    return withMigrationPhase(journal, MIGRATION_PHASE_DONE);
+  }
+  if (step === MIGRATION_STEP_FINISH) {
+    return withMigrationPhase(journal, MIGRATION_PHASE_DONE);
+  }
+  return journal; // to-local 的 DELETE_SOURCE：tombstone 未写，停在 committed
+}
+
+function sortedMigrationChildNames(fs: MigrationFsPort, dir: string): string[] {
+  const names: string[] = fs.listFileSync(dir);
+  names.sort();
+  return names;
+}
+
+function joinMigrationPath(dir: string, name: string): string {
+  if (dir.length === 0) {
+    return name;
+  }
+  const last: string = dir.charAt(dir.length - 1);
+  return last === '/' ? dir + name : dir + '/' + name;
+}

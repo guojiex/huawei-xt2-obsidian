@@ -49,6 +49,7 @@ const modelUrl = (name) => new URL(`../../entry/src/main/ets/model/${name}`, imp
 const bundle = loadBundle([
   readSourceFile(modelUrl('CloudSyncState.ets')),
   readSourceFile(modelUrl('CloudManifest.ets')),
+  readSourceFile(modelUrl('VaultMigration.ets')),
   readSourceFile(modelUrl('CloudSyncService.ets'))
 ]);
 const {
@@ -170,9 +171,12 @@ const {
   MIGRATION_STEP_DELETE_SOURCE, MIGRATION_STEP_FINISH,
   MIGRATION_STAGE_NONE, MIGRATION_STAGE_PRE_COMMIT, MIGRATION_STAGE_POST_COMMIT,
   MIGRATION_STAGE_COMPLETED,
+  MIGRATION_CACHE_BATCH_MAX, MigrationCancelledError,
   newMigrationJournal, parseMigrationJournal, stringifyMigrationJournal,
   withMigrationPhase, migrationEntryAvailability, migrationTargetConflicted,
-  compareMigrationTrees, remainingMigrationSteps, planMigrationSweep
+  compareMigrationTrees, remainingMigrationSteps, planMigrationSweep,
+  migrationSegmentHidden, measureMigrationTree, copyMigrationTree, removeMigrationTree,
+  migrationFileNeedsCache, collectMigrationCacheFiles, planCacheBatches, journalAfterStep
 } = migrationBundle;
 
 test('51.1 journal：工厂起点 copying，序列化往返稳定，字段恰为五项（硬约束 16）', () => {
@@ -335,4 +339,297 @@ test('51.1 源码断言：VaultMigration 零 import（vm 可测铁律），resol
   assert.ok(!/^import /m.test(source), 'VaultMigration.ets 必须零 import（vm 装载约束）');
   assert.ok(/migrationJournalFile/.test(readSourceFile(modelUrl('VaultPathResolver.ets'))),
     'journal 路径只从 VaultPathResolver 取');
+});
+
+/* ================================================================
+ * 51.1 迁移引擎设备无关部分：复制 / 终检执行 / 删除 / 缓存计划 / 步骤推进
+ * （假 fs 注入 MigrationFsPort；VaultMigrationService 设备编排按 CloudSyncDevice
+ *  先例不做 vm 测试，此处覆盖纯引擎与 prepareCloudReadBatch 服务方法）
+ * ================================================================ */
+
+/** 内存假 fs：copyFileSync 刻意不保 mtime（置 987654），证明 utimes 回填是唯一 mtime 来源。 */
+function createFakeFs() {
+  const files = new Map(); // path -> { content, mtimeSec, locationMask }
+  const dirs = new Set();
+  const utimesLog = [];
+  const childNames = (dir) => {
+    const names = new Set();
+    const collect = (holder) => {
+      for (const p of holder) {
+        if (!p.startsWith(dir + '/')) {
+          continue;
+        }
+        const rest = p.slice(dir.length + 1);
+        if (!rest.includes('/')) {
+          names.add(rest);
+        }
+      }
+    };
+    collect(dirs);
+    collect(files.keys());
+    return [...names];
+  };
+  return {
+    files, dirs, utimesLog,
+    accessSync(p) {
+      return dirs.has(p) || files.has(p);
+    },
+    mkdirSync(p) {
+      // 对齐 fileIo.mkdirSync(path, true) 的递归幂等语义：已存在不抛（重拷/续跑必经）
+      if (files.has(p)) {
+        throw new Error('路径被文件占用');
+      }
+      dirs.add(p);
+    },
+    listFileSync(d) {
+      if (!dirs.has(d)) {
+        throw new Error('目录不存在');
+      }
+      return childNames(d);
+    },
+    statSync(p) {
+      if (dirs.has(p)) {
+        return { isDirectory: () => true, size: 0, mtimeSec: 100, locationMask: 3 };
+      }
+      const f = files.get(p);
+      if (f !== undefined) {
+        return { isDirectory: () => false, size: f.content.length, mtimeSec: f.mtimeSec, locationMask: f.locationMask };
+      }
+      throw new Error('文件不存在');
+    },
+    copyFileSync(src, dest) {
+      const s = files.get(src);
+      if (s === undefined) {
+        throw new Error('源文件不存在');
+      }
+      files.set(dest, { content: s.content, mtimeSec: 987654, locationMask: 3 });
+    },
+    utimesSync(p, mtimeMs) {
+      const f = files.get(p);
+      if (f === undefined) {
+        throw new Error('文件不存在');
+      }
+      utimesLog.push([p, mtimeMs]);
+      f.mtimeSec = Math.floor(mtimeMs / 1000);
+    },
+    unlinkSync(p) {
+      if (!files.delete(p)) {
+        throw new Error('文件不存在');
+      }
+    },
+    rmdirSync(d) {
+      if (!dirs.has(d)) {
+        throw new Error('目录不存在');
+      }
+      for (const name of childNames(d)) {
+        throw new Error('目录非空');
+      }
+      dirs.delete(d);
+    }
+  };
+}
+
+/** 造一棵源树：嵌套子目录 + 隐藏文件 / 隐藏目录 + 常规文件（不同 mtime 秒）。 */
+function seedSourceTree(fs) {
+  fs.dirs.add('/src');
+  fs.dirs.add('/src/sub');
+  fs.dirs.add('/src/.hiddendir');
+  fs.dirs.add('/dst');
+  fs.files.set('/src/a.md', { content: 'aaa', mtimeSec: 111, locationMask: 1 });
+  fs.files.set('/src/sub/b.md', { content: 'bbbb', mtimeSec: 222, locationMask: 3 });
+  fs.files.set('/src/.hidden.md', { content: 'x', mtimeSec: 333, locationMask: 1 });
+  fs.files.set('/src/.hiddendir/c.md', { content: 'cc', mtimeSec: 444, locationMask: 1 });
+}
+
+test('51.1 复制引擎：整树复制跳隐藏项、mtime 逐文件回填（源 stat 秒 ×1000）、返回统计与源一致', () => {
+  const fs = createFakeFs();
+  seedSourceTree(fs);
+  const progress = [];
+  const stats = copyMigrationTree(fs, '/src', '/dst/vault', {
+    onFileCopied: (files, bytes) => progress.push([files, bytes])
+  });
+  assert.deepEqual(plain(stats), { fileCount: 2, totalBytes: 7 }, '只复制可见文件 a.md + sub/b.md');
+  assert.deepEqual(plain(measureMigrationTree(fs, '/src')), { fileCount: 2, totalBytes: 7 },
+    'measure 口径与复制一致（隐藏项跳过）');
+  assert.deepEqual(plain(measureMigrationTree(fs, '/dst/vault')), { fileCount: 2, totalBytes: 7 },
+    '目标树统计与源一致（D4 终检输入）');
+  assert.equal(fs.files.get('/dst/vault/a.md').mtimeSec, 111, 'a.md mtime 回填（copy 不保 mtime，置 987654 后被覆写）');
+  assert.equal(fs.files.get('/dst/vault/sub/b.md').mtimeSec, 222, 'b.md mtime 回填');
+  assert.deepEqual(progress, [[1, 3], [2, 7]], '进度只携带计数（硬约束 16）');
+  assert.deepEqual(plain(fs.utimesLog),
+    [['/dst/vault/a.md', 111000], ['/dst/vault/sub/b.md', 222000]],
+    'utimes 收毫秒 = 源 stat.mtime 秒 ×1000（SDK 实证）');
+  assert.equal(fs.files.get('/dst/vault/a.md').content, 'aaa', '内容逐字节到位');
+});
+
+test('51.1 复制引擎：幂等重拷（copyFile 覆盖语义）+ 增量补拷（新增文件第二次被带上）', () => {
+  const fs = createFakeFs();
+  seedSourceTree(fs);
+  copyMigrationTree(fs, '/src', '/dst/vault');
+  fs.files.set('/src/late.md', { content: 'late!', mtimeSec: 555, locationMask: 1 });
+  const second = copyMigrationTree(fs, '/src', '/dst/vault');
+  assert.deepEqual(plain(second), { fileCount: 3, totalBytes: 12 }, '重跑 = 全量覆盖重拷 + 新增补拷');
+  assert.equal(fs.files.get('/dst/vault/late.md').mtimeSec, 555);
+});
+
+test('51.1 复制引擎：复制后长度校验失败即抛错（D4 防线前置到逐文件）', () => {
+  const fs = createFakeFs();
+  seedSourceTree(fs);
+  const truncating = {
+    ...fs,
+    copyFileSync(src, dest) {
+      const s = fs.files.get(src);
+      fs.files.set(dest, { content: s.content.slice(0, s.content.length - 1), mtimeSec: 987654, locationMask: 3 });
+    }
+  };
+  assert.throws(() => copyMigrationTree(truncating, '/src', '/dst/vault'), /长度与源不一致/);
+});
+
+test('51.1 复制引擎：copying 取消抛 MigrationCancelledError（D7），已复制部分保留、源未动', () => {
+  const fs = createFakeFs();
+  seedSourceTree(fs);
+  let probes = 0;
+  assert.throws(() => copyMigrationTree(fs, '/src', '/dst/vault', {
+    shouldContinue: () => {
+      probes += 1;
+      return probes === 1; // 第一个文件放行，第二个文件前取消
+    }
+  }), (err) => err instanceof MigrationCancelledError, '取消错误类型必须精确（设备层据此区分取消与失败）');
+  assert.ok(fs.files.has('/dst/vault/a.md'), '已复制的保留（放弃时才清理）');
+  assert.ok(!fs.files.has('/dst/vault/sub/b.md'), '取消点之后的文件未复制');
+  assert.equal(fs.files.size, 5, '源树四个文件 + 目标一个，源未动');
+});
+
+test('51.1 removeMigrationTree：整树删除不跳隐藏项、缺根幂等 no-op', () => {
+  const fs = createFakeFs();
+  seedSourceTree(fs);
+  removeMigrationTree(fs, '/src/.hiddendir');
+  assert.ok(!fs.files.has('/src/.hiddendir/c.md'), '删除不跳隐藏项——删就是删干净');
+  removeMigrationTree(fs, '/src/.hiddendir');
+  removeMigrationTree(fs, '/not-exist');
+  assert.equal(fs.files.size, 3, '重复删除与缺根都是 no-op');
+});
+
+test('51.1 缓存取回计划（AN2/AN3）：仅云端（Location=2）文件才需取回，隐藏项跳过，缺根空列表', () => {
+  assert.equal(migrationFileNeedsCache(2), true, '仅云端');
+  assert.equal(migrationFileNeedsCache(1), false, '仅本地');
+  assert.equal(migrationFileNeedsCache(3), false, '双端已在本地');
+  const fs = createFakeFs();
+  fs.dirs.add('/cloud');
+  fs.dirs.add('/cloud/sub');
+  fs.files.set('/cloud/local.md', { content: 'a', mtimeSec: 1, locationMask: 1 });
+  fs.files.set('/cloud/cloud-only.md', { content: 'bb', mtimeSec: 2, locationMask: 2 });
+  fs.files.set('/cloud/sub/deep.md', { content: 'ccc', mtimeSec: 3, locationMask: 2 });
+  fs.files.set('/cloud/.hidden-cloud.md', { content: 'd', mtimeSec: 4, locationMask: 2 });
+  assert.deepEqual(plain(collectMigrationCacheFiles(fs, '/cloud')),
+    ['/cloud/cloud-only.md', '/cloud/sub/deep.md'], '只收 Location=2，隐藏跳过，深度优先稳定序');
+  assert.deepEqual(plain(collectMigrationCacheFiles(fs, '/missing')), [], '缺根安全退化');
+});
+
+test('51.1 planCacheBatches（AN2）：单批 ≤400 分批，空输入空批，非正上限抛错', () => {
+  assert.equal(MIGRATION_CACHE_BATCH_MAX, 400, 'AN2 官方单批上限');
+  const nineHundred = Array.from({ length: 900 }, (_, i) => `u${i}`);
+  assert.deepEqual(plain(planCacheBatches(nineHundred, 400).map((b) => b.length)), [400, 400, 100]);
+  assert.deepEqual(plain(planCacheBatches(['a', 'b'], 400).map((b) => b.length)), [2]);
+  assert.deepEqual(plain(planCacheBatches([], 400)), []);
+  assert.deepEqual(planCacheBatches(Array.from({ length: 800 }, (_, i) => `u${i}`), 400).length, 2,
+    '整除边界不多切空批');
+  assert.throws(() => planCacheBatches(['a'], 0), /正数/);
+  assert.throws(() => planCacheBatches(['a'], -1), /正数/);
+});
+
+test('51.1 journalAfterStep 推进矩阵：每步一落盘的崩溃点即恢复点', () => {
+  const base = newMigrationJournal(MIGRATION_TO_CLOUD, 'vault-5', T0);
+  // COPY 不推进：终检未过 journal 停在 copying，D4 重试 = 增量补拷后重新终检
+  assert.equal(journalAfterStep(base, MIGRATION_STEP_COPY), base, 'COPY 不推进（同对象返回）');
+  // 跳步禁回退：copying 直接 COMMIT 是调用方 bug，状态机拒绝
+  assert.throws(() => journalAfterStep(base, MIGRATION_STEP_COMMIT), /单步向前/);
+  const verifying = journalAfterStep(base, MIGRATION_STEP_VERIFY);
+  assert.equal(verifying.phase, MIGRATION_PHASE_VERIFYING);
+  const committed = journalAfterStep(verifying, MIGRATION_STEP_COMMIT);
+  assert.equal(committed.phase, MIGRATION_PHASE_COMMITTED);
+  const manifestWritten = journalAfterStep(committed, MIGRATION_STEP_WRITE_MANIFEST);
+  assert.equal(manifestWritten.phase, MIGRATION_PHASE_MANIFEST_WRITTEN);
+  assert.equal(journalAfterStep(manifestWritten, MIGRATION_STEP_TOMBSTONE_MANIFEST).phase, MIGRATION_PHASE_MANIFEST_WRITTEN);
+  // DELETE_SOURCE 按方向分叉：to-cloud → done；to-local 不推进（D8：tombstone 未写不算）
+  const doneCloud = journalAfterStep(manifestWritten, MIGRATION_STEP_DELETE_SOURCE);
+  assert.equal(doneCloud.phase, MIGRATION_PHASE_DONE);
+  assert.equal(journalAfterStep(doneCloud, MIGRATION_STEP_FINISH).phase, MIGRATION_PHASE_DONE, 'FINISH 对 done 同阶段幂等');
+  const toLocal = newMigrationJournal(MIGRATION_TO_LOCAL, 'vault-6', T0);
+  const toLocalCommitted = journalAfterStep(journalAfterStep(toLocal, MIGRATION_STEP_VERIFY), MIGRATION_STEP_COMMIT);
+  assert.equal(journalAfterStep(toLocalCommitted, MIGRATION_STEP_DELETE_SOURCE), toLocalCommitted,
+    'to-local 删云目录停在 committed');
+  const toLocalManifest = journalAfterStep(toLocalCommitted, MIGRATION_STEP_TOMBSTONE_MANIFEST);
+  assert.equal(toLocalManifest.phase, MIGRATION_PHASE_MANIFEST_WRITTEN);
+  assert.equal(journalAfterStep(toLocalManifest, MIGRATION_STEP_FINISH).phase, MIGRATION_PHASE_DONE);
+});
+
+/* ---------------- 服务层：prepareCloudReadBatch（to-local 批量取回编排） ---------------- */
+
+function makeBatchRecorderService(calls, failOnNth = 0) {
+  return new CloudSyncService(
+    {
+      async start() {}, async stop() {}, async getLastSyncTime() { return 0; },
+      onProgress() {}, offProgress() {}
+    },
+    {
+      async start() {},
+      async startBatch(uris) {
+        calls.push(uris.length);
+        if (failOnNth !== 0 && calls.length === failOnNth) {
+          throw new Error('batch failed');
+        }
+        return uris.length;
+      },
+      async stop() {}
+    },
+    {
+      async readManifest() { return null; }, async writeManifest() {}
+    }
+  );
+}
+
+test('51.1 prepareCloudReadBatch：900 个 URI 按 ≤400 分三批，进度回调只含批数计数', async () => {
+  const calls = [];
+  const service = makeBatchRecorderService(calls);
+  const progress = [];
+  const uris = Array.from({ length: 900 }, (_, i) => `file://docs/storage/cloud/${i}.md`);
+  await service.prepareCloudReadBatch(uris, (done, total) => progress.push([done, total]));
+  assert.deepEqual(calls, [400, 400, 100], 'AN2：单批 ≤400，900 个分三批');
+  assert.deepEqual(progress, [[1, 3], [2, 3], [3, 3]], '每批完成回调一次（硬约束 16：只含计数）');
+  const single = [];
+  await service.prepareCloudReadBatch(['a', 'b'], (done, total) => single.push([done, total]));
+  assert.deepEqual(single, [[1, 1]], '不超 400 单批完成');
+});
+
+test('51.1 prepareCloudReadBatch：空列表零调用；批次失败立即上抛（已取回缓存保留，重试幂等）', async () => {
+  const emptyCalls = [];
+  await makeBatchRecorderService(emptyCalls).prepareCloudReadBatch([]);
+  assert.deepEqual(emptyCalls, [], '空输入不打扰 CloudFileCache');
+
+  const failCalls = [];
+  await assert.rejects(
+    () => makeBatchRecorderService(failCalls, 2).prepareCloudReadBatch(
+      Array.from({ length: 900 }, (_, i) => `u${i}`)),
+    /batch failed/, '失败批次上抛，调用方转可重试态');
+  assert.deepEqual(failCalls, [400, 400], '失败前的批次已取回，重试只补后半');
+});
+
+/* ---------------- 源码断言：设备执行层接线防回退 ---------------- */
+
+test('51.1 源码断言：注册表 commit 原语与设备服务接线（flipVaultRootKind / 迁移服务）', () => {
+  const registry = readSourceFile(modelUrl('VaultRegistry.ets'));
+  assert.ok(/flipVaultRootKind\(id: string, rootKind: string\)/.test(registry),
+    'flipVaultRootKind 是迁移 commit 点的唯一注册表原语');
+  assert.ok(/this\.forgetAccess\(id\);/.test(registry.slice(registry.indexOf('flipVaultRootKind'))),
+    '翻转成功后必须失效 accessor 缓存（否则拿旧根读写错目录）');
+  const serviceSource = readSourceFile(modelUrl('VaultMigrationService.ets'));
+  assert.ok(/prepareCloudReadBatch/.test(serviceSource), 'to-local 缓存取回复用 CloudSyncService 批量编排');
+  assert.ok(/recordCloudVault\(id, id\)/.test(serviceSource), 'to-cloud manifest 写入：显示名 = 库 id');
+  assert.ok(/markCloudVaultRemoved\(id\)/.test(serviceSource), 'to-local manifest tombstone 复用既有函数');
+  assert.ok(/MIGRATION_STAGE_PRE_COMMIT/.test(serviceSource) && /abandon/.test(serviceSource),
+    '放弃仅对 pre-commit 合法（D7）');
+  assert.ok(/vaultDir\(id\)|cloudVaultDir\(id\)/.test(serviceSource),
+    '源 / 目标路径只从 VaultPathResolver 取（硬约束 14）');
+  assert.ok(!/filesDir \+/.test(serviceSource), '设备层不得手拼沙箱路径');
 });

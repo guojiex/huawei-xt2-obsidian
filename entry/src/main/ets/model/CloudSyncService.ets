@@ -14,6 +14,7 @@
  */
 import { CloudSyncSnapshot, CloudSyncEvent, initialCloudSyncSnapshot, reduceCloudSyncEvent, cloudSyncStartedEvent, cloudSyncSucceededEvent, cloudSyncFailedEvent, cloudFileNeedsCache, canTriggerFileSync, canStartCloudCache, CLOUD_SYNC_MIN_INTERVAL_MS, CLOUD_CACHE_MAX_CONCURRENT, CLOUD_ERR_CLOUD_NOT_READY, CLOUD_ERR_NETWORK_UNAVAILABLE, CLOUD_ERR_LOW_BATTERY } from './CloudSyncState';
 import { CloudManifestData, CloudDiscoveryPlan, CloudDiscoveryLocalEntry, emptyCloudManifest, newCloudManifestEntry, parseCloudManifest, stringifyCloudManifest, upsertCloudEntry, markCloudEntryTombstone, planCloudDiscovery } from './CloudManifest';
+import { planCacheBatches, MIGRATION_CACHE_BATCH_MAX } from './VaultMigration';
 
 /* ------------------------------------------------------------------------- */
 /* 依赖注入端口（命名接口；设备层 CloudSyncDevice.ets 显式 implements）        */
@@ -265,6 +266,27 @@ export class CloudSyncService {
   /** 仅供单测 / 诊断：当前缓存闸在途数。 */
   cacheInFlightCount(): number {
     return this.cacheInFlight;
+  }
+
+  /**
+   * v2.51 · 51.1：批量读前缓存取回（迁移 to-local 整树拷贝的前置）。
+   * 按单批 ≤ MIGRATION_CACHE_BATCH_MAX 分批调 CloudFileCache.startBatch（AN2：
+   * 单批超限抛 22400004，分批上限下沉在纯函数 planCacheBatches）。任一批失败即
+   * 中止并抛出：已取回的文件缓存保留，重试对已完成批幂等（Location 已含本地位）。
+   * onBatchCompleted 每批完成后回调（已完成批数, 总批数）——只含计数（硬约束 16）。
+   */
+  async prepareCloudReadBatch(uris: string[],
+    onBatchCompleted?: (doneBatches: number, totalBatches: number) => void): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    const batches: string[][] = planCacheBatches(uris, MIGRATION_CACHE_BATCH_MAX);
+    for (let i: number = 0; i < batches.length; i++) {
+      await this.cachePort.startBatch(batches[i]);
+      if (onBatchCompleted !== undefined) {
+        onBatchCompleted(i + 1, batches.length);
+      }
+    }
   }
 
   /* --------------------------------------------------------------------- */

@@ -629,6 +629,47 @@ export class VaultRegistry implements SearchVaultRegistry {
     }
   }
 
+  /**
+   * v2.51 · 51.1：翻转库条目的根类型（'sandbox' ⇄ CLOUD_ROOT_KIND）。
+   * 这是库迁移 commit 点的唯一注册表原语：翻 'cloud' 时打 rootKind + grantedAt；
+   * 翻回 'sandbox' 时两个字段都清成 undefined——JSON.stringify 落盘时 undefined
+   * 字段不写出，与老沙箱条目语义完全一致（parseState 缺字段即按沙箱）。
+   * persist 失败恢复内存再抛错（禁半状态）；成功后必须 forgetAccess，
+   * 否则调用方拿着绑定旧根的 accessor 继续读写错目录。
+   * 幂等：目标态与当前态相同则直接返回。
+   */
+  flipVaultRootKind(id: string, rootKind: string): void {
+    const entry: VaultEntry | null = this.findEntry(id);
+    if (entry === null) {
+      throw new Error('库不存在: ' + id);
+    }
+    if (rootKind !== 'sandbox' && rootKind !== CLOUD_ROOT_KIND) {
+      throw new Error('不支持的根类型: ' + rootKind);
+    }
+    if ((entry.rootKind ?? 'sandbox') === rootKind) {
+      return;
+    }
+    const previousRootKind: string | undefined = entry.rootKind;
+    const previousGrantedAt: number | undefined = entry.grantedAt;
+    if (rootKind === CLOUD_ROOT_KIND) {
+      entry.rootKind = CLOUD_ROOT_KIND;
+      entry.grantedAt = Date.now();
+    } else {
+      entry.rootKind = undefined;
+      entry.grantedAt = undefined;
+    }
+    try {
+      this.persist(true);
+    } catch (error) {
+      entry.rootKind = previousRootKind;
+      entry.grantedAt = previousGrantedAt;
+      this.persist();
+      const err = error as BusinessError;
+      throw new Error(err.message);
+    }
+    this.forgetAccess(id);
+  }
+
   /** 在 clone 开始前登记恢复意图；标记目录与库内容分离，不进入 Git 工作树。 */
   beginGitImport(finalId: string, importingId: string): void {
     this.recoverGitImportResidues();

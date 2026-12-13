@@ -49,6 +49,7 @@ const modelUrl = (name) => new URL(`../../entry/src/main/ets/model/${name}`, imp
 const bundle = loadBundle([
   readSourceFile(modelUrl('CloudSyncState.ets')),
   readSourceFile(modelUrl('CloudManifest.ets')),
+  readSourceFile(modelUrl('VaultMigration.ets')),
   readSourceFile(modelUrl('CloudSyncService.ets'))
 ]);
 const {
