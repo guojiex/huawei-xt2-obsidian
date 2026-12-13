@@ -847,6 +847,16 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | AX-02 | 原生 KnowledgeGraphPage.ets：BarRow 中 `this.FocusChips()` 加守卫 `if (this.viewNoteCount > 0)`（视图节点数，初值 0 覆盖未加载态，:387 每次重算同步，与空态分支同口径），CosmosTopBar / PlainTopBar 两套顶栏经 BarRow 一处全覆盖；**禁用全量 fullData 判定**（筛选致空时全量非 0 会错误保留，即首版被驳回的问题）；FocusChip / onFocusChipClick / toast 引导逻辑零改动 | ✅ 已实现 · [v2.45](releases/v2.45/需求文档.md)（45.2） |
 | AX-03 | 测试：test_prototype_graph.mjs 三态断言（空库 / 正常库 / 筛选致空）+ 图例全量枚举契约；test_knowledge_graph.mjs 两条源级断言（viewNoteCount>0 守卫、BarRow 切片禁出现 fullData 的防漂移反向守卫）；全仓 Node 与当前 HEAD `d9b02c7f` 基线逐名比对零新增；签名 HAP 构建零 ArkTS error；XT2 三态目视待用户 | ✅ 本地交付 · [v2.45](releases/v2.45/需求文档.md)（45.3，全仓 2014 测 18 败与基线逐名一致零新增；两个图谱套件 25/25、69/69；XT2 目视待用户） |
 
+## AY. 知识图谱大库展示上限与布局数值加固（2026-12-13）
+
+背景：用户 XT2 真机真实库（711 篇 / 2316 条双链）反馈全库视角「刷新完还是所有笔记都在同一个位置，笔记之间没有边」，追加拍板（原话）「要做限制，你看看我的那个笔记的量级，你这样展示有意义吗？？」。临时 GraphDiag 坐标日志（XT2 hilog，只记数量 / 几何、不记路径与内容，守硬约束 16；验证后已整组移除）一轮锁定根因：**力导向数值爆炸**——layoutBack 坐标发散到 1e+37（bbox=[-6.87e+34..3.37e+36,…]，6 个节点粘死同一坐标），fitToViewport 把爆炸坐标压回一点（fitted points=711 distinct=8）；边并未丢失（viewEdges=2316 与节点全命中），「无边」是节点塌在一起边长为零。机理：repulsion=80000/d²（d 钳 8）+ 60px 初始圆环（711 节点间距约 0.5px）+ 单轮位移无上限 + 弹簧力 ∝ 距离，互相放大成数值雪崩。数值修好后 711 节点在 380×689 舞台全部互异（distinct=711/711）但密集成毛线团不可读——上限展示是用户的第二条独立诉求。
+
+| 编号 | 需求 | 分配 |
+| --- | --- | --- |
+| AY-01 | 大库布局数值加固（小库行为零改动）：节点数 > `Graph.bigGraphNodes`(150) 时 `layoutCoords` 走加固分支——初始位置改向日葵螺旋（r=spreadR×√((i+1)/count)、黄金角 2.399963，spreadR=min(w,h)×`Graph.layoutSpreadRatio`）、单轮位移上限从 spreadR 线性退火到 `Graph.stepMin`、坐标每轮硬夹紧在舞台中心 ±2×舞台跨度；新 token layoutSpreadRatio=0.4 / stepMin=4；小库（≤150）路径逐字节不变 | ✅ 已实现 · [v2.53](releases/v2.53/需求文档.md)（53.1，XT2 真机 711/2316 场景 fitted distinct 711→711 实证） |
+| AY-02 | 全库视角展示上限（用户拍板「要做限制」）：`KnowledgeGraphService` 新增纯函数 `capGlobalData`——节点数 > `Graph.globalViewNodeCap`(150) 时按度数降序（同度按路径升序，确定性）保留前 N 个核心节点，边取两端都保留的诱导子图；页面 `applyFilters` 全库分支**先裁再筛**（布局与视图同源，`resolveGlobalLayout` 与 `subsetOf` 都吃裁剪后数据，显隐筛选仍只投影缓存坐标不重排、2026-12-07 缓存契约不破坏），副标题明示「已按连接度显示核心 N / 共 M 篇」防误读；本篇视角 BFS 深度天然裁剪、不受限；搜索与详情打开被裁笔记自动落本篇视角，无死路 | ✅ 已实现 · [v2.53](releases/v2.53/需求文档.md)（53.2，XT2 真机 nodes=150 edges=590 distinct=150/150 实证） |
+| AY-03 | 测试防线：`test_knowledge_graph.mjs` 新增 `capGlobalData` 运行时用例（截到上限 / 度数门限 / 诱导子图边 / 确定性 / 入参不可变 / 未超限原引用返回）与 711×2316 大库 `layoutCoords` 回归（坐标全有限、distinct≥700、硬夹紧跨度）；缓存复用契约（2026-12-07 卡顿修复）断言同步更新（resolveGlobalLayout 入参 full→layoutSource，锁定 capGlobalData + subsetOf(layoutSource) 接线）；临时 GraphDiag 取证代码验证后整组移除，图谱零 hilog 红线（硬约束 16）恢复全绿 | ✅ 已实现 · [v2.53](releases/v2.53/需求文档.md)（53.3，图谱套件 74/74） |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
