@@ -1835,6 +1835,17 @@ export struct GitSyncDialog {
           .padding({ top: Space.s1, bottom: Space.s1 })
           .onClick((): void => { void this.runPullAction(); })
       }
+      // v2.52：丢弃对齐直接入口——v2.47 只在拉取失败卡片露出导致用户找不到；
+      // 有可丢弃内容（未提交更改或未推送提交）时常显，result==='none' 与失败卡片入口互斥。
+      if (!this.busy && this.result === 'none' && this.trackingBranch.length > 0 &&
+        (this.statusEntryCount > 0 || (this.trackingKnown && this.aheadCount > 0))) {
+        Text('丢弃本地改动，对齐远端')
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.danger'))
+          .padding({ top: Space.s1, bottom: Space.s1 })
+          .accessibilityText('丢弃本地改动并对齐远端，破坏性操作，需二次确认')
+          .onClick((): void => { void this.runDiscardLocal(); })
+      }
       if (this.busy && this.currentStep >= 0) {
         this.ProgressSteps()
       }
