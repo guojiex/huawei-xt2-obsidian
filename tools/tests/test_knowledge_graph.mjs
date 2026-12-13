@@ -462,20 +462,20 @@ test('capGlobalData(data, cap)：超限按度数降序截前 cap 个 + 诱导子
   assert.equal(KGS.capGlobalData(data, 0), data);
 });
 
-test('dynamicGlobalCap：上限随舞台面积动态——单屏 32 / 全展开 89，clamp 到 [24, 120]（2026-12-13 验收反馈「还是太多了，不考虑单屏多屏吗」）', () => {
-  // XT2 实测舞台尺寸（vp）：验收反馈前固定 150 全屏仍太密；上限改随面积走。
-  assert.equal(KGS.dynamicGlobalCap(380, 689), 32, '单屏舞台（XT2 实测 380×689）应展示 32 个');
-  assert.equal(KGS.dynamicGlobalCap(1061.333, 671), 89, '全展开舞台（XT2 实测 1061.333×671）应展示 89 个');
+test('dynamicGlobalCap：上限随舞台面积动态——单屏 16 / 全展开 44，clamp 到 [12, 64]（2026-12-13 验收反馈「无论单屏还是三屏都太多了」二次收紧）', () => {
+  // XT2 实测舞台尺寸（vp）：首轮固定 150 → 动态 32/89 仍太密，二次验收拍板再砍半。
+  assert.equal(KGS.dynamicGlobalCap(380, 689), 16, '单屏舞台（XT2 实测 380×689）应展示 16 个');
+  assert.equal(KGS.dynamicGlobalCap(1061.333, 671), 44, '全展开舞台（XT2 实测 1061.333×671）应展示 44 个');
   // clamp：极小窗落地板、超大窗顶天花板。
-  assert.equal(KGS.dynamicGlobalCap(100, 100), Graph.globalViewNodeCapMin, '极小舞台应落地板 24');
-  assert.equal(KGS.dynamicGlobalCap(2000, 1200), Graph.globalViewNodeCap, '超大舞台应顶天花板 120');
+  assert.equal(KGS.dynamicGlobalCap(100, 100), Graph.globalViewNodeCapMin, '极小舞台应落地板 12');
+  assert.equal(KGS.dynamicGlobalCap(2000, 1200), Graph.globalViewNodeCap, '超大舞台应顶天花板 64');
   // 非法尺寸（≤0）：回落绝对上限，不清空视图。
   assert.equal(KGS.dynamicGlobalCap(0, 689), Graph.globalViewNodeCap);
   assert.equal(KGS.dynamicGlobalCap(380, 0), Graph.globalViewNodeCap);
   // token 锁定：密度预算 / 地板 / 天花板。
-  assert.equal(Graph.globalViewNodeArea, 8000);
-  assert.equal(Graph.globalViewNodeCapMin, 24);
-  assert.equal(Graph.globalViewNodeCap, 120);
+  assert.equal(Graph.globalViewNodeArea, 16000);
+  assert.equal(Graph.globalViewNodeCapMin, 12);
+  assert.equal(Graph.globalViewNodeCap, 64);
 });
 
 test('layoutCoords：大库（>bigGraphNodes）数值不爆炸——711 节点 2316 边全有限、几乎全不重叠、被硬夹紧（2026-12-13 全库同点修复）', () => {

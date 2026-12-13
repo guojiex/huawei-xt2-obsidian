@@ -393,10 +393,11 @@ export struct KnowledgeGraphPage {
       hiddenFolders: new Set<string>(this.hiddenFolders)
     };
     // 全库展示上限（2026-12-13 用户拍板「要做限制」+ 验收反馈改随屏幕动态「还是
-    // 太多了，你不考虑我是单屏还是多屏的吗」）：上限 = clamp(舞台面积 / 每节点
-    // 面积预算, 24, 120)——XT2 单屏 380×689 → 32、全展开 1061×671 → 89；超限时按
-    // 连接度保留前 N 个核心节点；先裁再筛——布局与视图同源，显隐筛选只投影缓存
-    // 坐标不重排。本篇视角 BFS 深度天然裁剪、不受限。
+    // 太多了，你不考虑我是单屏还是多屏的吗」+ 二次收紧「无论单屏还是三屏都太多
+    // 了」）：上限 = clamp(舞台面积 / 每节点面积预算, 12, 64)——XT2 单屏
+    // 380×689 → 16、全展开 1061×671 → 44；超限时按连接度保留前 N 个核心节点；
+    // 先裁再筛——布局与视图同源，显隐筛选只投影缓存坐标不重排。本篇视角 BFS
+    // 深度天然裁剪、不受限。
     const globalCap: number = KnowledgeGraphService.dynamicGlobalCap(this.stageW, this.stageH);
     const layoutSource: GraphData = this.viewFocus === 'global'
       ? KnowledgeGraphService.capGlobalData(full, globalCap)

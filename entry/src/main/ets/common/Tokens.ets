@@ -495,17 +495,18 @@ export class Graph {
   /** 大库退火位移下限（px）：单轮单节点位移上限从螺旋半径线性退火到该值。 */
   static readonly stepMin: number = 4;
   /**
-   * 全库视角展示上限（2026-12-13 用户拍板「要做限制」+ 验收反馈改随屏幕动态：
-   * 「还是太多了，你不考虑我是单屏还是多屏的吗」）：上限不是定数，
+   * 全库视角展示上限（2026-12-13 用户拍板「要做限制」+ 验收反馈改随屏幕动态
+   * 「还是太多了，你不考虑我是单屏还是多屏的吗」+ 二次验收再收紧「无论单屏
+   * 还是三屏都太多了」）：上限不是定数，
    * cap = clamp(舞台面积 / globalViewNodeArea, globalViewNodeCapMin, globalViewNodeCap)。
-   * XT2 实测舞台：单屏 380×689 → 32、全展开 1061×671 → 89。
+   * XT2 实测舞台：单屏 380×689 → 16、全展开 1061×671 → 44。
    */
   /** 动态上限的绝对天花板（超大窗口也不超过）。 */
-  static readonly globalViewNodeCap: number = 120;
+  static readonly globalViewNodeCap: number = 64;
   /** 动态上限的地板（极小窗口保底展示数）。 */
-  static readonly globalViewNodeCapMin: number = 24;
-  /** 每个节点预留的舞台面积预算（vp²），决定全库视角密度。 */
-  static readonly globalViewNodeArea: number = 8000;
+  static readonly globalViewNodeCapMin: number = 12;
+  /** 每个节点预留的舞台面积预算（vp²），决定全库视角密度：越大图越稀疏。 */
+  static readonly globalViewNodeArea: number = 16000;
   /** 碰撞分离：两节点圆心距 ≥ r1 + r2 + 20。 */
   static readonly collidePad: number = 20;
   /** 弧线边弯曲系数（原型 0.13 实测过弯，2026-12-05 验收反馈降为轻微弧线）。 */

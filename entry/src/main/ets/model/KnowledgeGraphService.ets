@@ -235,9 +235,10 @@ export class KnowledgeGraphService {
 
   /**
    * 全库视角动态展示上限（2026-12-13 验收反馈「还是太多了，你不考虑我是单屏还是
-   * 多屏的吗」）：上限随舞台面积走——cap = clamp(面积 / Graph.globalViewNodeArea,
+   * 多屏的吗」+ 二次收紧「无论单屏还是三屏都太多了」）：上限随舞台面积走——
+   * cap = clamp(面积 / Graph.globalViewNodeArea,
    * Graph.globalViewNodeCapMin, Graph.globalViewNodeCap)。XT2 实测舞台：
-   * 单屏 380×689 → 32、全展开 1061×671 → 89。舞台尺寸非法（≤0）回落绝对上限。
+   * 单屏 380×689 → 16、全展开 1061×671 → 44。舞台尺寸非法（≤0）回落绝对上限。
    * 纯函数，供 Node vm 直接测试。
    */
   static dynamicGlobalCap(stageW: number, stageH: number): number {
