@@ -692,6 +692,7 @@ test('Graph 动效常量切片：与原型数值一致（防漂移）', () => {
   assert.equal(Graph.pulseScaleFrom, 0.85);
   assert.equal(Graph.pulseScaleTo, 1.7);
   assert.equal(Graph.pulseAlphaFrom, 0.8);
+  assert.equal(Graph.pulseLoopCount, 3);
   assert.equal(Graph.replayEdgeExtraMs, 60);
   assert.equal(Graph.replayEndHoldMs, 1800);
   assert.equal(Graph.animFrameMs, 16);
@@ -797,6 +798,46 @@ test('源级：13.14 流动虚线 / 脉冲环 / 镜头飞行接线', () => {
   // 手势打断飞行：拖拽 / 捏合 / 缩放按钮 / 重置 / 缩略图跳转。
   const cancels = (pageSource.match(/this\.flyActive = false;/g) || []).length;
   assert.ok(cancels >= 7, `飞行打断点不足（期望 ≥7 处，实际 ${cancels}）`);
+});
+
+test('源级：当前笔记脉冲环限次播放，全库视角不再 16ms 永久重绘（2026-12-13 卡死修复）', () => {
+  // 背景：GraphPane 恒传 currentNotePath=activeFilePath()，全库入口（centerPath=''）下
+  // 该路径也恒在 points 中，旧实现 animTick 的 looping 因此恒真，setInterval 永不自停，
+  // 稳态每帧全量 drawGraph（全部边/节点/标题/背景），进入全库视角即卡死。
+  assert.ok(pageSource.includes('private pulseUntilTs: number = 0;'), '脉冲截止时间戳字段缺失');
+  assert.ok(/this\.pulseUntilTs = Date\.now\(\) \+ Graph\.pulsePeriodMs \* Graph\.pulseLoopCount;/.test(pageSource),
+    '每次视图落地应按 pulsePeriodMs × pulseLoopCount 重开脉冲窗口');
+  // animTick 的当前笔记保活必须带窗口条件，禁止回到无界 currentNotePath 判定。
+  assert.ok(/const currentPulsing: boolean = this\.currentNotePath\.length > 0[\s\S]*?this\.points\.has\(this\.currentNotePath\)[\s\S]*?now < this\.pulseUntilTs/.test(pageSource),
+    'animTick 必须在 pulseUntilTs 窗口内才因当前笔记保活帧驱动');
+  assert.ok(!/const looping: boolean = \(this\.selectedPath[\s\S]*?\|\| \(this\.currentNotePath\.length > 0 && this\.points\.has\(this\.currentNotePath\)\);/.test(pageSource),
+    '禁止恢复无窗口的 currentNotePath looping 判定（会让全库视角永久重绘）');
+  // drawGraph 脉冲环分支同样受窗口门控，窗口外保留静态白芯 + 色调环。
+  assert.ok(/else if \(node\.path === this\.currentNotePath[\s\S]*?this\.pulseUntilTs > 0 && now < this\.pulseUntilTs\) \{/.test(pageSource),
+    '脉冲环绘制必须受 pulseUntilTs 窗口门控');
+});
+
+test('源级：TaskPool 布局在途不误显筛选空态、不隐藏视角分段（2026-12-13 空态误显修复）', () => {
+  // 背景：applyFilters 是 async，await 布局期间 viewNoteCount 仍为初值 0，
+  // 旧实现先显示「没有符合筛选的笔记」并隐藏「全库 / 本篇」分段，布局落地后才刷出，进页闪烁。
+  assert.ok(pageSource.includes('@State private layoutPending: boolean = false;'),
+    'layoutPending 状态缺失');
+  assert.ok(/this\.layoutPending = true;/.test(pageSource), 'applyFilters 入口应置 layoutPending');
+  assert.ok(/this\.layoutPending = false;/.test(pageSource), '布局落地 / 异常路径应复位 layoutPending');
+  // StageMessage：loading 与 layoutPending 同归加载文案；筛选空态分支必须在两者之后。
+  assert.ok(/if \(this\.loading \|\| this\.layoutPending\) \{[\s\S]*?正在读取知识库…/.test(pageSource),
+    '布局在途应显「正在读取知识库…」而非筛选空态');
+  const loadingAt = pageSource.indexOf('if (this.loading || this.layoutPending)');
+  const emptyAt = pageSource.indexOf("} else if (this.viewNoteCount === 0) {");
+  assert.ok(loadingAt >= 0 && emptyAt > loadingAt, '筛选空态分支必须排在布局在途分支之后');
+  // 视角分段守卫：布局在途也保留，避免先退场再刷出。
+  assert.ok(/if \(this\.viewNoteCount > 0 \|\| this\.layoutPending\) \{[\s\S]*?this\.FocusChips\(\)/.test(pageSource),
+    'FocusChips 守卫应纳入 layoutPending');
+  // 异常路径不能让加载文案永久停留（无日志无埋点，守硬约束 16）。
+  const catchMatch = pageSource.match(/\} catch \{([\s\S]*?)\n  \}/);
+  assert.ok(catchMatch && catchMatch[1].includes('this.layoutPending = false;'),
+    'TaskPool 异常的 catch 必须复位 layoutPending');
+  assert.ok(!pageSource.includes('hilog') && !pageSource.includes('hiAppEvent'), '修复不得引入日志 / 埋点');
 });
 
 test('源级：35.5 链接方向 —— 热边出 / 反 / 双向三分类与端点对调', () => {
@@ -1342,9 +1383,10 @@ test('源级：v2.45 BarRow 内 FocusChips 仅在当前视图有可见节点时�
   const chipsAt = barBody.indexOf('this.FocusChips()');
   assert.ok(chipsAt >= 0, 'BarRow 仍应构建 FocusChips（只加条件，不删构建器）');
   // 守卫用视图节点数 viewNoteCount：空库 / 筛选致空 / 未加载（初值 0）统一退场。
-  const guard = barBody.slice(Math.max(0, chipsAt - 200), chipsAt);
-  assert.ok(/if \(this\.viewNoteCount > 0\) \{/.test(guard),
-    'FocusChips 应被 viewNoteCount > 0 的 if 守卫包裹');
+  // 2026-12-13：布局在途（layoutPending）例外保留，避免进页先退场再刷出的闪烁。
+  const guard = barBody.slice(Math.max(0, chipsAt - 260), chipsAt);
+  assert.ok(/if \(this\.viewNoteCount > 0 \|\| this\.layoutPending\) \{/.test(guard),
+    'FocusChips 应被 viewNoteCount > 0 || layoutPending 的 if 守卫包裹');
 });
 
 test('源级：v2.45 守卫口径锁定 viewNoteCount，不得改回全量数据（AX-01 防漂移）', () => {

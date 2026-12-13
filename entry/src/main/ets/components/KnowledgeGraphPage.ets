@@ -86,6 +86,12 @@ export struct KnowledgeGraphPage {
   @State private toolsOpen: boolean = false;
   @State private hoverPath: string = '';
   @State private viewNoteCount: number = 0;
+  /**
+   * 2026-12-13 空态误显修复：TaskPool 布局在途门控。布局（含全库投影 / 本篇异步布局）
+   * 未落地前 viewNoteCount 仍是上一视图（首进为 0），此时不允许出现「没有符合筛选的笔记」，
+   * 统一显示「正在读取知识库…」；视角分段也按本标记保留，避免先隐藏再刷出。
+   */
+  @State private layoutPending: boolean = false;
   @State private detailLinks: GraphLinks = { out: [], back: [] };
   @State private detailWordCount: number = 0;
   /**
@@ -169,6 +175,13 @@ export struct KnowledgeGraphPage {
   // 13.13 / 13.14 / 13.15 动效：16ms 帧驱动 + 入场 / 飞行 / 回放三组状态
   private animTimer: number = -1;
   private animT0: number = 0;
+  /**
+   * 当前笔记脉冲环截止时间戳（2026-12-13 卡顿修复）：每次视图落地后开放
+   * Graph.pulseLoopCount 个脉冲周期；超过后脉冲环停画、帧驱动对该节点不再保活。
+   * 0 = 无脉冲窗口。全库视角下 currentNotePath 恒在视图内，旧实现的无限脉冲会让
+   * 16ms 全量重绘永不自停，是全库视角进入即卡死的直接原因。
+   */
+  private pulseUntilTs: number = 0;
   private introActive: boolean = false;
   private introPlayed: boolean = false;
   private introNodeDelay: Map<string, number> = new Map<string, number>();
@@ -239,6 +252,9 @@ export struct KnowledgeGraphPage {
       folders.sort((left: string, right: string): number => left < right ? -1 : (left > right ? 1 : 0));
       this.pathToNode = byPath;
       this.legendFolders = folders;
+      // 数据先于 Canvas 首帧就绪时也先挂在途态（stage 未就绪 applyFilters 会直接 return），
+      // 由随后 onStageArea 的首次 applyFilters 复位，杜绝该时序窗口的筛选空态误显。
+      this.layoutPending = true;
       if (this.stageW > 0 && this.stageH > 0) {
         this.applyFilters(true);
       }
@@ -351,6 +367,8 @@ export struct KnowledgeGraphPage {
     if (full === null || this.stageW <= 0 || this.stageH <= 0) {
       return;
     }
+    // 2026-12-13 空态误显修复：布局在途期间显式挂起，覆盖层只显加载文案、不误显筛选空态。
+    this.layoutPending = true;
     this.cancelReplay();
     this.flyActive = false;
     const filter: GraphViewFilter = {
@@ -363,55 +381,67 @@ export struct KnowledgeGraphPage {
     const view: GraphData = KnowledgeGraphService.subsetOf(full, filter);
     const seq: number = ++this.layoutSeq;
     let points: Map<string, GraphPoint>;
-    if (this.viewFocus === 'global') {
-      // 全库视角：全量力导向布局只算一次并缓存；纯显隐筛选只投影缓存坐标（O(n)），
-      // 不再每次重跑 O(n²) 布局，也不再向 TaskPool 堆积重复任务（2026-12-07 性能修复）。
-      points = KnowledgeGraphService.projectPoints(await this.resolveGlobalLayout(full),
-        view.nodes, this.stageW / 2, this.stageH / 2);
-    } else {
-      // 本篇视角是真 BFS 裁剪（图结构变化），仍按子集异步布局。
-      // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝。
-      const nodeInputs: GraphLayoutNodeInput[] = [];
-      for (let i = 0; i < view.nodes.length; i++) {
-        const node: GraphNode = view.nodes[i];
-        nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
+    try {
+      if (this.viewFocus === 'global') {
+        // 全库视角：全量力导向布局只算一次并缓存；纯显隐筛选只投影缓存坐标（O(n)），
+        // 不再每次重跑 O(n²) 布局，也不再向 TaskPool 堆积重复任务（2026-12-07 性能修复）。
+        points = KnowledgeGraphService.projectPoints(await this.resolveGlobalLayout(full),
+          view.nodes, this.stageW / 2, this.stageH / 2);
+      } else {
+        // 本篇视角是真 BFS 裁剪（图结构变化），仍按子集异步布局。
+        // TaskPool 只收无代理的纯数组 DTO（2026-12-13 空图修复），在此逐字段浅拷贝。
+        const nodeInputs: GraphLayoutNodeInput[] = [];
+        for (let i = 0; i < view.nodes.length; i++) {
+          const node: GraphNode = view.nodes[i];
+          nodeInputs.push({ path: node.path, degree: node.degree, toneIndex: node.toneIndex });
+        }
+        const edgeInputs: GraphLayoutEdgeInput[] = [];
+        for (let i = 0; i < view.edges.length; i++) {
+          const edge: GraphEdge = view.edges[i];
+          edgeInputs.push({ source: edge.source, target: edge.target });
+        }
+        points = await computeGraphLayoutAsync(nodeInputs, edgeInputs,
+          this.stageW, this.stageH, this.cosmos);
       }
-      const edgeInputs: GraphLayoutEdgeInput[] = [];
-      for (let i = 0; i < view.edges.length; i++) {
-        const edge: GraphEdge = view.edges[i];
-        edgeInputs.push({ source: edge.source, target: edge.target });
+      if (seq !== this.layoutSeq || this.disposed) {
+        // 被更新的一次调用取代 / 页面已销毁：挂起态由最新调用或 aboutToDisappear 收尾，这里直接丢弃。
+        return;
       }
-      points = await computeGraphLayoutAsync(nodeInputs, edgeInputs,
-        this.stageW, this.stageH, this.cosmos);
-    }
-    if (seq !== this.layoutSeq || this.disposed) {
-      return;
-    }
-    this.viewData = view;
-    this.points = points;
-    // 2026-12-10 卡顿修复：边集随视图变化，方向符号缓存整表失效（key 稳定可重算）。
-    this.edgeBendSign.clear();
-    KnowledgeGraphService.fitToViewport(this.points, view.nodes, this.stageW, this.stageH, this.cosmos);
-    this.applyZoom(1);
-    this.panX = 0;
-    this.panY = 0;
-    this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
-    this.smallLibrary = KnowledgeGraphService.showAllLabels(view.nodes);
-    this.viewNoteCount = view.nodes.length;
-    // 35.3：星座标签按新视图重算；视图变化后旧聚焦若已不在分组内则清空。
-    this.clusterLabels = KnowledgeGraphService.clusterLabelsOf(view.nodes, this.points);
-    if (this.graphFolderFocus.length > 0
-      && this.clusterLabels.find((label: GraphClusterLabel): boolean =>
-        label.folder === this.graphFolderFocus) === undefined) {
-      this.graphFolderFocus = '';
-    }
-    if (intro && !this.reduceMotion && view.nodes.length > 0) {
-      this.startIntro();
-    } else {
-      if (intro) {
-        this.introPlayed = true;
+      this.viewData = view;
+      this.points = points;
+      // 2026-12-10 卡顿修复：边集随视图变化，方向符号缓存整表失效（key 稳定可重算）。
+      this.edgeBendSign.clear();
+      KnowledgeGraphService.fitToViewport(this.points, view.nodes, this.stageW, this.stageH, this.cosmos);
+      this.applyZoom(1);
+      this.panX = 0;
+      this.panY = 0;
+      this.labelCut = KnowledgeGraphService.labelCutOf(view.nodes);
+      this.smallLibrary = KnowledgeGraphService.showAllLabels(view.nodes);
+      this.viewNoteCount = view.nodes.length;
+      // 35.3：星座标签按新视图重算；视图变化后旧聚焦若已不在分组内则清空。
+      this.clusterLabels = KnowledgeGraphService.clusterLabelsOf(view.nodes, this.points);
+      if (this.graphFolderFocus.length > 0
+        && this.clusterLabels.find((label: GraphClusterLabel): boolean =>
+          label.folder === this.graphFolderFocus) === undefined) {
+        this.graphFolderFocus = '';
       }
-      this.requestDraw(true);
+      // 2026-12-13 卡顿修复：脉冲环随每次视图落地重新开窗，限播 Graph.pulseLoopCount 轮后自停。
+      this.pulseUntilTs = Date.now() + Graph.pulsePeriodMs * Graph.pulseLoopCount;
+      this.layoutPending = false;
+      if (intro && !this.reduceMotion && view.nodes.length > 0) {
+        this.startIntro();
+      } else {
+        if (intro) {
+          this.introPlayed = true;
+        }
+        this.requestDraw(true);
+      }
+    } catch {
+      // TaskPool 异常（派发失败 / 序列化拒绝等）：复位挂起态，避免加载文案永久停留；
+      // 旧视图（若有）保持可见，不写日志不埋点（硬约束 16）。
+      if (seq === this.layoutSeq && !this.disposed) {
+        this.layoutPending = false;
+      }
     }
   }
 
@@ -588,21 +618,27 @@ export struct KnowledgeGraphPage {
     this.ensureTicker();
   }
 
-  /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线与脉冲环持续重绘；
+  /** 帧驱动（~16ms）：入场 / 飞行 / 回放一次性推进；选中流动虚线持续重绘；
+   * 当前笔记脉冲环只在 pulseUntilTs 窗口内保活（2026-12-13 限次修复，播完即停）；
    * 手势 / 查找 / 选项的置脏请求在帧内合并消费（一帧最多一次全量重绘），空闲即停。 */
   private animTick(): void {
     if (this.disposed) {
       this.stopTicker();
       return;
     }
+    const now: number = Date.now();
     const animating: boolean = this.introActive || this.flyActive || this.replayActive;
+    // 全库视角下 currentNotePath 恒在视图内：无限脉冲会让该分支恒真、16ms 全量重绘永不自停，
+    // 表现为进入全库视角即卡死（2026-12-13）。脉冲限窗后窗口外不再驱动帧循环。
+    const currentPulsing: boolean = this.currentNotePath.length > 0
+      && this.points.has(this.currentNotePath)
+      && (this.pulseUntilTs > 0 && now < this.pulseUntilTs);
     const looping: boolean = (this.selectedPath.length > 0 && this.points.has(this.selectedPath))
-      || (this.currentNotePath.length > 0 && this.points.has(this.currentNotePath));
+      || currentPulsing;
     if (!animating && !looping && !this.drawDirty) {
       this.stopTicker();
       return;
     }
-    const now: number = Date.now();
     if (this.introActive && now - this.animT0 >= this.introTotalMs) {
       this.introActive = false;
     }
@@ -1309,8 +1345,10 @@ export struct KnowledgeGraphPage {
         ctx.beginPath();
         ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (node.path === this.currentNotePath) {
-        // 13.14：当前笔记 = 无限脉冲环（2.4s ease-out，scale .85→1.7，alpha .8→0）。
+      } else if (node.path === this.currentNotePath
+        && this.pulseUntilTs > 0 && now < this.pulseUntilTs) {
+        // 13.14：当前笔记脉冲环（2.4s ease-out，scale .85→1.7，alpha .8→0）。
+        // 2026-12-13 卡顿修复：限播 Graph.pulseLoopCount 轮，窗口外只保留白芯 + 色调环静态态。
         const phase: number = (now % Graph.pulsePeriodMs) / Graph.pulsePeriodMs;
         const pe: number = KnowledgeGraphService.easeOutAt(phase);
         ctx.globalAlpha = alpha * Graph.pulseAlphaFrom * (1 - pe);
@@ -1929,8 +1967,10 @@ export struct KnowledgeGraphPage {
       // v2.45：当前视图一篇可见笔记都没有时（库本身为空、显示筛选筛空、加载 / 失败未出数据），
       // 「全库 / 本篇」分段零可操作差异，整体退场；有可见节点即恢复。
       // 与空态分支同用视图节点数 viewNoteCount（每次重算同步，初值 0 覆盖未加载态）。
+      // 2026-12-13 空态误显修复：TaskPool 布局在途（layoutPending）也保留分段，
+      // 避免进页先退场、布局落地后再刷出的闪烁。
       // 恢复路径不受影响：空态文案区的「重置显示筛选」与文件夹图例仍可把节点筛回来。
-      if (this.viewNoteCount > 0) {
+      if (this.viewNoteCount > 0 || this.layoutPending) {
         this.FocusChips()
       }
       if (!this.singleScreen) {
@@ -2003,7 +2043,9 @@ export struct KnowledgeGraphPage {
   @Builder
   StageMessage() {
     Column() {
-      if (this.loading) {
+      // 2026-12-13 空态误显修复：loading（等快照）与 layoutPending（等 TaskPool 布局）
+      // 同显加载文案；此前布局在途时 viewNoteCount=0 会先闪一帧「没有符合筛选的笔记」。
+      if (this.loading || this.layoutPending) {
         Text('正在读取知识库…')
           .fontSize(FontSize.body3)
           .fontColor(this.uiMuted())

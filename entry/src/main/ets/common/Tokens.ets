@@ -688,11 +688,17 @@ export class Graph {
   static readonly dirBackDashOff: number = 0.03;
   static readonly dirBackOffset: number = 0.031;
   static readonly dirBackAlpha: number = 0.8;
-  /** 当前笔记脉冲环（graph-pulse：scale .85→1.7、opacity .8→0、2.4s ease-out 循环）。 */
+  /**
+   * 当前笔记脉冲环（graph-pulse：scale .85→1.7、opacity .8→0、2.4s ease-out）。
+   * 2026-12-13 卡顿修复：由无限循环改为入场后限次播放 pulseLoopCount 轮，
+   * 播完帧驱动自停，不再让全库视角 16ms 全量重绘永久占用主线程。
+   */
   static readonly pulsePeriodMs: number = 2400;
   static readonly pulseScaleFrom: number = 0.85;
   static readonly pulseScaleTo: number = 1.7;
   static readonly pulseAlphaFrom: number = 0.8;
+  /** 每次视图落地后当前笔记脉冲环播放轮数（3 轮 = 7.2s），结束后只保留静态白芯 + 色调环。 */
+  static readonly pulseLoopCount: number = 3;
   /** 生长回放：每篇 170ms、边延迟加 60ms、完成角标 1800ms 后隐藏。 */
   static readonly replayStaggerMs: number = 170;
   static readonly replayEdgeExtraMs: number = 60;
