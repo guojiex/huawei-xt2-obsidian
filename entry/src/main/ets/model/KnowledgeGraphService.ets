@@ -202,6 +202,38 @@ export class KnowledgeGraphService {
   }
 
   /**
+   * 全库展示上限（2026-12-13 用户拍板「要做限制」，711 节点 / 2316 边全画不可读）：
+   * 节点数超过 Graph.globalViewNodeCap 时按度数降序（同度按路径升序，确定性）
+   * 保留前 N 个节点，边取两端都保留的诱导子图；mtimes 共享引用（只读排序依据）。
+   * 未超限原样返回同一引用。纯函数无副作用，供 Node vm 直接测试。
+   */
+  static capGlobalData(data: GraphData): GraphData {
+    const cap: number = Graph.globalViewNodeCap;
+    if (data.nodes.length <= cap) {
+      return data;
+    }
+    const ordered: GraphNode[] = data.nodes.slice().sort((a: GraphNode, b: GraphNode): number => {
+      if (a.degree !== b.degree) {
+        return b.degree - a.degree;
+      }
+      return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0);
+    });
+    const nodes: GraphNode[] = ordered.slice(0, cap);
+    const kept: Set<string> = new Set<string>();
+    for (let i = 0; i < nodes.length; i++) {
+      kept.add(nodes[i].path);
+    }
+    const edges: GraphEdge[] = [];
+    for (let i = 0; i < data.edges.length; i++) {
+      const edge: GraphEdge = data.edges[i];
+      if (kept.has(edge.source) && kept.has(edge.target)) {
+        edges.push({ source: edge.source, target: edge.target });
+      }
+    }
+    return { nodes: nodes, edges: edges, mtimes: data.mtimes };
+  }
+
+  /**
    * 13.5 / 13.6：本篇 = 以中心做 BFS，只留深度 ≤ depth 的节点与两端都在内的边
    * （真裁剪重新布局，不是镜头拉近）；再叠加文件夹隐藏与孤立开关。
    */
@@ -505,22 +537,39 @@ export class KnowledgeGraphService {
     const points: GraphLayoutPoint[] = [];
     const radii: number[] = [];
     const indexOf: Map<string, number> = new Map<string, number>();
+    // 大库自适应（冻屏修复）：n > bigGraphNodes 时 400 轮 O(n²) 单次可达 7s+，收敛迭代轮数。
+    const big: boolean = count > Graph.bigGraphNodes;
+    // 大库爆炸修复（2026-12-13，真机 711 节点 / 2316 边实测坐标发散到 1e+37）：
+    // 旧 60px 初始圆环在大库下节点间距 <1px，斥力（repulsion/d²，d 钳 8）单轮冲量
+    // 上千 × 数百邻居且速度无上限，弹簧力又 ∝ 距离，数值雪崩后 fitToViewport 把全部
+    // 节点压回同一点。修复：大库初始位置向日葵螺旋摊开、单轮位移退火封顶、坐标硬
+    // 夹紧在舞台中心 ± 2×舞台跨度内；小库（≤ bigGraphNodes）路径保持原样不变。
+    const spreadR: number = Math.min(width, height) * Graph.layoutSpreadRatio;
     for (let i = 0; i < count; i++) {
       const node: GraphLayoutNodeInput = nodes[i];
       const hash: number = KnowledgeGraphService.hashOf(node.path);
-      const angle: number = (i / count) * Math.PI * 2 + (hash % 7 - 3) * 0.02;
-      points.push({
-        x: width / 2 + Math.cos(angle) * 60,
-        y: height / 2 + Math.sin(angle) * 60,
-        vx: 0,
-        vy: 0
-      });
+      const jitter: number = (hash % 7 - 3) * 0.02;
+      let x0: number;
+      let y0: number;
+      if (big) {
+        const r: number = spreadR * Math.sqrt((i + 1) / count);
+        const angle: number = i * 2.399963 + jitter;
+        x0 = width / 2 + Math.cos(angle) * r;
+        y0 = height / 2 + Math.sin(angle) * r;
+      } else {
+        const angle: number = (i / count) * Math.PI * 2 + jitter;
+        x0 = width / 2 + Math.cos(angle) * 60;
+        y0 = height / 2 + Math.sin(angle) * 60;
+      }
+      points.push({ x: x0, y: y0, vx: 0, vy: 0 });
       radii.push(KnowledgeGraphService.nodeRadiusOf(node.degree, cosmos));
       indexOf.set(node.path, i);
     }
-    // 大库自适应（冻屏修复）：n > bigGraphNodes 时 400 轮 O(n²) 单次可达 7s+，收敛迭代轮数。
-    const maxIter: number = count > Graph.bigGraphNodes ? Graph.bigGraphIterations : Graph.iterations;
+    const maxIter: number = big ? Graph.bigGraphIterations : Graph.iterations;
+    const boundSpan: number = Math.max(width, height) * 2;
     for (let iteration = 0; iteration < maxIter; iteration++) {
+      const maxStep: number = Graph.stepMin + (spreadR - Graph.stepMin)
+        * (1 - iteration / maxIter);
       for (let i = 0; i < count; i++) {
         for (let j = i + 1; j < count; j++) {
           const a: GraphLayoutPoint = points[i];
@@ -560,8 +609,27 @@ export class KnowledgeGraphService {
         const p: GraphLayoutPoint = points[i];
         p.vx += (width / 2 - p.x) * Graph.gravity;
         p.vy += (height / 2 - p.y) * Graph.gravity;
+        if (big) {
+          const speed: number = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+          if (speed > maxStep) {
+            p.vx = p.vx / speed * maxStep;
+            p.vy = p.vy / speed * maxStep;
+          }
+        }
         p.x += p.vx;
         p.y += p.vy;
+        if (big) {
+          if (p.x < width / 2 - boundSpan) {
+            p.x = width / 2 - boundSpan;
+          } else if (p.x > width / 2 + boundSpan) {
+            p.x = width / 2 + boundSpan;
+          }
+          if (p.y < height / 2 - boundSpan) {
+            p.y = height / 2 - boundSpan;
+          } else if (p.y > height / 2 + boundSpan) {
+            p.y = height / 2 + boundSpan;
+          }
+        }
         p.vx *= Graph.damping;
         p.vy *= Graph.damping;
       }

@@ -415,6 +415,86 @@ test('layoutCoords：纯数组内核与 layout 坐标逐点等价（TaskPool DTO
   assert.equal(KGS.layoutCoords([], [], 800, 600, true).length, 0);
 });
 
+test('capGlobalData：超限按度数降序截前 N + 诱导子图边，未超限原样返回（2026-12-13 全库展示上限）', () => {
+  // 200 节点星形：中心度 199、叶子度 1（同度按路径升序打破平级，确定性裁剪）。
+  const files = [];
+  for (let i = 0; i < 200; i++) {
+    files.push(`c/n${String(i).padStart(3, '0')}.md`);
+  }
+  const starEdges = [];
+  for (let i = 1; i < 200; i++) {
+    starEdges.push({ source: files[0], target: files[i] });
+  }
+  const data = KGS.buildData(files, starEdges);
+  assert.equal(data.nodes.length, 200);
+  const capped = KGS.capGlobalData(data);
+  assert.equal(capped.nodes.length, Graph.globalViewNodeCap, '超限必须截到上限值');
+  const keptPaths = new Set(capped.nodes.map((n) => n.path));
+  assert.ok(keptPaths.has(files[0]), '最高度节点（中心）必须保留');
+  assert.ok(!keptPaths.has(files[199]), '同度且路径排序最后的节点应被裁');
+  // 度数门限：保留集最小度 ≥ 被裁集最大度。
+  let keptMin = Infinity;
+  for (const n of capped.nodes) {
+    keptMin = Math.min(keptMin, n.degree);
+  }
+  let cutMax = -1;
+  for (const n of data.nodes) {
+    if (!keptPaths.has(n.path)) {
+      cutMax = Math.max(cutMax, n.degree);
+    }
+  }
+  assert.ok(keptMin >= cutMax, `度数门限破坏：保留最小 ${keptMin} < 裁掉最大 ${cutMax}`);
+  // 边是诱导子图：两端都必须在保留集内。
+  for (const e of capped.edges) {
+    assert.ok(keptPaths.has(e.source) && keptPaths.has(e.target), '诱导子图边泄漏到被裁节点');
+  }
+  // 确定性：两次裁剪路径序列一致；入参不被修改。
+  const again = KGS.capGlobalData(data);
+  assert.deepEqual(
+    capped.nodes.map((n) => n.path),
+    again.nodes.map((n) => n.path));
+  assert.equal(data.nodes.length, 200, '入参 nodes 不得被就地修改');
+  assert.equal(data.edges.length, 199, '入参 edges 不得被就地修改');
+  // 未超限：原样返回同一引用（小库零开销）。
+  const small = KGS.buildData(LAYOUT_FILES, LAYOUT_EDGES);
+  assert.equal(KGS.capGlobalData(small), small);
+});
+
+test('layoutCoords：大库（>bigGraphNodes）数值不爆炸——711 节点 2316 边全有限、几乎全不重叠、被硬夹紧（2026-12-13 全库同点修复）', () => {
+  // 2026-12-13 XT2 真机事故复现场景：用户库 711 篇 / 2316 条链接，修复前布局坐标
+  // 数值发散到 1e+37（6 节点粘死同点），fitToViewport 把爆炸坐标压回一点、
+  // 全库 711 节点只剩 8 个位置。修复 = 大库分支螺旋初始化 + 单轮位移退火封顶 +
+  // 坐标硬夹紧（详见 v2.53 需求文档 53.1）。
+  const nodeInputs = [];
+  for (let i = 0; i < 711; i++) {
+    nodeInputs.push({ path: `vault/f${i % 5}/note_${i}.md`, degree: 0, toneIndex: i % 9 });
+  }
+  const edgeInputs = [];
+  for (let i = 0; i < 2316; i++) {
+    const a = i % 711;
+    const b = (i * 7 + 3) % 711;
+    if (a !== b) {
+      edgeInputs.push({ source: nodeInputs[a].path, target: nodeInputs[b].path });
+      nodeInputs[a].degree++;
+      nodeInputs[b].degree++;
+    }
+  }
+  const coords = KGS.layoutCoords(nodeInputs, edgeInputs, 1061, 671, true);
+  assert.equal(coords.length, 711);
+  const distinct = new Set();
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (const c of coords) {
+    assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y), '坐标必须有限（数值爆炸回归）');
+    distinct.add(`${c.x.toFixed(1)},${c.y.toFixed(1)}`);
+    minX = Math.min(minX, c.x);
+    maxX = Math.max(maxX, c.x);
+  }
+  assert.ok(distinct.size >= 700, `大库原始坐标应几乎全不重叠（实际 distinct=${distinct.size}/711）`);
+  assert.ok(maxX - minX <= 4 * Math.max(1061, 671) + 1,
+    `坐标必须被硬夹紧在舞台中心 ±2×舞台跨度内（实际 X 跨度=${maxX - minX}）`);
+});
+
 test('fitToViewport：就地改写，全部坐标落进 pad 留白后的可视区', () => {
   const data = KGS.buildData(LAYOUT_FILES, LAYOUT_EDGES);
   const points = KGS.layout(data, 800, 600, true);
@@ -736,8 +816,14 @@ test('源级：全库 filter 复用全量布局缓存，不再每次重跑 O(n²
     '在途布局去重字段缺失');
   assert.ok(pageSource.includes('private async resolveGlobalLayout(full: GraphData)'),
     '全量布局缓存 / 去重解析方法缺失');
-  assert.ok(/if \(this\.viewFocus === 'global'\) \{[\s\S]*?this\.resolveGlobalLayout\(full\)/.test(pageSource),
+  // 2026-12-13 全库展示上限：缓存布局的入参从全量 full 改为裁剪后的 layoutSource
+  // （先 capGlobalData 再筛），保证布局与视图同源——projectPoints 不 miss。
+  assert.ok(/if \(this\.viewFocus === 'global'\) \{[\s\S]*?this\.resolveGlobalLayout\(layoutSource\)/.test(pageSource),
     '全库视角必须经 resolveGlobalLayout 复用缓存，而非重新布局');
+  assert.ok(pageSource.includes('KnowledgeGraphService.capGlobalData(full)'),
+    '全库视角必须先经 capGlobalData 按连接度裁剪（用户拍板「要做限制」）');
+  assert.ok(pageSource.includes('subsetOf(layoutSource, filter)'),
+    '视图裁剪必须与布局同源（layoutSource），防 projectPoints miss 回落中心');
   assert.ok(pageSource.includes('KnowledgeGraphService.projectPoints('),
     '全库筛选未走 projectPoints 坐标投影');
   // 缓存只在 resolveGlobalLayout 内赋值一次（字段声明的 = null 带类型注解，不计），

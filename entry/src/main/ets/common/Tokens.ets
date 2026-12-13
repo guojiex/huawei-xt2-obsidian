@@ -485,6 +485,21 @@ export class Graph {
   /** 大库自适应（2026-12-06 冻屏修复）：节点数超过 bigGraphNodes 时迭代收敛到 bigGraphIterations。 */
   static readonly bigGraphNodes: number = 150;
   static readonly bigGraphIterations: number = 60;
+  /**
+   * 大库布局爆炸修复（2026-12-13，真机 711 节点 / 2316 边实测坐标发散到 1e+37，
+   * fitToViewport 反把全库压回同点）：旧 60px 初始圆环在大库下节点间距 <1px，
+   * 斥力单轮冲量巨大且速度无上限。大库初始位置改为向日葵螺旋摊开，半径如下。
+   */
+  /** 大库初始向日葵螺旋半径 = min(舞台宽, 高) × 该值。 */
+  static readonly layoutSpreadRatio: number = 0.4;
+  /** 大库退火位移下限（px）：单轮单节点位移上限从螺旋半径线性退火到该值。 */
+  static readonly stepMin: number = 4;
+  /**
+   * 全库视角展示上限（2026-12-13 用户拍板「要做限制」）：711 节点 / 2316 边全画在
+   * ~1061×671 画布不可读。超过该数按连接度保留前 N 个核心节点（度数降序、路径
+   * 升序确定性排序），边取诱导子图；本篇视角 BFS 深度天然裁剪、不受限。
+   */
+  static readonly globalViewNodeCap: number = 150;
   /** 碰撞分离：两节点圆心距 ≥ r1 + r2 + 20。 */
   static readonly collidePad: number = 20;
   /** 弧线边弯曲系数（原型 0.13 实测过弯，2026-12-05 验收反馈降为轻微弧线）。 */

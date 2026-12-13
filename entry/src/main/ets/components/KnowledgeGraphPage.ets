@@ -86,6 +86,10 @@ export struct KnowledgeGraphPage {
   @State private toolsOpen: boolean = false;
   @State private hoverPath: string = '';
   @State private viewNoteCount: number = 0;
+  /** 全库展示上限（2026-12-13）是否生效：超限被 capGlobalData 裁剪时副标题明示核心子集。 */
+  @State private globalCapped: boolean = false;
+  /** 全库笔记总数（未裁剪），供副标题「核心 N / 共 M 篇」。 */
+  @State private globalTotal: number = 0;
   /**
    * 2026-12-13 空态误显修复：TaskPool 布局在途门控。布局（含全库投影 / 本篇异步布局）
    * 未落地前 viewNoteCount 仍是上一视图（首进为 0），此时不允许出现「没有符合筛选的笔记」，
@@ -326,8 +330,14 @@ export struct KnowledgeGraphPage {
     }
     const noteCount: number = full === null ? 0 : full.nodes.length;
     const edgeCount: number = full === null ? 0 : full.edges.length;
-    return this.vaultName + ' · ' + noteCount.toString() + ' 篇笔记 · '
+    let text: string = this.vaultName + ' · ' + noteCount.toString() + ' 篇笔记 · '
       + edgeCount.toString() + ' 条链接';
+    if (this.globalCapped) {
+      // 全库展示上限（2026-12-13）：明示核心子集，避免误以为全库只有这些笔记。
+      text += ' · 已按连接度显示核心 ' + this.viewNoteCount.toString()
+        + ' / ' + this.globalTotal.toString() + ' 篇';
+    }
+    return text;
   }
 
   /** 图谱固定深色面板（星图 / 简洁外观的浮层统一色）。 */
@@ -378,14 +388,23 @@ export struct KnowledgeGraphPage {
       showOrphans: this.showOrphans,
       hiddenFolders: new Set<string>(this.hiddenFolders)
     };
-    const view: GraphData = KnowledgeGraphService.subsetOf(full, filter);
+    // 全库展示上限（2026-12-13 用户拍板「要做限制」）：711 节点全画不可读，超限时按
+    // 连接度保留前 Graph.globalViewNodeCap 个核心节点；先裁再筛——布局与视图同源，
+    // 显隐筛选只投影缓存坐标不重排。本篇视角 BFS 深度天然裁剪、不受限。
+    const layoutSource: GraphData = this.viewFocus === 'global'
+      ? KnowledgeGraphService.capGlobalData(full)
+      : full;
+    this.globalCapped = layoutSource.nodes.length < full.nodes.length;
+    this.globalTotal = full.nodes.length;
+    const view: GraphData = KnowledgeGraphService.subsetOf(layoutSource, filter);
     const seq: number = ++this.layoutSeq;
     let points: Map<string, GraphPoint>;
     try {
       if (this.viewFocus === 'global') {
         // 全库视角：全量力导向布局只算一次并缓存；纯显隐筛选只投影缓存坐标（O(n)），
         // 不再每次重跑 O(n²) 布局，也不再向 TaskPool 堆积重复任务（2026-12-07 性能修复）。
-        points = KnowledgeGraphService.projectPoints(await this.resolveGlobalLayout(full),
+        const cachedLayout: Map<string, GraphPoint> = await this.resolveGlobalLayout(layoutSource);
+        points = KnowledgeGraphService.projectPoints(cachedLayout,
           view.nodes, this.stageW / 2, this.stageH / 2);
       } else {
         // 本篇视角是真 BFS 裁剪（图结构变化），仍按子集异步布局。
