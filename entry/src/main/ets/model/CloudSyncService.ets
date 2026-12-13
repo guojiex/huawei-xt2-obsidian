@@ -13,7 +13,7 @@
  * 路径文本与字数；任何 hilog / 埋点都不得由本层携带内容字段。
  */
 import { CloudSyncSnapshot, CloudSyncEvent, initialCloudSyncSnapshot, reduceCloudSyncEvent, cloudSyncStartedEvent, cloudSyncSucceededEvent, cloudSyncFailedEvent, cloudFileNeedsCache, canTriggerFileSync, canStartCloudCache, CLOUD_SYNC_MIN_INTERVAL_MS, CLOUD_CACHE_MAX_CONCURRENT, CLOUD_ERR_CLOUD_NOT_READY, CLOUD_ERR_NETWORK_UNAVAILABLE, CLOUD_ERR_LOW_BATTERY } from './CloudSyncState';
-import { CloudManifestData, CloudDiscoveryPlan, emptyCloudManifest, newCloudManifestEntry, parseCloudManifest, stringifyCloudManifest, upsertCloudEntry, markCloudEntryTombstone, planCloudDiscovery } from './CloudManifest';
+import { CloudManifestData, CloudDiscoveryPlan, CloudDiscoveryLocalEntry, emptyCloudManifest, newCloudManifestEntry, parseCloudManifest, stringifyCloudManifest, upsertCloudEntry, markCloudEntryTombstone, planCloudDiscovery } from './CloudManifest';
 
 /* ------------------------------------------------------------------------- */
 /* 依赖注入端口（命名接口；设备层 CloudSyncDevice.ets 显式 implements）        */
@@ -275,11 +275,13 @@ export class CloudSyncService {
    * 扫描云目录 manifest 并产出跨设备发现的登记计划（不直接改注册表）。
    * 云端无清单（null）或清单损坏（parse 返 null）都安全退化为空计划，
    * 由调用方决定是否插入 / 摘除本地注册表条目。
+   * v2.51 · 51.4：输入为本地条目摘要（id + rootKind），发现状态机只作用于
+   * 本地云条目；同 id 非云条目进 conflicted 提示态，tombstone 不误摘非云条目。
    */
-  async discoverCloudVaults(registeredIds: string[]): Promise<CloudDiscoveryPlan> {
+  async discoverCloudVaults(localEntries: CloudDiscoveryLocalEntry[]): Promise<CloudDiscoveryPlan> {
     const text: string | null = await this.manifestPort.readManifest();
     const manifest: CloudManifestData | null = text === null ? null : parseCloudManifest(text);
-    return planCloudDiscovery(manifest, registeredIds);
+    return planCloudDiscovery(manifest, localEntries);
   }
 
   /**

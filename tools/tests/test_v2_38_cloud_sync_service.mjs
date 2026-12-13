@@ -323,18 +323,20 @@ test('并发闸：在途达 10 后第 11 个排队，有完成后才放行，最
 
 test('discoverCloudVaults：无清单（null）给全空计划不报错', async () => {
   const { service } = makeService();
-  const plan = await service.discoverCloudVaults(['local-1']);
-  assert.deepEqual(plain(plan), { toRegister: [], alreadyRegistered: [], tombstoned: [] });
+  const plan = await service.discoverCloudVaults([{ id: 'local-1', rootKind: 'cloud' }]);
+  assert.deepEqual(plain(plan),
+    { toRegister: [], alreadyRegistered: [], tombstoned: [], conflicted: [] });
 });
 
 test('discoverCloudVaults：损坏清单安全退化为空计划，不拖垮发现链路', async () => {
   const manifestPort = fakeManifestStore('{broken json');
   const { service } = makeService({ manifestPort });
   const plan = await service.discoverCloudVaults([]);
-  assert.deepEqual(plain(plan), { toRegister: [], alreadyRegistered: [], tombstoned: [] });
+  assert.deepEqual(plain(plan),
+    { toRegister: [], alreadyRegistered: [], tombstoned: [], conflicted: [] });
 });
 
-test('discoverCloudVaults：云端有效条目按本地登记情况三分类', async () => {
+test('discoverCloudVaults：云端有效条目按本地云条目登记情况三分类', async () => {
   const clock = fakeClock();
   // 先造一份含 new/known/gone(tombstone) 的清单文本
   const seedStore = fakeManifestStore();
@@ -347,10 +349,15 @@ test('discoverCloudVaults：云端有效条目按本地登记情况三分类', a
 
   const manifestPort = fakeManifestStore(text);
   const { service } = makeService({ clock, manifestPort });
-  const plan = await service.discoverCloudVaults(['known', 'gone', 'local-only']);
+  const plan = await service.discoverCloudVaults([
+    { id: 'known', rootKind: 'cloud' },
+    { id: 'gone', rootKind: 'cloud' },
+    { id: 'local-only', rootKind: 'sandbox' }
+  ]);
   assert.deepEqual(plain(plan.toRegister), ['new1']);
   assert.deepEqual(plain(plan.alreadyRegistered), ['known']);
   assert.deepEqual(plain(plan.tombstoned), ['gone']);
+  assert.deepEqual(plain(plan.conflicted), []);
 });
 
 test('recordCloudVault：从空清单读-改-写，落盘文本可往返且只含库级元数据', async () => {

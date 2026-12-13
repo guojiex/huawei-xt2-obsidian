@@ -260,46 +260,84 @@ function collectKeys(entries: Record<string, CloudManifestEntry>, out: Set<strin
 }
 
 /**
+ * 发现状态机唯一作用的本地存储根类型（v2.51 · 51.4）。
+ * 值同 CloudFeature.CLOUD_ROOT_KIND；本文件保持零 import（node vm 测试剥掉 import 行），
+ * 故按既有 'vaults' 字面量双写先例在此独立定义并交叉引用。
+ */
+const CLOUD_DISCOVERY_ROOT_KIND: string = 'cloud';
+
+/** 发现状态机可见的本地注册表条目摘要：id + 存储根类型（v2.51 · 51.4）。 */
+export interface CloudDiscoveryLocalEntry {
+  /** 本地注册表条目 id（与 manifest 条目 id 同一命名空间）。 */
+  id: string;
+  /** 该条目的存储根类型（'sandbox' | 'external' | 'cloud'，值域同 VaultEntry.rootKind）。 */
+  rootKind: string;
+}
+
+/**
  * 跨设备发现的幂等登记决策（纯函数，设备层扫到 manifest 后据此改本地 preferences）。
  *
+ * v2.51 · 51.4 起 rootKind 感知，修复 v2.38 的 id 盲匹配两缺陷：
+ * · 缺陷①（阻断发现）：同 id 本机条目被算作 alreadyRegistered 而吞掉云库发现——
+ *   全新安装默认库就叫「我的笔记」，A 机迁云后 B 机永远看不到。现在同 id 但本地为
+ *   **非云**条目时输出 conflicted 提示态（不自动登记、不覆盖），UI 引导先把本机
+ *   同名库改名（改名 = 换 id 既有链路）再重试发现。
+ * · 缺陷②（误摘数据）：tombstone 按 id 盲匹配会摘掉对端毫不相干的同名本机库——
+ *   现在摘除只作用于本地 rootKind='cloud' 条目，非云条目一律忽略。
+ *
  * @param manifest 从云目录解析出的清单（null = 云端还没有清单）
- * @param registeredIds 本地注册表已登记的库 id 集合
- * @returns 三个 id 列表：toRegister 有效且本地没有→插入；
- *          alreadyRegistered 有效且本地已有→跳过；tombstoned 已删→如本地有则摘除。
+ * @param localEntries 本地注册表条目摘要（id + rootKind）
+ * @returns 四个 id 列表：toRegister / alreadyRegistered / tombstoned / conflicted。
  */
 export function planCloudDiscovery(manifest: CloudManifestData | null,
-  registeredIds: string[]): CloudDiscoveryPlan {
-  const registered: Set<string> = new Set<string>(registeredIds);
+  localEntries: CloudDiscoveryLocalEntry[]): CloudDiscoveryPlan {
+  const cloudLocal: Set<string> = new Set<string>();
+  const nonCloudLocal: Set<string> = new Set<string>();
+  for (let i = 0; i < localEntries.length; i++) {
+    const local: CloudDiscoveryLocalEntry = localEntries[i];
+    if (local.rootKind === CLOUD_DISCOVERY_ROOT_KIND) {
+      cloudLocal.add(local.id);
+    } else {
+      nonCloudLocal.add(local.id);
+    }
+  }
   const toRegister: string[] = [];
   const alreadyRegistered: string[] = [];
   const tombstoned: string[] = [];
+  const conflicted: string[] = [];
   if (manifest !== null) {
     const keys: string[] = Object.keys(manifest.entries);
     keys.sort();
     for (let i = 0; i < keys.length; i++) {
       const entry: CloudManifestEntry = manifest.entries[keys[i]];
       if (entry.tombstone) {
-        if (registered.has(entry.id)) {
+        // 摘除只作用于本地云条目；同 id 非云条目与本地缺失一律忽略（缺陷②修复）。
+        if (cloudLocal.has(entry.id)) {
           tombstoned.push(entry.id);
         }
         continue;
       }
-      if (registered.has(entry.id)) {
-        alreadyRegistered.push(entry.id);
+      if (cloudLocal.has(entry.id)) {
+        alreadyRegistered.push(entry.id); // 本地云条目：幂等跳过，语义不变
+      } else if (nonCloudLocal.has(entry.id)) {
+        conflicted.push(entry.id); // 同 id 非云条目：提示态，不自动登记不覆盖（缺陷①修复）
       } else {
         toRegister.push(entry.id);
       }
     }
   }
-  return { toRegister, alreadyRegistered, tombstoned };
+  return { toRegister, alreadyRegistered, tombstoned, conflicted };
 }
 
-/** 云库发现的登记计划（三态列表）。 */
+/** 云库发现的登记计划（四态列表）。 */
 export interface CloudDiscoveryPlan {
   /** 云端有效、本地缺失：需要插入本地注册表（rootKind='cloud'）。 */
   toRegister: string[];
-  /** 云端有效、本地已登记：幂等跳过，不覆盖任何本地态字段。 */
+  /** 云端有效、本地已登记为云条目：幂等跳过，不覆盖任何本地态字段。 */
   alreadyRegistered: string[];
-  /** 云端已标 tombstone、本地仍登记：需要摘除本地注册表条目。 */
+  /** 云端已标 tombstone、本地仍登记为云条目：需要摘除本地注册表条目。 */
   tombstoned: string[];
+  /** 云端有效、本地同 id 为非云条目（本机 / 外部 / Git 库）：不自动登记不覆盖，
+   * 提示「云端有同名库」，引导先改本机库名再重试发现（v2.51 · 51.4）。 */
+  conflicted: string[];
 }

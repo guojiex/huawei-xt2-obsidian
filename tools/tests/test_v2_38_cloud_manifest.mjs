@@ -150,22 +150,29 @@ test('mergeCloudManifests：条目并集，同 id 取 updatedAt 更大者，tomb
   assert.deepEqual(plain(cm.activeCloudEntryIds(merged2)), ['b']);
 });
 
-test('planCloudDiscovery：幂等登记三分类（插入 / 跳过 / 摘注册表）', () => {
+test('planCloudDiscovery：本地云条目幂等登记三分类（插入 / 跳过 / 摘注册表）', () => {
   let m = cm.emptyCloudManifest(T0);
   m = cm.upsertCloudEntry(m, cm.newCloudManifestEntry('new1', 'new1', T0), T0);
   m = cm.upsertCloudEntry(m, cm.newCloudManifestEntry('known', 'known', T0), T0);
   m = cm.upsertCloudEntry(m, cm.newCloudManifestEntry('gone', 'gone', T0), T0);
   m = cm.markCloudEntryTombstone(m, 'gone', T0 + 10);
 
-  const plan = cm.planCloudDiscovery(m, ['known', 'gone', 'local-only']);
+  const local = [
+    { id: 'known', rootKind: 'cloud' },
+    { id: 'gone', rootKind: 'cloud' },
+    { id: 'local-only', rootKind: 'sandbox' }
+  ];
+  const plan = cm.planCloudDiscovery(m, local);
   assert.deepEqual(plain(plan.toRegister), ['new1']);
   assert.deepEqual(plain(plan.alreadyRegistered), ['known']);
   assert.deepEqual(plain(plan.tombstoned), ['gone']);
+  assert.deepEqual(plain(plan.conflicted), []);
 });
 
 test('planCloudDiscovery：null 清单（云端还没有）给出全空计划不报错', () => {
-  const plan = cm.planCloudDiscovery(null, ['a']);
-  assert.deepEqual(plain(plan), { toRegister: [], alreadyRegistered: [], tombstoned: [] });
+  const plan = cm.planCloudDiscovery(null, [{ id: 'a', rootKind: 'cloud' }]);
+  assert.deepEqual(plain(plan),
+    { toRegister: [], alreadyRegistered: [], tombstoned: [], conflicted: [] });
 });
 
 test('stringifyCloudManifest 同内容字节稳定（协同不产生无谓差异）', () => {
