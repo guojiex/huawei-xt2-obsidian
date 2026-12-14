@@ -39,3 +39,13 @@ test('the prototype also exposes one top-level menu entry', () => {
   assert.match(prototype, /\.pane-title-row \.pane-more\{display:none\}/);
   assert.match(prototype, /\.topbar>\.mobile-top-more\{display:block\}/);
 });
+
+test('pane title more button is hidden in single-screen layout', () => {
+  // 对齐原型 .window.phone #leftMore/#rightMore{display:none}：
+  // 单屏只保留顶栏 workspace-more-button，栏级「⋯」不得渲染，否则右上角出现两个三点按钮。
+  const paneTitleStart = index.indexOf('  PaneTitle($$: PaneHeadParam) {');
+  const paneTitleEnd = index.indexOf('  PaneMoreButton(pane: string) {', paneTitleStart);
+  assert.ok(paneTitleStart >= 0 && paneTitleEnd > paneTitleStart);
+  const paneTitle = index.slice(paneTitleStart, paneTitleEnd);
+  assert.match(paneTitle, /if \(!this\.isSingleScreenLayout\(\)\) \{\s*this\.PaneMoreButton\(\$\$\.pane\)\s*\}/);
+});

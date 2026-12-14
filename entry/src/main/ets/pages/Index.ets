@@ -10575,7 +10575,11 @@ struct Index {
           .layoutWeight(1)
         Row() {
           // v2.34 34.2：栏「⋯」菜单（双栏时对该栏生效，含沉浸阅读等栏级动作）。
-          this.PaneMoreButton($$.pane)
+          // 单屏无栏级语义，对齐原型 .window.phone #leftMore/#rightMore{display:none}，
+          // 只保留顶栏 workspace-more-button 一个入口，避免右上角出现两个「⋯」。
+          if (!this.isSingleScreenLayout()) {
+            this.PaneMoreButton($$.pane)
+          }
           Row() {
             Icon('close', Space.s5, $r('app.color.text_secondary'))
           }
