@@ -91,6 +91,8 @@ export struct GitSyncDialog {
   @State resultTitle: string = '';
   @State resultBody: string = '';
   @State pulling: boolean = false;
+  // v2.56：操作优先——就绪态选中的操作（push / pull / discard），详情区与页脚主按钮跟随它切换。
+  @State selectedOp: string = 'push';
   // v2.10：恢复后缺 .git 的库进入「重新关联远端」卡片态（应用备份不含 Git 历史）。
   @State missingGit: boolean = false;
   @State reattachUrl: string = '';
@@ -108,6 +110,8 @@ export struct GitSyncDialog {
     this.expandedDiffPath = '';
     this.activeFileDiff = null;
     this.diffCache.clear();
+    // v2.56：每次打开默认选中推送操作（对齐原型 openGitSync 的 op='push' 复位）。
+    this.selectedOp = 'push';
     const entry: VaultEntry | null = this.findVaultEntry();
     if (entry === null) {
       this.showLocalFailure('当前 Git 库不可用，请返回主页重新打开同步页。');
@@ -366,9 +370,54 @@ export struct GitSyncDialog {
       if (this.pulling) {
         return '正在拉取…';
       }
+      if (this.effectiveOp() === 'discard') {
+        return '正在对齐远端…';
+      }
       return this.checkingRemoteOnly ? '正在检查远端…' : '正在推送…';
     }
+    // v2.56：就绪态文案跟随选中操作；push 保持 v2.55 原口径（harness 行为测试依赖）。
+    if (this.effectiveOp() === 'pull') {
+      return '拉取';
+    }
+    if (this.effectiveOp() === 'discard') {
+      return '丢弃并对齐';
+    }
     return this.shouldCommitChanges() ? '提交并推送' : '推送';
+  }
+
+  /** v2.56：页脚主按钮启用态跟随选中操作（仅就绪态分流；busy/结果态由调用点统一处理）。 */
+  private primaryActionEnabledForOp(): boolean {
+    if (this.busy) {
+      return false;
+    }
+    const op: string = this.effectiveOp();
+    if (op === 'pull') {
+      return this.canPull();
+    }
+    if (op === 'discard') {
+      return this.discardable();
+    }
+    return this.primaryActionEnabled();
+  }
+
+  /** v2.56：页脚主按钮危险色仅用于就绪态选中丢弃操作。 */
+  private primaryActionTone(): string {
+    return !this.busy && this.result === 'none' && this.effectiveOp() === 'discard'
+      ? 'danger' : 'primary';
+  }
+
+  /** v2.56：页脚主按钮点击跟随选中操作。 */
+  private runPrimaryActionForOp(): void {
+    const op: string = this.effectiveOp();
+    if (op === 'pull') {
+      void this.runPullAction();
+      return;
+    }
+    if (op === 'discard') {
+      void this.runDiscardLocal();
+      return;
+    }
+    void this.runPrimaryAction();
   }
 
   private saveBranch(): void {
@@ -538,10 +587,95 @@ export struct GitSyncDialog {
     return this.trackingBranch.length > 0 && this.statusReady && this.statusEntryCount === 0;
   }
 
+  // ---- v2.56 操作优先：选择器门控 / 切换 / 摘要 / 归一化（承接原型 v2.54 renderGitSync 规则）----
+
+  /** 丢弃操作是否可用：有跟踪分支且存在可丢弃内容（未提交更改或未推送提交），与 v2.52 直接入口同口径。 */
+  private discardable(): boolean {
+    return this.trackingBranch.length > 0 &&
+      (this.statusEntryCount > 0 || (this.trackingKnown && this.aheadCount > 0));
+  }
+
+  /**
+   * 渲染时取的有效操作：discard 在内容变为不可丢弃时自动回落 push（原型 renderGitSync 顶部同款自愈）。
+   * 纯函数不改 @State，供 @Builder 与按钮分流统一调用。
+   */
+  private effectiveOp(): string {
+    // 只做等值判断、不访问 .length：测试 VM harness 无 selectedOp 字段（undefined）时安全回落 push（需求 56.5）。
+    if (this.selectedOp === 'discard') {
+      return this.discardable() ? 'discard' : 'push';
+    }
+    if (this.selectedOp === 'pull') {
+      return 'pull';
+    }
+    return 'push';
+  }
+
+  /** 切换选中操作：忙碌中禁切；收起令牌编辑器并把结果态回就绪（等价原型 done→ready、tokenEditing=false）。 */
+  private selectOp(op: string): void {
+    if (this.busy) {
+      return;
+    }
+    if (op === 'discard' && !this.discardable()) {
+      return;
+    }
+    this.selectedOp = op;
+    this.credentialEditorOpen = false;
+    this.result = 'none';
+    this.resultTitle = '';
+    this.resultBody = '';
+  }
+
+  /** 结果卡失败入口切到丢弃操作：先回就绪再选中，让用户先看丢弃详情再由页脚危险按钮进两步确认。 */
+  private selectDiscardFromResult(): void {
+    this.result = 'none';
+    this.resultTitle = '';
+    this.resultBody = '';
+    this.credentialEditorOpen = false;
+    this.selectedOp = 'discard';
+  }
+
+  /** 推送操作行副文（原型 ops[0] 三态口径）。 */
+  private pushOpSubtitle(): string {
+    if (this.statusEntryCount > 0) {
+      const commitPart: string = this.trackingKnown && this.aheadCount > 0
+        ? this.aheadCount.toString() + ' 个已提交待推送' : '无已提交待推送';
+      return this.statusEntryCount.toString() + ' 个文件改动 · ' + commitPart;
+    }
+    if (this.trackingKnown && this.aheadCount > 0) {
+      return '仅推送 ' + this.aheadCount.toString() + ' 个已提交，工作区干净';
+    }
+    return '本地没有待推送的内容';
+  }
+
+  /** 拉取操作行副文（原型 ops[1]：behind 优先，否则快进合并提示）。 */
+  private pullOpSubtitle(): string {
+    if (this.behindCount > 0) {
+      return '远端 ' + this.trackingTargetLabel() + ' 已前进 ' +
+        this.behindCount.toString() + ' 个提交';
+    }
+    return '快进合并远端 ' + this.trackingTargetLabel() + ' 的新提交';
+  }
+
+  /** 丢弃操作行副文（原型 ops[2]：放弃 N 处未提交更改，必要时追加 M 个未推送提交）。 */
+  private discardOpSubtitle(): string {
+    let text: string = '放弃 ' + this.statusEntryCount.toString() + ' 处未提交更改';
+    if (this.trackingKnown && this.aheadCount > 0) {
+      text += '与 ' + this.aheadCount.toString() + ' 个未推送提交';
+    }
+    return text + '，以远端为准';
+  }
+
+  /** v2.56：操作成功后把选中操作复位为推送（失败留结果卡，不强制复位）。 */
+  private resetSelectedOpToPush(): void {
+    this.selectedOp = 'push';
+  }
+
   private async runPullAction(): Promise<void> {
     if (this.busy || !this.canPull() || VaultRegistry.get().currentId() !== this.vaultId) {
       return;
     }
+    // v2.56：执行期间把选中操作钉到 pull，页脚忙碌文案随之为「正在拉取…」。
+    this.selectedOp = 'pull';
     const token: string = this.effectiveToken();
     if (token.length > 0 && !this.isGitHubRemote() && this.authUsername.trim().length === 0) {
       this.result = 'auth';
@@ -563,6 +697,8 @@ export struct GitSyncDialog {
         this.result = 'success';
         this.resultTitle = '已拉取远端更新';
         this.resultBody = '本地已快进合并远端 ' + this.trackingBranch + ' 的新提交。';
+        // v2.56：成功结果态把操作选择复位为推送，关闭/完成后再开仍是默认 push。
+        this.resetSelectedOpToPush();
       } else {
         this.result = 'none';
         this.statusMessage = '远端 ' + this.trackingBranch + ' 没有新提交，本地已是最新。';
@@ -627,6 +763,8 @@ export struct GitSyncDialog {
       VaultRegistry.get().currentId() !== this.vaultId) {
       return;
     }
+    // v2.56：执行期间把选中操作钉到 discard，页脚忙碌文案随之为「正在对齐远端…」。
+    this.selectedOp = 'discard';
     const token: string = this.effectiveToken();
     if (token.length > 0 && !this.isGitHubRemote() && this.authUsername.trim().length === 0) {
       this.result = 'auth';
@@ -674,6 +812,8 @@ export struct GitSyncDialog {
         this.result = 'none';
         this.statusMessage = '本地已与远端 ' + this.trackingBranch + ' 一致。';
       }
+      // v2.56：对齐完成后工作区已无丢弃内容，丢弃行将消失——操作选择复位为推送（原型 runGitDiscard 同规则）。
+      this.resetSelectedOpToPush();
       this.progressText = '对齐完成';
       await this.refreshLocalStatus();
     } catch (error) {
@@ -794,6 +934,8 @@ export struct GitSyncDialog {
     if (this.busy || !this.canPush()) {
       return;
     }
+    // v2.56：推送链路把选中操作钉回 push（页脚忙碌文案回到「正在推送…」）。
+    this.selectedOp = 'push';
     if (VaultRegistry.get().currentId() !== this.vaultId || this.findVaultEntry() === null) {
       this.showLocalFailure('当前 Git 库已变化；本次未开始推送。');
       return;
@@ -849,6 +991,8 @@ export struct GitSyncDialog {
       this.resultTitle = '已推送到 ' + this.pushBranch;
       this.resultBody = '在电脑上把 ' + this.pushBranch + ' 合并到 ' +
         this.trackingTargetLabel() + '。';
+      // v2.56：推送成功后操作选择保持/复位为推送。
+      this.resetSelectedOpToPush();
       this.completedStep = this.remoteStepIndex() + 1;
       this.progressText = '推送完成';
       await this.refreshLocalStatus();
@@ -1039,6 +1183,173 @@ export struct GitSyncDialog {
     this.result = 'none';
     this.resultTitle = '';
     this.resultBody = '';
+  }
+
+  // ---- v2.56 操作优先：选择器与跟随选中操作的详情卡（设计稿 v2.54 §2C / §5 操作行规格）----
+
+  /**
+   * 单个操作行。语言对齐 ChangeRow 选中态：透明左轨 + 选中换色、品牌底/危险底、control 圆角、Size.touch 行高。
+   * 颜色在调用点内联计算，不按值实参传给 Icon（Icons.ets L-7/Z2 快照坑）。
+   */
+  @Builder
+  private OperationRow(op: string, icon: string, title: string, subtitle: string, danger: boolean) {
+    Row({ space: Space.s3 }) {
+      Icon(icon, Space.s6, danger ? $r('app.color.danger') : $r('app.color.brand'))
+      Column({ space: Space.s1 }) {
+        Text(title)
+          .fontSize(FontSize.body3)
+          .fontWeight(Weight.semibold)
+          .fontColor(danger ? $r('app.color.danger') : $r('app.color.text_primary'))
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(subtitle)
+          .fontSize(FontSize.caption)
+          .fontColor(danger ? $r('app.color.danger') : $r('app.color.text_tertiary'))
+          .width('100%')
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .height(Size.touch)
+    .padding({ left: Space.s2, right: Space.s2 })
+    .backgroundColor(this.effectiveOp() === op
+      ? (danger ? $r('app.color.danger_bg') : $r('app.color.brand_bg')) : Color.Transparent)
+    .borderRadius(Radius.control)
+    .border({ width: { left: Space.s1 },
+      color: this.effectiveOp() === op
+        ? (danger ? $r('app.color.danger') : $r('app.color.brand')) : Color.Transparent })
+    .enabled(!this.busy)
+    .onClick((): void => { this.selectOp(op); })
+    .accessibilityText(title + '，' + subtitle + (danger ? '，破坏性操作，需二次确认' : ''))
+  }
+
+  /** 「选择操作」白卡：推送 / 拉取常驻；丢弃行仅在有可丢弃内容时出现。 */
+  @Builder
+  private OperationSelector() {
+    Column({ space: Space.s1 }) {
+      Row() {
+        Text('选择操作')
+          .fontSize(FontSize.body2)
+          .fontWeight(Weight.semibold)
+          .fontColor($r('app.color.text_primary'))
+        Blank()
+        Text('先选操作，下方展示详情')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: Space.s12 })
+      .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+      .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+      Column({ space: Space.s2 }) {
+        this.OperationRow('push', 'sync', '推送改动', this.pushOpSubtitle(), false)
+        this.OperationRow('pull', 'restore', '拉取远端更新', this.pullOpSubtitle(), false)
+        if (this.discardable()) {
+          this.OperationRow('discard', 'trash', '丢弃本地改动，对齐远端', this.discardOpSubtitle(), true)
+        }
+      }
+      .width('100%')
+      .padding({ left: Space.s3, right: Space.s3, top: Space.s3, bottom: Space.s3 })
+    }
+    .width('100%')
+    .borderRadius(Radius.card)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_card'))
+  }
+
+  /** pull 选中态详情卡：拉取目标 + 当前状态两行事实。 */
+  @Builder
+  private PullDetailCard() {
+    Column({ space: Space.s1 }) {
+      Row() {
+        Text('拉取远端更新')
+          .fontSize(FontSize.body2)
+          .fontWeight(Weight.semibold)
+          .fontColor($r('app.color.text_primary'))
+        Blank()
+        Text('跟踪分支 ' + this.trackingTargetLabel())
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: Space.s12 })
+      .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+      .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+      Column() {
+        this.StatusRow('拉取目标', '远端 ' + this.trackingTargetLabel(),
+          '与推送分支 ' + this.pushBranch + ' 无关；只做快进合并')
+        Divider().color($r('app.color.line'))
+        this.StatusRow('当前状态', this.behindCount > 0
+          ? '远端已前进 ' + this.behindCount.toString() + ' 个提交，可快进合并'
+          : '本地已是最新' + (this.statusEntryCount > 0 ? '；有未提交更改时拉取会被拒绝' : ''),
+          '本地有未提交更改或未推送提交时拒绝拉取，手机端不做合并')
+      }
+      .width('100%')
+      .backgroundColor($r('app.color.bg_navigation'))
+      .borderRadius(Radius.control)
+    }
+    .width('100%')
+    .borderRadius(Radius.card)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_card'))
+    .padding({ bottom: Space.s2 })
+  }
+
+  /** discard 选中态详情卡：事实清单 + 不可撤销警示（文案对齐原型 sync-op-facts / sync-op-note）。 */
+  @Builder
+  private DiscardDetailCard() {
+    Column({ space: Space.s1 }) {
+      Row() {
+        Text('丢弃本地改动，对齐远端')
+          .fontSize(FontSize.body2)
+          .fontWeight(Weight.semibold)
+          .fontColor($r('app.color.text_primary'))
+        Blank()
+        Text('远端 ' + this.trackingTargetLabel())
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: Space.s12 })
+      .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+      .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+      Column({ space: Space.s2 }) {
+        Text('将丢弃 ' + this.statusEntryCount.toString() + ' 处未提交更改')
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_primary'))
+          .width('100%')
+        if (this.trackingKnown && this.aheadCount > 0) {
+          Text(this.aheadCount.toString() + ' 个未推送提交将被放弃，且无法找回')
+            .fontSize(FontSize.body3)
+            .fontColor($r('app.color.text_primary'))
+            .width('100%')
+        }
+        Text(this.untrackedCount.toString() + ' 个未跟踪文件会原样保留')
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_primary'))
+          .width('100%')
+        Text('回收站在库外，不受影响')
+          .fontSize(FontSize.body3)
+          .fontColor($r('app.color.text_primary'))
+          .width('100%')
+        Text('此操作不可撤销：执行前会再次确认，执行后本地与远端 ' +
+          this.trackingTargetLabel() + ' 完全一致。')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.danger'))
+          .width('100%')
+      }
+      .width('100%')
+      .padding({ left: Space.s3, right: Space.s3, top: Space.s3, bottom: Space.s3 })
+    }
+    .width('100%')
+    .borderRadius(Radius.card)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_card'))
+    .padding({ bottom: Space.s2 })
   }
 
   @Builder
@@ -1453,8 +1764,7 @@ export struct GitSyncDialog {
             .fontColor($r('app.color.brand'))
             .onClick((): void => { this.credentialEditorOpen = true; })
         }
-        // v2.47：丢弃对齐入口只挂在拉取受阻的 local/stale 两态；推送 stale（retryAction='sync'）
-        // 与忙碌态被门控排除，正常 pull 路径不出现任何破坏性入口。
+        // v2.56：失败卡片入口不再直开确认，改为切到丢弃操作——先看丢弃详情，再由页脚危险按钮进两步确认。
         if (!this.busy && this.retryAction === 'pull' &&
           (this.result === 'local' || this.result === 'stale')) {
           Text('丢弃本地改动，对齐远端')
@@ -1462,7 +1772,7 @@ export struct GitSyncDialog {
             .fontColor($r('app.color.danger'))
             .padding({ top: Space.s1, bottom: Space.s1 })
             .accessibilityText('丢弃本地改动并对齐远端，破坏性操作，需二次确认')
-            .onClick((): void => { void this.runDiscardLocal(); })
+            .onClick((): void => { this.selectDiscardFromResult(); })
         }
       }
       .width('100%')
@@ -1626,14 +1936,153 @@ export struct GitSyncDialog {
     }
   }
 
+  /**
+   * v2.56：push 选中态详情——原「本地改动」卡整块搬入（文件清单 + 提交字段 + 无改动空态五分支），
+   * 供操作选择器 push 分支渲染，行为与 v2.55 完全一致。
+   */
+  @Builder
+  private PushChangesCard() {
+    if (this.statusEntryCount > 0) {
+      Column({ space: Space.s2 }) {
+        Row() {
+          Text('本地改动')
+            .fontSize(FontSize.body2)
+            .fontWeight(Weight.semibold)
+            .fontColor($r('app.color.text_primary'))
+          Blank()
+          Text(this.statusEntryCount.toString() + ' 个文件 · ' +
+            (this.shouldCommitChanges() ? '推送时一并提交' : '本次不会提交'))
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .width('100%')
+        // v1.87：卡头对齐原型 .sync-block-head（min-height --s12 + 底部分隔线 + 标题 600）。
+        .constraintSize({ minHeight: Space.s12 })
+        .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+        .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+        Scroll() {
+          Column({ space: Space.s1 }) {
+            ForEach(this.changes, (change: Git2FileChange): void => {
+              this.ChangeRow(change)
+            }, (change: Git2FileChange): string => change.path)
+          }
+          .width('100%')
+          .padding({ left: Space.s3, right: Space.s3 })
+        }
+        .width('100%')
+        // v1.79 单屏：不展示 diff，清单自然展开、随整页滚动（不限高）。
+        // 宽屏 / 双屏：差异在右栏独立显示，清单维持原限高，不因展开而放高。
+        .height(this.singleScreen ? undefined
+          : Math.min(Size.touch * 4 + Space.s6, Size.touch * this.changes.length))
+        .scrollBar(this.singleScreen ? BarState.Off : BarState.Auto)
+        .edgeEffect(EdgeEffect.Spring)
+        // 2026-11-16 键盘避让配套：宽屏内层清单 SELF_FIRST，滑到头把手势传给外层正文。
+        // 单屏整页只用一个 Scroll，内层清单不滚动，无需嵌套滚动。
+        .nestedScroll({
+          scrollForward: this.singleScreen ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_FIRST,
+          scrollBackward: this.singleScreen ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_FIRST
+        })
+
+        if (this.shouldCommitChanges()) {
+          Column({ space: Space.s2 }) {
+            Column({ space: Space.s1 }) {
+              Text('提交说明')
+                .fontSize(FontSize.caption)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+              TextInput({ placeholder: this.defaultCommitMessage(), text: this.commitMessage })
+                .fontSize(FontSize.body3)
+                .fontColor($r('app.color.text_primary'))
+                .backgroundColor($r('app.color.bg_secondary'))
+                .borderRadius(Radius.control)
+                .padding({ left: Space.s3, right: Space.s3 })
+                .onChange((value: string): void => { this.commitMessage = value; })
+                .accessibilityText('提交说明')
+            }
+            .width('100%')
+            Column({ space: Space.s1 }) {
+              Text('提交者名称 · 必填')
+                .fontSize(FontSize.caption)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+              TextInput({ placeholder: '用于本次提交的署名', text: this.authorName })
+                .fontSize(FontSize.body3)
+                .fontColor($r('app.color.text_primary'))
+                .backgroundColor($r('app.color.bg_secondary'))
+                .borderRadius(Radius.control)
+                .padding({ left: Space.s3, right: Space.s3 })
+                .onChange((value: string): void => { this.authorName = value; })
+                .accessibilityText('提交者名称，必填')
+            }
+            .width('100%')
+            Column({ space: Space.s1 }) {
+              Text('提交者邮箱 · 必填')
+                .fontSize(FontSize.caption)
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+              TextInput({ placeholder: '用于本次提交的署名', text: this.authorEmail })
+                .fontSize(FontSize.body3)
+                .fontColor($r('app.color.text_primary'))
+                .backgroundColor($r('app.color.bg_secondary'))
+                .borderRadius(Radius.control)
+                .padding({ left: Space.s3, right: Space.s3 })
+                .onChange((value: string): void => { this.authorEmail = value; })
+                .accessibilityText('提交者邮箱，必填')
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .padding({ left: Space.s3, right: Space.s3, bottom: Space.s4 })
+        } else {
+          Text('本次只推送已创建的本地提交；这些未提交改动会保留。')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .padding({ left: Space.s3, right: Space.s3, bottom: Space.s4 })
+        }
+      }
+      .width('100%')
+      .borderRadius(Radius.card)
+      .border({ width: 1, color: $r('app.color.line') })
+      .backgroundColor($r('app.color.bg_card'))
+      .padding({ bottom: Space.s2 })
+    } else if (this.remoteBranchMissing) {
+      Text('已确认远端尚无该分支；可以首次推送当前提交。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    } else if (this.trackingKnown && this.aheadCount > 0) {
+      Text('将推送 ' + this.aheadCount.toString() + ' 个已提交的更新')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    } else if (this.localCommitPending) {
+      Text('本地提交仍待远端确认；可重试，或先检查远端状态。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    } else if (!this.trackingKnown) {
+      Text('待推送数量未知 · ' + this.statusEntryCount.toString() +
+        ' 个未提交改动；联网检查后才能确认远端状态。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    } else {
+      Text('本地没有待推送的内容；远端状态以联网检查为准。')
+        .fontSize(FontSize.body3)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    }
+  }
+
   @Builder
   private DialogContent() {
     // v1.87：卡片间距对齐原型 .sync-block 的 margin-bottom --s4。
     Column({ space: Space.s4 }) {
-      // v1.77：概览与改动各自成卡，信息层级从「一堆灰条」变成两组明确区块。
+      // v2.56：「推送概览」更名「仓库状态」（卡体三状态行与令牌区零改动）。
       Column({ space: Space.s1 }) {
         Row() {
-          Text('推送概览')
+          Text('仓库状态')
             .fontSize(FontSize.body2)
             .fontWeight(Weight.semibold)
             .fontColor($r('app.color.text_primary'))
@@ -1682,136 +2131,14 @@ export struct GitSyncDialog {
         this.BranchEditor()
       }
 
-      if (this.statusEntryCount > 0) {
-        Column({ space: Space.s2 }) {
-          Row() {
-            Text('本地改动')
-              .fontSize(FontSize.body2)
-              .fontWeight(Weight.semibold)
-              .fontColor($r('app.color.text_primary'))
-            Blank()
-            Text(this.statusEntryCount.toString() + ' 个文件 · ' +
-              (this.shouldCommitChanges() ? '推送时一并提交' : '本次不会提交'))
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.text_secondary'))
-          }
-          .width('100%')
-          // v1.87：卡头对齐原型 .sync-block-head（min-height --s12 + 底部分隔线 + 标题 600）。
-          .constraintSize({ minHeight: Space.s12 })
-          .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-          .border({ width: { bottom: 1 }, color: $r('app.color.line') })
-          Scroll() {
-            Column({ space: Space.s1 }) {
-              ForEach(this.changes, (change: Git2FileChange): void => {
-                this.ChangeRow(change)
-              }, (change: Git2FileChange): string => change.path)
-            }
-            .width('100%')
-            .padding({ left: Space.s3, right: Space.s3 })
-          }
-          .width('100%')
-          // v1.79 单屏：不展示 diff，清单自然展开、随整页滚动（不限高）。
-          // 宽屏 / 双屏：差异在右栏独立显示，清单维持原限高，不因展开而放高。
-          .height(this.singleScreen ? undefined
-            : Math.min(Size.touch * 4 + Space.s6, Size.touch * this.changes.length))
-          .scrollBar(this.singleScreen ? BarState.Off : BarState.Auto)
-          .edgeEffect(EdgeEffect.Spring)
-          // 2026-11-16 键盘避让配套：宽屏内层清单 SELF_FIRST，滑到头把手势传给外层正文。
-          // 单屏整页只用一个 Scroll，内层清单不滚动，无需嵌套滚动。
-          .nestedScroll({
-            scrollForward: this.singleScreen ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_FIRST,
-            scrollBackward: this.singleScreen ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_FIRST
-          })
-
-          if (this.shouldCommitChanges()) {
-            Column({ space: Space.s2 }) {
-              Column({ space: Space.s1 }) {
-                Text('提交说明')
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                TextInput({ placeholder: this.defaultCommitMessage(), text: this.commitMessage })
-                  .fontSize(FontSize.body3)
-                  .fontColor($r('app.color.text_primary'))
-                  .backgroundColor($r('app.color.bg_secondary'))
-                  .borderRadius(Radius.control)
-                  .padding({ left: Space.s3, right: Space.s3 })
-                  .onChange((value: string): void => { this.commitMessage = value; })
-                  .accessibilityText('提交说明')
-              }
-              .width('100%')
-              Column({ space: Space.s1 }) {
-                Text('提交者名称 · 必填')
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                TextInput({ placeholder: '用于本次提交的署名', text: this.authorName })
-                  .fontSize(FontSize.body3)
-                  .fontColor($r('app.color.text_primary'))
-                  .backgroundColor($r('app.color.bg_secondary'))
-                  .borderRadius(Radius.control)
-                  .padding({ left: Space.s3, right: Space.s3 })
-                  .onChange((value: string): void => { this.authorName = value; })
-                  .accessibilityText('提交者名称，必填')
-              }
-              .width('100%')
-              Column({ space: Space.s1 }) {
-                Text('提交者邮箱 · 必填')
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                TextInput({ placeholder: '用于本次提交的署名', text: this.authorEmail })
-                  .fontSize(FontSize.body3)
-                  .fontColor($r('app.color.text_primary'))
-                  .backgroundColor($r('app.color.bg_secondary'))
-                  .borderRadius(Radius.control)
-                  .padding({ left: Space.s3, right: Space.s3 })
-                  .onChange((value: string): void => { this.authorEmail = value; })
-                  .accessibilityText('提交者邮箱，必填')
-              }
-              .width('100%')
-            }
-            .width('100%')
-            .padding({ left: Space.s3, right: Space.s3, bottom: Space.s4 })
-          } else {
-            Text('本次只推送已创建的本地提交；这些未提交改动会保留。')
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-              .padding({ left: Space.s3, right: Space.s3, bottom: Space.s4 })
-          }
-        }
-        .width('100%')
-        .borderRadius(Radius.card)
-        .border({ width: 1, color: $r('app.color.line') })
-        .backgroundColor($r('app.color.bg_card'))
-        .padding({ bottom: Space.s2 })
-      } else if (this.remoteBranchMissing) {
-        Text('已确认远端尚无该分支；可以首次推送当前提交。')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      } else if (this.trackingKnown && this.aheadCount > 0) {
-        Text('将推送 ' + this.aheadCount.toString() + ' 个已提交的更新')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      } else if (this.localCommitPending) {
-        Text('本地提交仍待远端确认；可重试，或先检查远端状态。')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      } else if (!this.trackingKnown) {
-        Text('待推送数量未知 · ' + this.statusEntryCount.toString() +
-          ' 个未提交改动；联网检查后才能确认远端状态。')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
+      // v2.56：操作优先——仓库状态之后先选操作，下方只展示该操作的详情（原型 v2.54 信息架构）。
+      this.OperationSelector()
+      if (this.effectiveOp() === 'pull') {
+        this.PullDetailCard()
+      } else if (this.effectiveOp() === 'discard') {
+        this.DiscardDetailCard()
       } else {
-        Text('本地没有待推送的内容；远端状态以联网检查为准。')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
+        this.PushChangesCard()
       }
 
       if (!this.remoteBranchMissing && this.behindCount > 0) {
@@ -1827,24 +2154,6 @@ export struct GitSyncDialog {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
           .accessibilityText(this.statusMessage)
-      }
-      if (!this.busy && this.result === 'none' && this.canPull()) {
-        Text('拉取远端更新')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.brand'))
-          .padding({ top: Space.s1, bottom: Space.s1 })
-          .onClick((): void => { void this.runPullAction(); })
-      }
-      // v2.52：丢弃对齐直接入口——v2.47 只在拉取失败卡片露出导致用户找不到；
-      // 有可丢弃内容（未提交更改或未推送提交）时常显，result==='none' 与失败卡片入口互斥。
-      if (!this.busy && this.result === 'none' && this.trackingBranch.length > 0 &&
-        (this.statusEntryCount > 0 || (this.trackingKnown && this.aheadCount > 0))) {
-        Text('丢弃本地改动，对齐远端')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.danger'))
-          .padding({ top: Space.s1, bottom: Space.s1 })
-          .accessibilityText('丢弃本地改动并对齐远端，破坏性操作，需二次确认')
-          .onClick((): void => { void this.runDiscardLocal(); })
       }
       if (this.busy && this.currentStep >= 0) {
         this.ProgressSteps()
@@ -1873,7 +2182,8 @@ export struct GitSyncDialog {
   private DialogFooter() {
     Column({ space: Space.s2 }) {
       // v1.77：主按钮禁用必须给出原因，否则灰色按钮看起来像页面坏了。
-      if (this.shouldCommitChanges() && !this.busy && this.result === 'none' &&
+      // v2.56：缺提交者原因只属于 push 操作，pull/discard 选中态不误显。
+      if (this.effectiveOp() === 'push' && this.shouldCommitChanges() && !this.busy && this.result === 'none' &&
         (this.authorName.trim().length === 0 || this.authorEmail.trim().length === 0)) {
         Text('填写提交者名称与邮箱后可提交并推送')
           .fontSize(FontSize.caption)
@@ -1893,9 +2203,11 @@ export struct GitSyncDialog {
             this.retryFailedOperation();
           })
       } else {
+        // v2.56：页脚主按钮文案 / 颜色 / 启用 / 点击全部跟随选中操作（push / pull / discard）。
         UtilityDialogAction(UIUtils.makeBinding<string>(() => this.primaryActionLabel()),
-          'primary', this.singleScreen, UIUtils.makeBinding<boolean>(() => this.primaryActionEnabled()),
-          (): void => { void this.runPrimaryAction(); })
+          this.primaryActionTone(), this.singleScreen,
+          UIUtils.makeBinding<boolean>(() => this.primaryActionEnabledForOp()),
+          (): void => { this.runPrimaryActionForOp(); })
       }
       }
       .width('100%')

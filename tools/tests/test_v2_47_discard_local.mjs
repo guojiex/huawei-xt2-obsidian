@@ -205,6 +205,9 @@ function createHarness(options = {}) {
     vaultId: 'repo',
     busy: false,
     pulling: false,
+    // v2.56：操作选择状态与复位桩（真实复位即把选中操作钉回 push）。
+    selectedOp: 'push',
+    resetSelectedOpToPush: () => { dlg.selectedOp = 'push'; },
     trackingBranch: 'main',
     remoteLabel: 'github.com/o/r',
     authUsername: '',

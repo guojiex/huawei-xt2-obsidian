@@ -117,8 +117,10 @@ test('v1.77 native sync page defaults to first diff and groups left pane into ca
   assert.match(dialog, /private autoSelectFirstDiff\(\): void/);
   assert.match(dialog, /this\.diffVersion\+\+;\s*this\.autoSelectFirstDiff\(\);/);
   assert.match(dialog, /this\.expandedDiffPath = change\.path;\s*this\.activeFileDiff = cached;/);
-  // 左栏两张白卡分组 + 提交者字段标注必填 + 主按钮禁用原因。
-  assert.match(dialog, /Text\('推送概览'\)/);
+  // 左栏白卡分组 + 提交者字段标注必填 + 主按钮禁用原因。
+  // v2.56：「推送概览」卡更名为「仓库状态」（卡体三状态行零改动）。
+  assert.match(dialog, /Text\('仓库状态'\)/);
+  assert.ok(!/Text\('推送概览'\)/.test(dialog), 'v2.56 推送概览卡头必须更名');
   assert.match(dialog, /Text\('本地改动'\)/);
   assert.match(dialog, /Text\('提交者名称 · 必填'\)/);
   assert.match(dialog, /Text\('提交者邮箱 · 必填'\)/);
@@ -187,11 +189,15 @@ test('v1.87 sync page canvas: nav background, fixed side pane, footer as paper b
 });
 
 test('v1.87 sync page cards: bordered white cards, block heads, inner nav status card', () => {
-  // 两张白卡都有 1px 边线（原型 .sync-card 描边），卡头 min-height --s12 + 底部分隔线 + 标题 600。
-  // v2.10：缺 .git 的「重新关联远端」卡片是第三张 1px 边线白卡。
-  assert.equal((dialog.match(/\.border\(\{ width: 1, color: \$r\('app\.color\.line'\) \}\)/g) || []).length, 3);
-  assert.equal((dialog.match(/constraintSize\(\{ minHeight: Space\.s12 \}\)/g) || []).length, 2);
-  assert.match(dialog, /Text\('推送概览'\)[\s\S]*?fontWeight\(Weight\.semibold\)/);
+  // 白卡都有 1px 边线（原型 .sync-card 描边），卡头 min-height --s12 + 底部分隔线 + 标题 600。
+  // v2.10：缺 .git 的「重新关联远端」卡片是独立 1px 边线白卡。
+  // v2.56 口径（实测源码计数）：1px 边线白卡 6 张——仓库状态 / 选择操作 / pull 详情 /
+  // discard 详情 / push（本地改动）详情 / ReattachCard，同屏只渲染其中 4 张（缺 .git 分流互斥）。
+  assert.equal((dialog.match(/\.border\(\{ width: 1, color: \$r\('app\.color\.line'\) \}\)/g) || []).length, 6);
+  // v2.56：Space.s12 卡头 5 处——仓库状态 / 选择操作 / pull 详情 / discard 详情 / push 详情（Reattach 无卡头行）。
+  assert.equal((dialog.match(/constraintSize\(\{ minHeight: Space\.s12 \}\)/g) || []).length, 5);
+  assert.match(dialog, /Text\('仓库状态'\)[\s\S]*?fontWeight\(Weight\.semibold\)/);
+  assert.match(dialog, /Text\('选择操作'\)[\s\S]*?fontWeight\(Weight\.semibold\)/);
   assert.match(dialog, /Text\('本地改动'\)[\s\S]*?fontWeight\(Weight\.semibold\)/);
   // 状态行包进 --nav 底 + --small-r 圆角内卡（原型 .sync-block-body>.sync-card）。
   assert.match(dialog, /\.backgroundColor\(\$r\('app\.color\.bg_navigation'\)\)\n\s+\.borderRadius\(Radius\.control\)/);

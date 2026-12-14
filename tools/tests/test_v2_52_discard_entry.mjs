@@ -1,13 +1,15 @@
 /*
- * v2.52「同步页直接露出丢弃本地改动，对齐远端入口」——源码契约测试。
+ * v2.56「Git 同步页操作优先重构」——操作选择器 / 丢弃操作行契约测试（由 v2.52 直接入口测试改写）。
  *
- * 锁四件事：
- * 1. GitSyncDialog.ets DialogContent 内、拉取链接之后存在直接危险入口，门控含
- *    非忙碌 / result==='none' / 跟踪分支非空 / 有可丢弃内容（未提交更改或未推送提交）四条件；
- * 2. 形态契约：danger 色、破坏性 accessibilityText、onClick 走 v2.47 既有 runDiscardLocal；
- * 3. 与 v2.47 ResultPanel 失败卡片入口互斥（result 门控互补），同屏至多一个丢弃入口；
- *    页脚（DialogFooter）仍不出现破坏性入口；
- * 4. v2.47 执行链路零改动：runDiscardLocal 体内两步确认、onDiscarded、失败分类锚点仍在。
+ * 锁五件事：
+ * 1. DialogContent 内存在「选择操作」白卡，push/pull 两个操作行常驻、discard 行仅在
+ *    discardable() 门控成立时渲染（与 v2.52 直接入口同口径四条件）；
+ * 2. 形态契约：操作行行高 Size.touch、选中态 brand_bg/danger_bg 底 + 左 Space.s1 色轨、
+ *    危险行 danger 图标/文案 + 破坏性 accessibilityText；
+ * 3. 三操作图标只引用 Icons.ets 已核实名（sync/restore/trash，不新增 sys.symbol id）；
+ * 4. v2.47 失败卡片入口保留但 onClick 改为 selectDiscardFromResult（切 op 而非直开确认），
+ *    与就绪态操作行互斥；页脚仍无内联丢弃入口（丢弃走主按钮 danger tone）；
+ * 5. v2.47 执行链路零改动：runDiscardLocal 两步确认、onDiscarded、失败分类锚点仍在。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,63 +18,98 @@ import { readSourceFile } from './lib/source.mjs';
 const dialog = readSourceFile(new URL(
   '../../entry/src/main/ets/components/GitSyncDialog.ets', import.meta.url));
 
-test('v2.52 dialog: direct discard entry exists right after the pull link', () => {
-  const pullIndex = dialog.indexOf("Text('拉取远端更新')");
-  assert.ok(pullIndex > 0, '拉取链接必须存在');
-  const directIndex = dialog.indexOf("Text('丢弃本地改动，对齐远端')", pullIndex);
-  assert.ok(directIndex > pullIndex, '直接入口必须位于拉取链接之后');
-  // 直接入口在 DialogContent 构建器体内（DialogFooter 之前；ResultPanel 定义在文件更靠前处，不能用作上界）。
-  const contentStart = dialog.indexOf('private DialogContent() {');
-  const footerStart = dialog.indexOf('private DialogFooter() {');
-  assert.ok(contentStart > 0 && footerStart > contentStart);
-  assert.ok(directIndex > contentStart && directIndex < footerStart,
-    '直接入口必须落在 DialogContent 构建器体内');
+function builderBody(name) {
+  const start = dialog.indexOf('private ' + name + '(');
+  assert.ok(start > 0, 'builder ' + name + ' must exist');
+  const next = dialog.indexOf('@Builder', start + 1);
+  return dialog.slice(start, next > start ? next : dialog.length);
+}
+
+test('v2.56 dialog: OperationSelector card holds push/pull rows and a gated discard row', () => {
+  const selector = builderBody('OperationSelector');
+  assert.match(selector, /Text\('选择操作'\)/);
+  assert.match(selector, /Text\('先选操作，下方展示详情'\)/);
+  // push / pull 常驻，文案与图标用已核实名。
+  assert.match(selector,
+    /this\.OperationRow\('push', 'sync', '推送改动', this\.pushOpSubtitle\(\), false\)/);
+  assert.match(selector,
+    /this\.OperationRow\('pull', 'restore', '拉取远端更新', this\.pullOpSubtitle\(\), false\)/);
+  // discard 行整体包在 discardable() 门控里，危险标记为 true。
+  assert.match(selector, new RegExp(
+    "if \\(this\\.discardable\\(\\)\\) \\{\\s*\\n" +
+    "\\s*this\\.OperationRow\\('discard', 'trash', '丢弃本地改动，对齐远端', " +
+    "this\\.discardOpSubtitle\\(\\), true\\)"));
 });
 
-test('v2.52 dialog: direct entry gated by busy/result/tracking/discardable four conditions', () => {
-  // 精确门控：非忙碌 + result==='none' + 跟踪分支非空 + 有可丢弃内容。
-  assert.match(dialog, new RegExp(
-    "if \\(!this\\.busy && this\\.result === 'none' && this\\.trackingBranch\\.length > 0 &&\\s*\\n" +
-    "\\s*\\(this\\.statusEntryCount > 0 \\|\\| \\(this\\.trackingKnown && this\\.aheadCount > 0\\)\\)\\) \\{\\s*\\n" +
-    "\\s*Text\\('丢弃本地改动，对齐远端'\\)"));
+test('v2.56 dialog: discardable keeps the v2.52 four-condition gate semantics', () => {
+  const fn = dialog.slice(dialog.indexOf('private discardable()'),
+    dialog.indexOf('private effectiveOp()'));
+  // 跟踪分支非空 + （未提交更改或（跟踪已知且有未推送提交））。
+  assert.match(fn, /this\.trackingBranch\.length > 0/);
+  assert.match(fn, /this\.statusEntryCount > 0 \|\| \(this\.trackingKnown && this\.aheadCount > 0\)/);
 });
 
-test('v2.52 dialog: direct entry reuses danger styling, a11y wording and runDiscardLocal wiring', () => {
-  const contentStart = dialog.indexOf('private DialogContent() {');
-  const footerStart = dialog.indexOf('private DialogFooter() {');
-  const content = dialog.slice(contentStart, footerStart);
-  const entryIndex = content.indexOf("Text('丢弃本地改动，对齐远端')");
-  // 切到 if 块收尾（6 空格缩进的 '}'），覆盖完整 onClick 链。
-  const entry = content.slice(entryIndex, content.indexOf('\n      }', entryIndex));
-  assert.match(entry, /\.fontColor\(\$r\('app\.color\.danger'\)\)/);
-  assert.match(entry, /\.accessibilityText\('丢弃本地改动并对齐远端，破坏性操作，需二次确认'\)/);
-  assert.match(entry, /onClick\(\(\): void => \{ void this\.runDiscardLocal\(\); \}\)/);
-  // token only：入口不散写字号/间距数值（FontSize/Space token 引用即合规形态）。
-  assert.match(entry, /FontSize\.body3/);
-  assert.match(entry, /Space\.s1/);
+test('v2.56 dialog: OperationRow uses touch height, selected color rail and danger a11y wording', () => {
+  const row = builderBody('OperationRow');
+  assert.match(row, /\.height\(Size\.touch\)/);
+  // 选中态：普通行 brand_bg、危险行 danger_bg；左色轨同色，未选中透明。
+  assert.match(row, /\(danger \? \$r\('app\.color\.danger_bg'\) : \$r\('app\.color\.brand_bg'\)\)/);
+  assert.match(row, /danger \? \$r\('app\.color\.danger'\) : \$r\('app\.color\.brand'\)/);
+  assert.match(row, /\.border\(\{ width: \{ left: Space\.s1 \},/);
+  // 点击只做 selectOp（不再直开 native 确认）；busy 禁点。
+  assert.match(row, /\.enabled\(!this\.busy\)/);
+  assert.match(row, /\.onClick\(\(\): void => \{ this\.selectOp\(op\); \}\)/);
+  // 危险行追加破坏性读屏文案，普通行不追加。
+  assert.match(row, /danger \? '，破坏性操作，需二次确认' : ''/);
 });
 
-test('v2.52 dialog: direct entry and v2.47 failure-card entry are mutually exclusive on result', () => {
-  // 直接入口只在 result==='none' 态；失败卡片入口只在 result='local'/'stale' 态——两门控互补，同屏至多一个。
-  const directGate = dialog.slice(
-    dialog.indexOf("if (!this.busy && this.result === 'none' && this.trackingBranch.length > 0"),
-    dialog.indexOf("Text('丢弃本地改动，对齐远端')",
-      dialog.indexOf("if (!this.busy && this.result === 'none' && this.trackingBranch.length > 0")));
-  assert.match(directGate, /this\.result === 'none'/);
-  assert.match(directGate, /this\.busy/);
-  // v2.47 卡片入口门控原样保留（test_v2_47 同款精确断言的正则宽松版，防本版误删）。
-  assert.match(dialog, new RegExp(
+test('v2.56 dialog: effectiveOp self-heals discard back to push and is undefined-safe', () => {
+  const fn = dialog.slice(dialog.indexOf('private effectiveOp()'),
+    dialog.indexOf('private selectOp('));
+  // discard 选中但已不可丢弃时回落 push（原型 renderGitSync 同款自愈）。
+  assert.match(fn, /this\.selectedOp === 'discard'/);
+  assert.match(fn, /this\.discardable\(\) \? 'discard' : 'push'/);
+  // 不访问 .length：VM harness 无 selectedOp 字段（undefined）时等值判断失败，默认回落 push。
+  assert.ok(!/selectedOp\.length/.test(fn), 'effectiveOp 不得依赖 .length，保证 undefined 安全');
+});
+
+test('v2.56 dialog: selectOp guards busy/non-discardable and resets credential editor and result', () => {
+  const fn = dialog.slice(dialog.indexOf('private selectOp('),
+    dialog.indexOf('private selectDiscardFromResult()'));
+  assert.match(fn, /if \(this\.busy\) \{\s*\n\s*return;\s*\n\s*\}/);
+  assert.match(fn, /if \(op === 'discard' && !this\.discardable\(\)\) \{\s*\n\s*return;\s*\n\s*\}/);
+  assert.match(fn, /this\.selectedOp = op;/);
+  assert.match(fn, /this\.credentialEditorOpen = false;/);
+  assert.match(fn, /this\.result = 'none';/);
+});
+
+test('v2.56 dialog: failure-card discard entry switches op instead of opening the confirm dialog', () => {
+  const panel = builderBody('ResultPanel');
+  // v2.47 门控（非忙碌 + retryAction=pull + local/stale）与 danger 文案/读屏全部保留。
+  assert.match(panel, new RegExp(
     "if \\(!this\\.busy && this\\.retryAction === 'pull' &&\\s*\\n" +
     "\\s*\\(this\\.result === 'local' \\|\\| this\\.result === 'stale'\\)\\) \\{\\s*\\n" +
     "\\s*Text\\('丢弃本地改动，对齐远端'\\)"));
+  assert.match(panel, /\.fontColor\(\$r\('app\.color\.danger'\)\)/);
+  assert.match(panel, /\.accessibilityText\('丢弃本地改动并对齐远端，破坏性操作，需二次确认'\)/);
+  // 行为改写：切到丢弃操作（回就绪 + 选中），不再直调 runDiscardLocal。
+  assert.match(panel, /\.onClick\(\(\): void => \{ this\.selectDiscardFromResult\(\); \}\)/);
+  const switcher = dialog.slice(dialog.indexOf('private selectDiscardFromResult()'),
+    dialog.indexOf('private pushOpSubtitle()'));
+  assert.match(switcher, /this\.result = 'none';/);
+  assert.match(switcher, /this\.selectedOp = 'discard';/);
+  assert.ok(!/runDiscardLocal/.test(panel), '结果卡入口不得再直开两步确认');
 });
 
-test('v2.52 dialog: footer still free of destructive discard entry', () => {
+test('v2.56 dialog: footer has no inline discard entry (discard runs through the danger primary button)', () => {
   const footer = dialog.slice(dialog.indexOf('private DialogFooter() {'), dialog.indexOf('build() {'));
-  assert.ok(!footer.includes('丢弃'), '页脚不得出现破坏性丢弃入口');
+  // 页脚不出现独立的丢弃 Text 入口；主按钮走 primaryActionTone 的 danger 分流（另由页脚跟随测试覆盖）。
+  assert.ok(!footer.includes("Text('丢弃"), '页脚不得出现内联丢弃入口');
+  assert.equal(footer.split('UtilityDialogAction(').length - 1, 4,
+    '页脚保持 4 个调用点：取消/关闭 + 完成/重试/主按钮三选一');
 });
 
-test('v2.52 dialog: v2.47 execution chain unchanged (confirm flow, onDiscarded, failure classes)', () => {
+test('v2.56 dialog: v2.47 execution chain unchanged (confirm flow, onDiscarded, failure classes)', () => {
   const run = dialog.slice(
     dialog.indexOf('private async runDiscardLocal'),
     dialog.indexOf('private showDiscardFailure'));

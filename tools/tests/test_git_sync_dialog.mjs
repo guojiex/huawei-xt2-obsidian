@@ -290,17 +290,51 @@ test('retrying a failed pull goes back to the pull flow', async () => {
   assert.equal(dialog.result, 'success');
 });
 
-test('pull stays a body link and the footer keeps two buttons', () => {
+test('v2.56 pull is an operation row and the footer primary action follows the selected op', () => {
+  // v2.56：拉取不再是正文链接，而是「选择操作」卡的常驻操作行；页脚主按钮随选中 op 分流。
+  const oldBodyLinkGate = "if (!this.busy && this.result === 'none' && this.canPull()) {";
+  assert.ok(!source.includes(oldBodyLinkGate), 'v2.56 移除正文 canPull 拉取链接门控');
+  const selector = source.slice(source.indexOf('private OperationSelector()'),
+    source.indexOf('private PullDetailCard()'));
+  assert.ok(selector.includes("this.OperationRow('pull', 'restore', '拉取远端更新'"),
+    '选择器内必须有常驻 pull 操作行');
+
   const footer = method('private DialogFooter() {', '\n  build()');
-  assert.ok(!footer.includes('canPull'), '拉取动作不得出现在页脚（页脚只保留两按钮）');
-  assert.ok(!footer.includes('拉取'), '页脚不得出现拉取文案');
   assert.equal(footer.split('UtilityDialogAction(').length - 1, 4,
-    '页脚只有 4 个调用点：取消/关闭 + 完成/重试/主按钮三选一');
-  const bodyLinkGate = "if (!this.busy && this.result === 'none' && this.canPull()) {";
-  assert.ok(source.includes(bodyLinkGate), '正文必须有 canPull 门控的拉取入口');
-  const gateIndex = source.indexOf(bodyLinkGate);
-  assert.ok(source.slice(gateIndex, gateIndex + 200).includes("Text('拉取远端更新')"),
-    'canPull 分支内必须是「拉取远端更新」正文链接');
+    '页脚保持 4 个调用点：取消/关闭 + 完成/重试/主按钮三选一');
+  // 主按钮文案 / 颜色 / 启用 / 点击全部走 op 跟随方法，不再直接绑 runPrimaryAction。
+  assert.ok(footer.includes('this.primaryActionLabel()'), '主按钮文案跟随 op');
+  assert.ok(footer.includes('this.primaryActionTone()'), '主按钮 tone 跟随 op（discard 时 danger）');
+  assert.ok(footer.includes('this.primaryActionEnabledForOp()'), '主按钮启用态跟随 op');
+  assert.ok(footer.includes('this.runPrimaryActionForOp()'), '主按钮点击按 op 分流');
+  // 分流方法：pull→runPullAction、discard→runDiscardLocal、其余→runPrimaryAction。
+  const router = source.slice(source.indexOf('private runPrimaryActionForOp()'),
+    source.indexOf('private saveBranch()'));
+  assert.match(router, /op === 'pull'[\s\S]*?this\.runPullAction\(\)/);
+  assert.match(router, /op === 'discard'[\s\S]*?this\.runDiscardLocal\(\)/);
+  assert.match(router, /this\.runPrimaryAction\(\)/);
+  // 缺提交者原因文案只在 push 选中态出现（pull/discard 不误显）。
+  assert.match(footer, /this\.effectiveOp\(\) === 'push' && this\.shouldCommitChanges\(\)/);
+});
+
+test('v2.56 primary action label/enabled/tone branch by effective op', () => {
+  // 就绪态三 op 文案；busy 态补全 discard 的「正在对齐远端…」。
+  const label = method('private primaryActionLabel()', '\n  private primaryActionEnabledForOp()');
+  assert.match(label, /this\.effectiveOp\(\) === 'pull'[\s\S]*?'拉取'/);
+  assert.match(label, /this\.effectiveOp\(\) === 'discard'[\s\S]*?'丢弃并对齐'/);
+  assert.match(label, /this\.effectiveOp\(\) === 'discard'[\s\S]*?'正在对齐远端…'/);
+  const enabled = method('private primaryActionEnabledForOp()', '\n  private primaryActionTone()');
+  assert.match(enabled, /op === 'pull'[\s\S]*?this\.canPull\(\)/);
+  assert.match(enabled, /op === 'discard'[\s\S]*?this\.discardable\(\)/);
+  const tone = method('private primaryActionTone()', '\n  private runPrimaryActionForOp()');
+  assert.match(tone, /this\.effectiveOp\(\) === 'discard'[\s\S]*?'danger' : 'primary'/);
+});
+
+test('v2.56 VM harness stays push-default when selectedOp is undefined', () => {
+  // 需求 56.5：esbuild 切片出的 harness 不声明 selectedOp（undefined），
+  // effectiveOp 只做等值判断，push 链路行为与 v2.55 一致（见上方 runPrimaryAction 行为用例）。
+  const { dialog } = createHarness({ statusEntryCount: 1 });
+  assert.equal(dialog.primaryActionLabel(), '提交并推送', 'undefined selectedOp 必须按 push 默认态工作');
 });
 
 test('changes list forwards scroll gestures to the dialog body (keyboard avoidance)', () => {
