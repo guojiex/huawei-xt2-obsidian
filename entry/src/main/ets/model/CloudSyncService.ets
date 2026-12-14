@@ -168,7 +168,7 @@ export class CloudSyncService {
       this.applyEvent(cloudSyncSucceededEvent(this.now()));
       return true;
     } catch (error) {
-      const code: number = errorCodeOf(error);
+      const code: number = cloudErrorCodeOf(error);
       this.applyEvent(cloudSyncFailedEvent(code, this.now()));
       return true; // 已发起、只是失败；与「被节流拦下」区分开
     }
@@ -222,7 +222,7 @@ export class CloudSyncService {
       await this.ensureCached(uri);
       return { kind: 'ready', uri, errorCode: 0 };
     } catch (error) {
-      return { kind: 'failed', uri, errorCode: errorCodeOf(error) };
+      return { kind: 'failed', uri, errorCode: cloudErrorCodeOf(error) };
     }
   }
 
@@ -338,8 +338,13 @@ export class CloudSyncService {
   }
 }
 
-/** 从 unknown 错误里取数字 code；非 BusinessError 形态保守归云端未就绪。 */
-function errorCodeOf(error: Object): number {
+/**
+ * 从 unknown 错误里取数字 code；非 BusinessError 形态保守归云端未就绪。
+ * 刻意不复用 common/ErrorCode.ets 的 errorCodeOf（-1 回退）：本函数结果直接进
+ * cloudSyncFailedEvent / CloudReadPreparation，消费方是 CLOUD_ERR_* 错误码域的云状态机。
+ * 重构分析 4.5 已核对：两处回退值语义不同，改名区分、禁止合并。
+ */
+function cloudErrorCodeOf(error: Object): number {
   const candidate: Record<string, Object> = error as Record<string, Object>;
   const raw: Object | undefined = candidate['code'];
   if (typeof raw === 'number') {

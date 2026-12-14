@@ -51,3 +51,11 @@ test('ShareFlowPanel routes every shareSheet decision through the shared predica
     'the old inline OR predicate must be fully removed');
   assert.match(panel, /import \{ isShareSheetLayout \} from '\.\.\/common\/LayoutPredicate';/);
 });
+
+test('AgentWorkspace reuses the shared compact-height predicate with no inline 480', () => {
+  const workspace = fs.readFileSync(
+    new URL('../../entry/src/main/ets/components/AgentWorkspace.ets', import.meta.url), 'utf8');
+  assert.match(workspace, /import \{ isCompactWindowHeight \} from '\.\.\/common\/LayoutPredicate';/);
+  assert.match(workspace, /isCompactWindowHeight\(this\.windowHeightVp\)/);
+  assert.doesNotMatch(workspace, /windowHeightVp < 480/, 'no inline 480 threshold may remain in the workspace');
+});

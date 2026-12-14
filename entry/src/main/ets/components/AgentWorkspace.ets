@@ -12,6 +12,7 @@ import { VaultSidebar } from './VaultSidebar';
 import { RenameAgentSessionDialog } from './AgentSessionDialogs';
 import { Icon } from '../common/Icons';
 import { FontSize, Motion, Radius, Size, Space } from '../common/Tokens';
+import { isCompactWindowHeight } from '../common/LayoutPredicate';
 import { SplitHandle } from './SplitHandle';
 
 const NOTE_REF_MIME: string = 'ApplicationDefinedType';
@@ -221,10 +222,6 @@ export struct AgentWorkspace {
   private savePanelMode(): void {
     AgentMemoryStore.setPanelState(this.vaultId, this.panelMode);
     this.navProgress = this.panelMode === 'none' ? 0 : 1;
-  }
-
-  private isCompact(): boolean {
-    return this.windowHeightVp > 0 && this.windowHeightVp < 480;
   }
 
   private togglePanel(panel: string): void {
@@ -861,7 +858,7 @@ export struct AgentWorkspace {
           .fontColor($r('app.color.text_primary'))
           .backgroundColor($r('app.color.bg_card'))
           .padding(Space.s3)
-          .height(this.isCompact() ? Size.buttonH + Space.s2 : 104)
+          .height(isCompactWindowHeight(this.windowHeightVp) ? Size.buttonH + Space.s2 : 104)
           .borderRadius(Radius.control)
           .border({ width: 1, color: this.dropActive ? $r('app.color.brand') : $r('app.color.line') })
           .onChange((value: string): void => {
