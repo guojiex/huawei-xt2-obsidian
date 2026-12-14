@@ -427,7 +427,7 @@ export default function git2NativeTest() {
         }
       });
 
-    it('pulls fast-forward from the tracking branch and rejects dirty worktrees or unpushed commits',
+    it('pulls fast-forward and auto-merges diverged branches (v2.57), rejecting dirty worktrees',
       0, async (): Promise<void> => {
         const source = newTarget('pull_source');
         const target = newTarget('pull_target');
@@ -503,17 +503,50 @@ export default function git2NativeTest() {
           expect(dirtyRejected).assertTrue();
           fileIo.unlinkSync(registry.absoluteIn(target.id, '未提交草稿.md'));
 
-          writeText(targetNotePath, '# 本地新提交\n未推送，拉取必须拒绝。\n');
-          const localHash: string = await sha256(targetNotePath);
+          // v2.57：制造分叉——远端（source）与本地（target）各自新增一个提交，改不同文件保证无冲突。
+          const remoteOnlyRel: string = '笔记/远端独占.md';
+          const localOnlyRel: string = '笔记/本地独占.md';
+          const remoteOnlyPath: string = registry.absoluteIn(source.id, remoteOnlyRel);
+          const localOnlyPath: string = registry.absoluteIn(target.id, localOnlyRel);
+          writeText(remoteOnlyPath, '# 远端独占\n只有远端有的内容。\n');
+          await nativeGit2.gitAction({ operation: 'stage', repositoryPath: source.path });
+          await nativeGit2.gitAction({
+            operation: 'commit',
+            repositoryPath: source.path,
+            message: 'test: diverged remote commit',
+            authorName: 'Isolated Fixture',
+            authorEmail: 'fixture@example.invalid',
+          });
+          await nativeGit2.gitAction({
+            operation: 'push',
+            repositoryPath: source.path,
+            bearerToken: FIXTURE_BEARER_TOKEN,
+          });
+          writeText(localOnlyPath, '# 本地独占\n只有本地有的内容。\n');
+          const localOnlyHash: string = await sha256(localOnlyPath);
           await nativeGit2.gitAction({ operation: 'stage', repositoryPath: target.path });
           await nativeGit2.gitAction({
             operation: 'commit',
             repositoryPath: target.path,
-            message: 'test: unpushed local commit',
+            message: 'test: diverged local commit',
             authorName: 'Isolated Fixture',
             authorEmail: 'fixture@example.invalid',
           });
-          let aheadRejected: boolean = false;
+
+          // 先 fetch 让 target 感知远端前进；此刻 ahead=1 且 behind=1（分叉）。
+          expect(await nativeGit2.gitAction({
+            operation: 'fetch',
+            repositoryPath: target.path,
+            targetBranch: 'xt2',
+            username: FIXTURE_USERNAME,
+            password: FIXTURE_PASSWORD,
+          })).assertEqual('fetched');
+          const divergedState: Git2RepositoryState = nativeGit2.getRepositoryState(target.path);
+          expect(divergedState.aheadCount).assertEqual(1);
+          expect(divergedState.behindCount).assertEqual(1);
+
+          // 无身份拉取：merge commit 无法生成，必须在动工作区前被明确拒绝。
+          let identityRejected: boolean = false;
           try {
             await nativeGit2.gitAction({
               operation: 'pull',
@@ -523,10 +556,28 @@ export default function git2NativeTest() {
               password: FIXTURE_PASSWORD,
             });
           } catch (error) {
-            aheadRejected = String(error).indexOf('未推送提交') >= 0;
+            identityRejected = String(error).indexOf('提交者名称和邮箱') >= 0;
           }
-          expect(aheadRejected).assertTrue();
-          expect(await sha256(targetNotePath)).assertEqual(localHash);
+          expect(identityRejected).assertTrue();
+          expect(await sha256(localOnlyPath)).assertEqual(localOnlyHash);
+
+          // 带身份拉取：无冲突自动生成 merge commit，两父分别是本地与远端 tip。
+          expect(await nativeGit2.gitAction({
+            operation: 'pull',
+            repositoryPath: target.path,
+            targetBranch: 'xt2',
+            username: FIXTURE_USERNAME,
+            password: FIXTURE_PASSWORD,
+            authorName: 'Isolated Fixture',
+            authorEmail: 'fixture@example.invalid',
+          })).assertEqual('merged');
+          const mergedState: Git2RepositoryState = nativeGit2.getRepositoryState(target.path);
+          expect(mergedState.clean).assertTrue();
+          expect(mergedState.aheadCount).assertEqual(1);
+          expect(mergedState.behindCount).assertEqual(0);
+          // 工作区同时保留两侧改动，证明是合并而非覆盖。
+          expect(await sha256(localOnlyPath)).assertEqual(localOnlyHash);
+          expect(fileIo.accessSync(registry.absoluteIn(target.id, remoteOnlyRel))).assertTrue();
         } finally {
           removeTree(source.path);
           removeTree(target.path);

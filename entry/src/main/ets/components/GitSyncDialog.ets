@@ -14,7 +14,7 @@ import { Icon } from '../common/Icons';
 import { FocusRequest } from '../common/FocusRequest';
 import { UtilityDialogAction } from './UtilityDialogShell';
 
-type GitSyncResult = 'none' | 'success' | 'stale' | 'auth' | 'network' | 'local';
+type GitSyncResult = 'none' | 'success' | 'stale' | 'auth' | 'network' | 'local' | 'conflict';
 type GitSyncRetryAction = 'sync' | 'remoteStatus' | 'pull';
 
 /**
@@ -55,6 +55,8 @@ export struct GitSyncDialog {
   @State tokenVisible: boolean = false;
   @State credentialEditorOpen: boolean = false;
   @State retryAction: GitSyncRetryAction = 'sync';
+  // v2.57：拉取失败卡是否露出「丢弃本地改动，对齐远端」入口；身份缺失类 local 卡不露出。
+  @State discardEntryVisible: boolean = false;
   @State requiresNewToken: boolean = false;
   @State hasStoredToken: boolean = false;
   @State statusReady: boolean = false;
@@ -579,6 +581,15 @@ export struct GitSyncDialog {
         this.progressText = GitNativeService.progressLabel(progress);
       }
     };
+    // v2.57：分叉自动合并要建 merge commit，身份与 commit 同源；非空才带，空值由 native 明确报错引导。
+    const name: string = this.authorName.trim();
+    const email: string = this.authorEmail.trim();
+    if (name.length > 0) {
+      options.authorName = name;
+    }
+    if (email.length > 0) {
+      options.authorEmail = email;
+    }
     applyRemoteAuth(options, this.remoteLabel, this.authUsername.trim(), token);
     return options;
   }
@@ -647,13 +658,40 @@ export struct GitSyncDialog {
     return '本地没有待推送的内容';
   }
 
-  /** 拉取操作行副文（原型 ops[1]：behind 优先，否则快进合并提示）。 */
+  /** 拉取操作行副文（原型 ops[1]：behind 优先；v2.57 分叉时提示自动合并而非快进）。 */
   private pullOpSubtitle(): string {
     if (this.behindCount > 0) {
-      return '远端 ' + this.trackingTargetLabel() + ' 已前进 ' +
+      const base: string = '远端 ' + this.trackingTargetLabel() + ' 已前进 ' +
         this.behindCount.toString() + ' 个提交';
+      if (this.trackingKnown && this.aheadCount > 0) {
+        return base + '；本地有未推送提交，无冲突将自动合并';
+      }
+      return base;
     }
     return '快进合并远端 ' + this.trackingTargetLabel() + ' 的新提交';
+  }
+
+  /** v2.57：拉取详情卡「当前状态」主文案（分叉时提示自动合并而非拒绝）。 */
+  private pullStatusHeadline(): string {
+    if (this.behindCount > 0) {
+      if (this.trackingKnown && this.aheadCount > 0) {
+        return '分叉：本地领先 ' + this.aheadCount.toString() + ' 个提交，远端前进 ' +
+          this.behindCount.toString() + ' 个，将自动合并';
+      }
+      return '远端已前进 ' + this.behindCount.toString() + ' 个提交，可快进合并';
+    }
+    if (this.statusEntryCount > 0) {
+      return '本地已是最新；有未提交更改时拉取会被拒绝';
+    }
+    return '本地已是最新';
+  }
+
+  /** v2.57：拉取详情卡「当前状态」补充说明（工作区干净规则 + 冲突边界保持不变）。 */
+  private pullStatusHint(): string {
+    if (this.statusEntryCount > 0) {
+      return '工作区有未提交更改时不拉取；分叉无冲突会自动生成合并提交，冲突则中止且不动工作区';
+    }
+    return '分叉无冲突会自动生成合并提交；存在冲突时合并中止、工作区保持不变，请交由电脑处理';
   }
 
   /** 丢弃操作行副文（原型 ops[2]：放弃 N 处未提交更改，必要时追加 M 个未推送提交）。 */
@@ -699,6 +737,13 @@ export struct GitSyncDialog {
         this.resultBody = '本地已快进合并远端 ' + this.trackingBranch + ' 的新提交。';
         // v2.56：成功结果态把操作选择复位为推送，关闭/完成后再开仍是默认 push。
         this.resetSelectedOpToPush();
+      } else if (pullResult === 'merged') {
+        // v2.57：分叉且无冲突，native 已生成 merge commit 并前移本地分支。
+        this.onPulled();
+        this.result = 'success';
+        this.resultTitle = '已合并远端更新';
+        this.resultBody = '本地与远端 ' + this.trackingBranch + ' 的提交已自动合并，合并提交待推送。';
+        this.resetSelectedOpToPush();
       } else {
         this.result = 'none';
         this.statusMessage = '远端 ' + this.trackingBranch + ' 没有新提交，本地已是最新。';
@@ -719,14 +764,29 @@ export struct GitSyncDialog {
     const lower: string = message.toLowerCase();
     this.retryAction = 'pull';
     this.requiresNewToken = false;
+    this.discardEntryVisible = false;
     if (message.includes('未提交更改')) {
       this.result = 'local';
       this.resultTitle = '本地有未提交更改';
       this.resultBody = '拉取未开始。请先提交并推送本地改动，再拉取远端更新。';
+      this.discardEntryVisible = true;
+    } else if (message.includes('冲突')) {
+      // v2.57：native 在内存 index 预检阶段检出冲突即中止，工作区未被改动。
+      this.result = 'conflict';
+      this.resultTitle = '自动合并遇到冲突';
+      this.resultBody = '远端改动与本地未推送提交修改了同一内容，合并已中止且工作区未被改动。' +
+        '请先推送本地提交，或在电脑上处理冲突后再拉取。';
+      this.discardEntryVisible = true;
+    } else if (message.includes('提交者名称和邮箱')) {
+      // v2.57：分叉合并需要 merge commit 身份；工作区干净，仅缺署名，补齐后重试即可。
+      this.result = 'local';
+      this.resultTitle = '需要提交者署名';
+      this.resultBody = '自动合并会生成合并提交，请先在下方填写提交者名称和邮箱后重试拉取。';
     } else if (message.includes('未推送提交') || message.includes('拒绝合并')) {
       this.result = 'stale';
       this.resultTitle = '本地有未推送提交';
       this.resultBody = '为避免合并冲突，拉取已取消。请先推送到远端，或在电脑上处理后再拉取。';
+      this.discardEntryVisible = true;
     } else if (lower.includes('401') || lower.includes('403') ||
       lower.includes('unauthorized') || lower.includes('forbidden') ||
       lower.includes('authentication')) {
@@ -1281,16 +1341,57 @@ export struct GitSyncDialog {
       .border({ width: { bottom: 1 }, color: $r('app.color.line') })
       Column() {
         this.StatusRow('拉取目标', '远端 ' + this.trackingTargetLabel(),
-          '与推送分支 ' + this.pushBranch + ' 无关；只做快进合并')
+          '与推送分支 ' + this.pushBranch + ' 无关；能快进则快进，分叉时无冲突自动合并')
         Divider().color($r('app.color.line'))
-        this.StatusRow('当前状态', this.behindCount > 0
-          ? '远端已前进 ' + this.behindCount.toString() + ' 个提交，可快进合并'
-          : '本地已是最新' + (this.statusEntryCount > 0 ? '；有未提交更改时拉取会被拒绝' : ''),
-          '本地有未提交更改或未推送提交时拒绝拉取，手机端不做合并')
+        this.StatusRow('当前状态', this.pullStatusHeadline(), this.pullStatusHint())
       }
       .width('100%')
       .backgroundColor($r('app.color.bg_navigation'))
       .borderRadius(Radius.control)
+      // v2.57：分叉且工作区干净时，合并提交需要署名；署名输入区在有改动时才出现，这里补出仅分叉可见的一份。
+      if (this.trackingKnown && this.aheadCount > 0 && this.behindCount > 0 &&
+        this.statusEntryCount === 0) {
+        Column({ space: Space.s2 }) {
+          Column({ space: Space.s1 }) {
+            Text('合并提交者名称 · 必填')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+            TextInput({ placeholder: '用于自动合并提交的署名', text: this.authorName })
+              .fontSize(FontSize.body3)
+              .fontColor($r('app.color.text_primary'))
+              .backgroundColor($r('app.color.bg_secondary'))
+              .borderRadius(Radius.control)
+              .padding({ left: Space.s3, right: Space.s3 })
+              .enabled(!this.busy)
+              .onChange((value: string): void => { this.authorName = value; })
+              .accessibilityText('合并提交者名称，必填')
+          }
+          .width('100%')
+          Column({ space: Space.s1 }) {
+            Text('合并提交者邮箱 · 必填')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+            TextInput({ placeholder: '用于自动合并提交的邮箱', text: this.authorEmail })
+              .fontSize(FontSize.body3)
+              .fontColor($r('app.color.text_primary'))
+              .backgroundColor($r('app.color.bg_secondary'))
+              .borderRadius(Radius.control)
+              .padding({ left: Space.s3, right: Space.s3 })
+              .enabled(!this.busy)
+              .onChange((value: string): void => { this.authorEmail = value; })
+              .accessibilityText('合并提交者邮箱，必填')
+          }
+          .width('100%')
+          Text('分叉拉取会生成一个合并提交；无冲突时自动完成，冲突则中止且不动工作区。')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+        }
+        .width('100%')
+        .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
+      }
     }
     .width('100%')
     .borderRadius(Radius.card)
@@ -1765,8 +1866,10 @@ export struct GitSyncDialog {
             .onClick((): void => { this.credentialEditorOpen = true; })
         }
         // v2.56：失败卡片入口不再直开确认，改为切到丢弃操作——先看丢弃详情，再由页脚危险按钮进两步确认。
+        // v2.57：冲突卡同样保留该逃生口；身份缺失类 local 卡（discardEntryVisible=false）不露出。
         if (!this.busy && this.retryAction === 'pull' &&
-          (this.result === 'local' || this.result === 'stale')) {
+          (this.result === 'local' || this.result === 'stale' || this.result === 'conflict') &&
+          this.discardEntryVisible) {
           Text('丢弃本地改动，对齐远端')
             .fontSize(FontSize.body3)
             .fontColor($r('app.color.danger'))

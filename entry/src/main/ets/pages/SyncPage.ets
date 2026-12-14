@@ -269,7 +269,13 @@ struct SyncPage {
         lines.push('有 ' + state.aheadCount.toString() + ' 个本地提交待推送');
       }
       if (state.behindCount > 0) {
-        lines.push('远端 xt2 已前进 ' + state.behindCount.toString() + ' 个提交；手机端不合并');
+        // v2.57：分叉且无冲突时拉取会自动生成合并提交。
+        if (state.aheadCount > 0) {
+          lines.push('远端 xt2 已前进 ' + state.behindCount.toString() +
+            ' 个提交；分叉无冲突时拉取会自动合并');
+        } else {
+          lines.push('远端 xt2 已前进 ' + state.behindCount.toString() + ' 个提交，可快进拉取');
+        }
       }
       if (state.head.length > 0) {
         lines.push('HEAD ' + state.head.substring(0, 10));
@@ -554,7 +560,7 @@ struct SyncPage {
         .width('100%')
         .margin({ bottom: Space.s2 })
 
-        Text('手机端不执行 pull / checkout。远端分支前进时会拒绝推送，请在 PC 端解决后再同步。')
+        Text('远端分支前进时，可在同步弹窗里拉取：无冲突自动生成合并提交；冲突会中止且不改动工作区，请在电脑上处理。')
           .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_secondary'))
           .margin({ bottom: Space.s3 })

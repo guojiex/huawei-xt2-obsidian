@@ -98,9 +98,10 @@ test('v2.47 d.ts: both declarations identical and expose discardLocal + untracke
 // ---- GitSyncDialog 静态契约 ----
 
 test('v2.47 dialog: discard entry gated to pull local/stale failure states only', () => {
-  // 精确门控：非忙碌 + retryAction='pull' + 结果为 local/stale。
+  // v2.57 门控：非忙碌 + retryAction='pull' + 结果为 local/stale/conflict + discardEntryVisible
+  // （身份缺失类 local 卡该位为 false，不露出危险入口）。
   assert.match(dialog,
-    /if \(!this\.busy && this\.retryAction === 'pull' &&\s*\n\s*\(this\.result === 'local' \|\| this\.result === 'stale'\)\) \{\s*\n\s*Text\('丢弃本地改动，对齐远端'\)/);
+    /if \(!this\.busy && this\.retryAction === 'pull' &&\s*\n\s*\(this\.result === 'local' \|\| this\.result === 'stale' \|\| this\.result === 'conflict'\) &&\s*\n\s*this\.discardEntryVisible\) \{\s*\n\s*Text\('丢弃本地改动，对齐远端'\)/);
   // 危险色 + 破坏性读屏文案。
   assert.match(dialog, /\.fontColor\(\$r\('app\.color\.danger'\)\)/);
   assert.match(dialog, /\.accessibilityText\('丢弃本地改动并对齐远端，破坏性操作，需二次确认'\)/);

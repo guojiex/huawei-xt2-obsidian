@@ -219,7 +219,7 @@ test('Git sync demo validates branches and renders progress and failure results 
   assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
   assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'dirty worktree must offer the discard op');
   f.run("gitSyncState.stage='ready';gitSyncState.clean=true;gitSyncState.behind=2;renderGitSync()");
-  assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交；推送会被拒绝，请在电脑上处理。'));
+  assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交；可拉取快进。'));
   assert(!f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'clean worktree must not offer the discard op');
   assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="pull"'));
   assert(f.get('gitSyncBody').innerHTML.includes('拉取远端更新'));
@@ -243,7 +243,6 @@ test('Git sync demo validates branches and renders progress and failure results 
   assert.equal(f.run('gitSyncState.stage'),'ready');
  for(const [outcome,expected] of [
   ['local','本地有未提交更改'],
-  ['stale','本地有未推送提交'],
   ['auth','拉取远端更新时认证失败'],
   ['network','拉取远端更新失败']
  ]){
@@ -251,6 +250,17 @@ test('Git sync demo validates branches and renders progress and failure results 
   f.flush();
   assert(f.get('gitSyncBody').innerHTML.includes(expected));
  }
+ // v2.57：分叉无冲突自动合并（merged 成功态）与冲突中止（conflict 失败态，带丢弃入口）。
+ f.run("gitSyncState.stage='ready';gitSyncState.clean=true;gitSyncState.diverged=true;gitSyncState.behind=2;gitSyncState.pullOutcome='auto';runGitPull()");
+ f.flush();
+ assert(f.get('gitSyncBody').innerHTML.includes('分叉已自动合并'),'diverged + auto 应落到 merged 成功态');
+ assert(f.get('gitSyncBody').innerHTML.includes('合并提交（merge commit）'));
+ assert.equal(f.run('gitSyncState.behind'),0);
+ assert.equal(f.run('gitSyncState.diverged'),false);
+ f.run("gitSyncState.stage='ready';gitSyncState.diverged=true;gitSyncState.behind=2;gitSyncState.pullOutcome='conflict';runGitPull()");
+ f.flush();
+ assert(f.get('gitSyncBody').innerHTML.includes('存在合并冲突，拉取已中止'));
+ assert(f.get('gitSyncBody').innerHTML.includes('data-sync-act="discard"'),'conflict 卡片保留丢弃对齐入口');
  f.run("gitSyncState.pullOutcome='auth';renderGitSync()");
  assert.equal(f.get('gitSyncPush').textContent,'验证并重试拉取');
  f.get('gitSyncPush').onclick();

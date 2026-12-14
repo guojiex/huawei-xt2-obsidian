@@ -16,7 +16,7 @@ import { readSourceFile } from './lib/source.mjs';
 const html = readSourceFile(new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
 function pullResultRow(kind) {
-  const m = html.match(new RegExp(kind + ":\\['error'[^\\n]*$", 'm'));
+  const m = html.match(new RegExp(kind + ":\\['(?:error|ok)'[^\\n]*$", 'm'));
   assert.ok(m, `prototype must render pull outcome row for ${kind}`);
   return m[0];
 }
@@ -42,10 +42,10 @@ test('v2.54 op-first selector lists push/pull/discard rows with per-op summaries
 });
 
 test('v2.54 selected op renders only its own detail block', () => {
-  // 拉取详情：跟踪分支 + 仅快进语义。
+  // 拉取详情：跟踪分支 + v2.57 快进或无冲突自动合并语义。
   assert.match(html, /if\(s\.op==='pull'\)html\+='<section class="sync-block" aria-label="拉取详情">/);
-  assert.match(html, /与推送分支 '\+esc\(s\.branch\)\+' 无关；只做快进合并/);
-  assert.match(html, /本地有未提交更改或未推送提交时拒绝拉取，手机端不做合并/);
+  assert.match(html, /与推送分支 '\+esc\(s\.branch\)\+' 无关；快进或无冲突自动合并/);
+  assert.match(html, /仍要求工作区干净；不做变基、冲突编辑器与后台自动拉取/);
   // 丢弃详情：清单与确认弹窗同口径 + 不可撤销警示。
   assert.match(html, /else if\(s\.op==='discard'\)\{const untracked=s\.clean\?0:1;html\+='<section class="sync-block" aria-label="丢弃对齐详情">/);
   assert.match(html, /<li>将丢弃 '\+changes\.length\+' 处未提交更改<\/li>/);
@@ -70,11 +70,15 @@ test('v2.54 footer primary button follows the selected op (label, danger style, 
   assert.match(html, /const discardable=!!\(changes\.length\|\|ahead\);\s*if\(s\.op==='discard'&&!discardable\)s\.op='push';/);
 });
 
-test('v2.47 pull failure cards (local/stale) carry the discard entry as card action', () => {
-  for (const kind of ['local', 'stale']) {
+test('v2.47/v2.57 pull failure cards (local/conflict) carry the discard entry as card action', () => {
+  // v2.57：旧 stale（分叉拒绝合并）退役，分叉改为 conflict（冲突中止）结果态，丢弃入口随它保留。
+  for (const kind of ['local', 'conflict']) {
     const row = pullResultRow(kind);
     assert.match(row, /<button class="sync-pull-link danger" type="button" data-sync-act="discard">丢弃本地改动，对齐远端<\/button>/);
   }
+  // merged 是成功态，不带丢弃入口。
+  const mergedRow = pullResultRow('merged');
+  assert.ok(!mergedRow.includes('data-sync-act="discard"'), 'merged 成功态不应带丢弃入口');
   // v2.54：卡片入口不再直接弹确认，改为切到丢弃操作先看详情，再由页脚主按钮进两步确认。
   assert.match(html, /else if\(b\.dataset\.syncAct==='discard'\)\{[^\n]*s\.op='discard';s\.stage='ready';s\.pullOutcome='auto';s\.tokenEditing=false;renderGitSync\(\);/);
 });
@@ -132,8 +136,8 @@ test('v2.54 op selector and op facts styles reference tokens only', () => {
 
 test('pullDemo URL deep link lands on the failed card with discard entry (shareable)', () => {
   // 捕获区在 syncUrl 重写/丢弃未知参数之前，白名单外的值直接丢弃，不进 URL 状态机。
-  assert.match(html, /\['ok','uptodate','local','stale','auth','network'\]\.indexOf\(q\.get\('pullDemo'\)\|\|''\)>=0\)window\.__initialPullDemo=q\.get\('pullDemo'\)/);
-  // view=sync 打开同步页后自动点对应拉取演示按钮；local/stale 落在带丢弃对齐入口的失败卡片。
+  assert.match(html, /\['ok','uptodate','merged','conflict','local','auth','network'\]\.indexOf\(q\.get\('pullDemo'\)\|\|''\)>=0\)window\.__initialPullDemo=q\.get\('pullDemo'\)/);
+  // view=sync 打开同步页后自动点对应拉取演示按钮；local/conflict 落在带丢弃对齐入口的失败卡片。
   assert.match(html, /if\(window\.__initialViewSync&&window\.__initialPullDemo\)\{const pdButton=document\.querySelector\('\[data-pull-demo="'\+window\.__initialPullDemo\+'"\]'\);if\(pdButton\)pdButton\.click\(\);\}/);
   // 深链是一次性的：pullDemo 不进 urlChoices，不随 restoreUrl 回放。
   assert.ok(!/pullDemo/.test(html.match(/view:\[[^\n]*\]/)[0]), 'pullDemo must not join the URL state machine');

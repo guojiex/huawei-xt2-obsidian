@@ -2,6 +2,7 @@
 #include <git2.h>
 #include <git2/diff.h>
 #include <git2/graph.h>
+#include <git2/merge.h>
 #include <git2/reset.h>
 
 #include <dirent.h>
@@ -159,6 +160,12 @@ static int check_workdir_clean(git_repository *repository,
                                git_operation_work_t *work);
 static int pull_target_branch(git_repository *repository,
                               git_operation_work_t *work);
+// v2.57：分叉（ahead>0 且 behind>0）且无冲突时自动生成 merge commit。
+// 合并预检在独立内存 index 上完成，冲突或 checkout 前的任何失败都不写工作区。
+static int merge_diverged_branch(git_repository *repository,
+                                 git_operation_work_t *work,
+                                 git_commit *local_commit,
+                                 git_commit *remote_commit);
 static int discard_local_to_remote(git_repository *repository,
                                    git_operation_work_t *work);
 static int reattach_repository(git_operation_work_t *work);
@@ -588,6 +595,9 @@ static int pull_target_branch(git_repository *repository,
   git_reference *local_branch = NULL;
   git_reference *tracking = NULL;
   git_object *target = NULL;
+  git_commit *local_commit = NULL;
+  git_commit *remote_commit = NULL;
+  git_annotated_commit *remote_annotated = NULL;
   git_oid local_oid;
   git_oid remote_oid;
   size_t ahead = 0;
@@ -635,13 +645,57 @@ static int pull_target_branch(git_repository *repository,
                              &remote_oid) < 0) {
     goto cleanup;
   }
-  if (ahead > 0) {
-    work->error_message = strdup("本地有未推送提交，拒绝合并；请先推送到远端或交由 PC 处理");
-    goto cleanup;
-  }
   if (behind == 0) {
+    // ahead 可能为 0（本地最新）或 >0（远端没有本地的新提交，但远端本身没前进）：
+    // 两种情况都没有可并入的远端内容，统一 up-to-date。
     work->result_text = strdup("up-to-date");
     result = work->result_text != NULL ? 0 : -1;
+    goto cleanup;
+  }
+  if (ahead > 0) {
+    // v2.57：分叉且远端有新提交——无冲突自动 merge commit，冲突在内存 index 预检阶段中止。
+    if (git_commit_lookup(&local_commit, repository, &local_oid) < 0 ||
+        git_commit_lookup(&remote_commit, repository, &remote_oid) < 0) {
+      goto cleanup;
+    }
+    // 防御性只读分析：正常情况下 ahead/behind 已把 UP_TO_DATE / FASTFORWARD 分流掉，
+    // 这里兜底处理引用状态与 graph 计算不一致的边缘情形。
+    git_merge_analysis_t analysis = 0;
+    git_merge_preference_t preference = 0;
+    const git_annotated_commit *their_heads[1];
+    if (git_annotated_commit_lookup(&remote_annotated, repository, &remote_oid) < 0) {
+      goto cleanup;
+    }
+    their_heads[0] = remote_annotated;
+    if (git_merge_analysis(&analysis, &preference, repository, their_heads, 1) < 0) {
+      goto cleanup;
+    }
+    if ((analysis & GIT_MERGE_ANALYSIS_UP_TO_DATE) != 0) {
+      work->result_text = strdup("up-to-date");
+      result = work->result_text != NULL ? 0 : -1;
+      goto cleanup;
+    }
+    if ((analysis & GIT_MERGE_ANALYSIS_FASTFORWARD) != 0) {
+      if (git_object_lookup(&target, repository, &remote_oid, GIT_OBJECT_ANY) < 0) {
+        goto cleanup;
+      }
+      git_checkout_options ff_options;
+      if (git_checkout_options_init(&ff_options, GIT_CHECKOUT_OPTIONS_VERSION) < 0) {
+        goto cleanup;
+      }
+      ff_options.checkout_strategy = GIT_CHECKOUT_SAFE;
+      if (git_checkout_tree(repository, target, &ff_options) < 0) {
+        goto cleanup;
+      }
+      if (git_reference_set_target(&local_branch, head, &remote_oid,
+                                   "pull: fast-forward") < 0) {
+        goto cleanup;
+      }
+      work->result_text = strdup("fast-forwarded");
+      result = work->result_text != NULL ? 0 : -1;
+      goto cleanup;
+    }
+    result = merge_diverged_branch(repository, work, local_commit, remote_commit);
     goto cleanup;
   }
 
@@ -667,10 +721,132 @@ cleanup:
   if (result < 0 && work->error_message == NULL) {
     capture_operation_error(work, result);
   }
+  git_annotated_commit_free(remote_annotated);
+  git_commit_free(remote_commit);
+  git_commit_free(local_commit);
   git_reference_free(local_branch);
   git_object_free(target);
   git_reference_free(tracking);
   git_reference_free(head);
+  return result;
+}
+
+// v2.57：分叉（ahead>0 且 behind>0）时把远端 tip 合并进本地 HEAD。
+// 调用前提（由 pull_target_branch 保证）：工作区已检查干净、两个 commit 已成功解析。
+// 安全边界：
+//   1. git_merge_commits 只写入一个新建的内存 index，不触碰仓库 index 与工作区；
+//      冲突在该阶段就被 git_index_has_conflicts 检出并中止，工作区保持拉取前状态。
+//   2. 无冲突才写 tree、建 merge commit；签名身份与 create_commit 同源（work 字段），
+//      身份缺失在写 tree 之前中止，绝不产生半截合并。
+//   3. 仅在 merge commit 建成后才 GIT_CHECKOUT_SAFE 切树并前移本地分支引用。
+static int merge_diverged_branch(git_repository *repository,
+                                 git_operation_work_t *work,
+                                 git_commit *local_commit,
+                                 git_commit *remote_commit) {
+  git_index *merge_index = NULL;
+  git_tree *local_tree = NULL;
+  git_tree *remote_tree = NULL;
+  git_oid merged_tree_oid;
+  git_tree *merged_tree = NULL;
+  git_signature *author = NULL;
+  git_signature *committer = NULL;
+  git_oid merge_commit_oid;
+  git_commit *merge_commit = NULL;
+  git_reference *local_ref = NULL;
+  git_reference *updated_ref = NULL;
+  const git_commit *parents[2];
+  char local_refname[MAX_ARGUMENT_BYTES + 12];
+  char commit_message[1024];
+  int result = -1;
+
+  const int local_refname_length = snprintf(local_refname, sizeof(local_refname),
+                                            "refs/heads/%s", work->target_branch);
+  if (local_refname_length < 0 || (size_t)local_refname_length >= sizeof(local_refname)) {
+    goto cleanup;
+  }
+  const int message_length = snprintf(commit_message, sizeof(commit_message),
+                                      "合并远端 %s 的更新（手机端自动合并）",
+                                      work->target_branch);
+  if (message_length < 0 || (size_t)message_length >= sizeof(commit_message)) {
+    goto cleanup;
+  }
+  // 与 create_commit 同口径：身份必须来自 ETS 传入的工作字段，native 不读 config 兜底。
+  if (work->author_name == NULL || work->author_name[0] == '\0' ||
+      work->author_email == NULL || work->author_email[0] == '\0') {
+    work->error_message = strdup("自动合并需要提交者名称和邮箱，请先在同步页填写后再拉取");
+    goto cleanup;
+  }
+
+  git_merge_options merge_options;
+  if (git_merge_options_init(&merge_options, GIT_MERGE_OPTIONS_VERSION) < 0) {
+    goto cleanup;
+  }
+  // 合并结果只落在内存 index；不调用 git_merge（那会 checkout + 写仓库 index）。
+  if (git_merge_commits(&merge_index, repository, local_commit, remote_commit,
+                        &merge_options) < 0) {
+    goto cleanup;
+  }
+  if (git_index_has_conflicts(merge_index)) {
+    work->error_message = strdup("拉取的远端改动与本地未推送提交存在冲突，合并已中止；"
+                                 "工作区未被改动，请交由 PC 处理冲突");
+    goto cleanup;
+  }
+  if (git_index_write_tree(&merged_tree_oid, merge_index) < 0) {
+    goto cleanup;
+  }
+  if (git_tree_lookup(&merged_tree, repository, &merged_tree_oid) < 0) {
+    goto cleanup;
+  }
+  if (git_commit_tree(&local_tree, local_commit) < 0 ||
+      git_commit_tree(&remote_tree, remote_commit) < 0) {
+    goto cleanup;
+  }
+  if (git_signature_new(&author, work->author_name, work->author_email, time(NULL), 0) < 0 ||
+      git_signature_new(&committer, work->author_name, work->author_email, time(NULL), 0) < 0) {
+    goto cleanup;
+  }
+  parents[0] = local_commit;
+  parents[1] = remote_commit;
+  if (git_commit_create(&merge_commit_oid, repository, local_refname, author, committer,
+                        NULL, commit_message, merged_tree, 2, parents) < 0) {
+    goto cleanup;
+  }
+  if (git_commit_lookup(&merge_commit, repository, &merge_commit_oid) < 0) {
+    goto cleanup;
+  }
+
+  // 合并提交已落库，最后两步才动工作区与分支引用。
+  git_checkout_options checkout_options;
+  if (git_checkout_options_init(&checkout_options, GIT_CHECKOUT_OPTIONS_VERSION) < 0) {
+    goto cleanup;
+  }
+  checkout_options.checkout_strategy = GIT_CHECKOUT_SAFE;
+  if (git_checkout_tree(repository, (const git_object *)merged_tree, &checkout_options) < 0) {
+    goto cleanup;
+  }
+  if (git_reference_lookup(&local_ref, repository, local_refname) < 0) {
+    goto cleanup;
+  }
+  if (git_reference_set_target(&updated_ref, local_ref, &merge_commit_oid,
+                               "pull: merge") < 0) {
+    goto cleanup;
+  }
+  work->result_text = strdup("merged");
+  result = work->result_text != NULL ? 0 : -1;
+
+cleanup:
+  if (result < 0 && work->error_message == NULL) {
+    capture_operation_error(work, result);
+  }
+  git_reference_free(updated_ref);
+  git_reference_free(local_ref);
+  git_commit_free(merge_commit);
+  git_signature_free(committer);
+  git_signature_free(author);
+  git_tree_free(remote_tree);
+  git_tree_free(local_tree);
+  git_tree_free(merged_tree);
+  git_index_free(merge_index);
   return result;
 }
 

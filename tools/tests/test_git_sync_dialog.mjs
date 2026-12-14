@@ -78,6 +78,8 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
     trackingBranch: '',
     remoteLabel: '',
     authUsername: '',
+    authorName: '',
+    authorEmail: '',
     result: 'none',
     onBusyChange: () => {},
     onPulled: () => {},

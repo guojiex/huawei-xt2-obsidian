@@ -85,10 +85,11 @@ test('v2.56 dialog: selectOp guards busy/non-discardable and resets credential e
 
 test('v2.56 dialog: failure-card discard entry switches op instead of opening the confirm dialog', () => {
   const panel = builderBody('ResultPanel');
-  // v2.47 门控（非忙碌 + retryAction=pull + local/stale）与 danger 文案/读屏全部保留。
+  // v2.57 门控（非忙碌 + retryAction=pull + local/stale/conflict + discardEntryVisible）与 danger 文案/读屏全部保留。
   assert.match(panel, new RegExp(
     "if \\(!this\\.busy && this\\.retryAction === 'pull' &&\\s*\\n" +
-    "\\s*\\(this\\.result === 'local' \\|\\| this\\.result === 'stale'\\)\\) \\{\\s*\\n" +
+    "\\s*\\(this\\.result === 'local' \\|\\| this\\.result === 'stale' \\|\\| this\\.result === 'conflict'\\) &&\\s*\\n" +
+    "\\s*this\\.discardEntryVisible\\) \\{\\s*\\n" +
     "\\s*Text\\('丢弃本地改动，对齐远端'\\)"));
   assert.match(panel, /\.fontColor\(\$r\('app\.color\.danger'\)\)/);
   assert.match(panel, /\.accessibilityText\('丢弃本地改动并对齐远端，破坏性操作，需二次确认'\)/);
