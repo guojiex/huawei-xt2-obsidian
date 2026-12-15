@@ -42,6 +42,7 @@ import {
   countNonWhitespace,
   currentWeekFlagsOf,
   emptyStatsModel,
+  todayDayIndexMondayZero,
   VaultStatsModel,
   VaultStatsScanOutcome
 } from '../model/VaultStatsService';
@@ -98,6 +99,11 @@ import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { imageFileExtension, noteFolderForPath, parentDirectoryOf } from '../common/NotePath';
 import { copyPlainText } from '../common/Clipboard';
+import { staleSaveNoticeKey, tableGridCellFocusId } from '../common/WorkspaceKeys';
+import { imageToolbarItemWidth, paneEmptyPunctHang } from '../common/WorkspaceUi';
+import { shareLayoutWidthVp } from '../common/ShareLayout';
+import { recordArea } from '../common/PopupGeometry';
+import { waitForPreviewReady } from '../common/PreviewReady';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -1208,25 +1214,6 @@ struct Index {
     }
   }
 
-  /** 等预览页就绪（上限 1.5s）：页面刚起来 / 后台刚回到前台时，同步前先给它一个就绪的机会。 */
-  private waitForPreviewReady(preview: PreviewBridge, timeoutMs: number = 1500): Promise<void> {
-    return new Promise<void>((resolve: () => void): void => {
-      let settled: boolean = false;
-      const finish = (): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        resolve();
-      };
-      const timerId: number = setTimeout(finish, timeoutMs);
-      preview.waitUntilReady().then((): void => {
-        clearTimeout(timerId);
-        finish();
-      });
-    });
-  }
-
   private simplePreviewDirty(pane: string): boolean {
     return pane === 'right' ? this.rightSimplePreviewDirty : this.leftSimplePreviewDirty;
   }
@@ -1251,7 +1238,7 @@ struct Index {
     }
     const preview: PreviewBridge = this.previewBridgeForPane(pane);
     if (!preview.ready) {
-      await this.waitForPreviewReady(preview);
+      await waitForPreviewReady(preview);
       if (!this.isCurrentSimplePreviewTarget(pane, notePath, vaultId, requestId)) {
         return label + '笔记目标已变化';
       }
@@ -2056,16 +2043,6 @@ struct Index {
     return typeof layoutWidth === 'number' && layoutWidth > 0 ? layoutWidth : this.noteContentWidth();
   }
 
-  private shareLayoutWidthVp(widthId: string, paneWidthVp: number): number {
-    if (widthId === 'wide') {
-      return 720;
-    }
-    if (widthId === 'phone') {
-      return 360;
-    }
-    return paneWidthVp;
-  }
-
   /**
    * 正文分隔条是否可用：双屏（md）与三屏（lg）都能拖动左右栏比例。
    * md 以前只有硬编码 50%，既不能拖，设置页的「恢复等分栏宽」也就无从恢复。
@@ -2788,7 +2765,7 @@ struct Index {
         : this.editorDirty || this.leftComposing || editorText !== baseline;
     if (!inSnapshot || externalText === null) {
       if (inSnapshot) {
-        const readErrorKey: string = this.staleSaveNoticeKey(vaultId, path);
+        const readErrorKey: string = staleSaveNoticeKey(vaultId, path);
         if (this.externalVaultNoteReadErrorKeys.indexOf(readErrorKey) < 0) {
           this.externalVaultNoteReadErrorKeys.push(readErrorKey);
           promptAction.showToast({ message: '知识库笔记读取失败，请检查目录授权后重试' });
@@ -2846,12 +2823,8 @@ struct Index {
     await this.readAndPush('', false);
   }
 
-  private staleSaveNoticeKey(vaultId: string, path: string): string {
-    return vaultId + '\u0000' + path;
-  }
-
   private clearStaleSaveNotice(vaultId: string, path: string): void {
-    const key: string = this.staleSaveNoticeKey(vaultId, path);
+    const key: string = staleSaveNoticeKey(vaultId, path);
     const index: number = this.staleSaveNoticeKeys.indexOf(key);
     if (index >= 0) {
       this.staleSaveNoticeKeys.splice(index, 1);
@@ -2859,7 +2832,7 @@ struct Index {
   }
 
   private clearExternalVaultNoteReadError(vaultId: string, path: string): void {
-    const key: string = this.staleSaveNoticeKey(vaultId, path);
+    const key: string = staleSaveNoticeKey(vaultId, path);
     const index: number = this.externalVaultNoteReadErrorKeys.indexOf(key);
     if (index >= 0) {
       this.externalVaultNoteReadErrorKeys.splice(index, 1);
@@ -2943,7 +2916,7 @@ struct Index {
   }
 
   private showStaleSaveConflict(vaultId: string, path: string, message: string): void {
-    const key: string = this.staleSaveNoticeKey(vaultId, path);
+    const key: string = staleSaveNoticeKey(vaultId, path);
     if (this.staleSaveNoticeKeys.indexOf(key) >= 0) {
       return;
     }
@@ -3451,16 +3424,6 @@ struct Index {
     return currentWeekFlagsOf(this.vaultStatsModel.weeks);
   }
 
-  /** 今天的星期索引（周一 0 … 周日 6），用于圆点外圈与热力图 today 描边。 */
-  private statsTodayIndex(): number {
-    return (new Date().getDay() + 6) % 7;
-  }
-
-  private currentVaultIsGit(): boolean {
-    const entry: VaultEntry | null = VaultRegistry.get().currentEntry();
-    return entry !== null && entry.type === 'git';
-  }
-
   /** 首页角标仅查询本地 Git 状态；失败或非 Git 库时清掉旧数值，不做后台同步。
    *  2026-11-15 起 GitNativeService 动态加载 libgit2_napi.so（冷启动优化），本方法随之异步化。 */
   private async refreshGitAheadCommitCount(): Promise<void> {
@@ -3480,20 +3443,6 @@ struct Index {
 
   private gitAheadBadgeLabel(): string {
     return this.gitAheadCommitCount > 99 ? '99+' : this.gitAheadCommitCount.toString();
-  }
-
-  /** 与导入服务共用正式 ID 规则，避免预览名称与实际登记名称漂移。 */
-  private previewGitImportVaultId(remote: string): string {
-    return GitImportService.previewVaultId(remote);
-  }
-
-  /** v1.69：导入弹窗「取消导入」——置位 native 取消标志中止进行中的 clone。
-   *  so 未加载或导出缺失时静默失败：clone 跑到自然终态，弹窗仍可重试。 */
-  private async cancelGitImportClone(): Promise<void> {
-    try {
-      await GitNativeService.cancelClone();
-    } catch (_error) {
-    }
   }
 
   /** 导入成功后复用正式切库保护；克隆与失败清理由 GitImportService 统一处理。 */
@@ -3685,8 +3634,9 @@ struct Index {
           this.importZipBackup(name, onProgress),
         onImportGit: (draft: GitImportDraft, onProgress: (stage: string) => void): Promise<GitImportOutcome> =>
           this.importGitAndSwitch(draft, onProgress),
-        onCancelGitImport: (): void => { void this.cancelGitImportClone(); },
-        onPreviewGitVaultId: (remote: string): string => this.previewGitImportVaultId(remote),
+        // 取消 clone 与预览 ID 直接走服务（原薄包装已外移收口，静默失败语义在服务内）。
+        onCancelGitImport: (): void => { void GitNativeService.cancelClone().catch((): void => {}); },
+        onPreviewGitVaultId: (remote: string): string => GitImportService.previewVaultId(remote),
         onBusyChange: (busy: boolean): void => { this.importVaultDialogBusy = busy; },
         onCancel: clearImportDialogState
       }),
@@ -4696,17 +4646,6 @@ struct Index {
     return pane === 'right' ? this.rightFilePath : this.currentFilePath;
   }
 
-  private recordFormatArea(target: number[], area: Area): void {
-    const x: number = typeof area.globalPosition.x === 'number' ? area.globalPosition.x : 0;
-    const y: number = typeof area.globalPosition.y === 'number' ? area.globalPosition.y : 0;
-    const width: number = typeof area.width === 'number' ? area.width : 0;
-    const height: number = typeof area.height === 'number' ? area.height : 0;
-    target[0] = x;
-    target[1] = y;
-    target[2] = width;
-    target[3] = height;
-  }
-
   private onFormatContextChanged(): void {
     if (this.topView !== 'note') {
       this.resetSaveFeedback();
@@ -4858,21 +4797,21 @@ struct Index {
   }
 
   private recordFormatPaneArea(pane: string, area: Area): void {
-    this.recordFormatArea(pane === 'right' ? this.rightFormatPaneArea : this.leftFormatPaneArea, area);
+    recordArea(pane === 'right' ? this.rightFormatPaneArea : this.leftFormatPaneArea, area);
     if (this.formatMenuOpen && this.formatMenuPane === pane) {
       this.updateFormatPopupLayout(pane);
     }
   }
 
   private recordFormatAnchorArea(pane: string, area: Area): void {
-    this.recordFormatArea(pane === 'right' ? this.rightFormatAnchorArea : this.leftFormatAnchorArea, area);
+    recordArea(pane === 'right' ? this.rightFormatAnchorArea : this.leftFormatAnchorArea, area);
     if (this.formatMenuOpen && this.formatMenuPane === pane) {
       this.updateFormatPopupLayout(pane);
     }
   }
 
   private recordFormatWindowArea(area: Area): void {
-    this.recordFormatArea(this.formatWindowArea, area);
+    recordArea(this.formatWindowArea, area);
     if (this.formatMenuOpen) {
       this.updateFormatPopupLayout(this.formatMenuPane);
     }
@@ -5004,7 +4943,7 @@ struct Index {
   }
 
   private recordImageToolbarPaneArea(pane: string, area: Area): void {
-    this.recordFormatArea(pane === 'right' ? this.rightImageToolbarPaneArea : this.leftImageToolbarPaneArea, area);
+    recordArea(pane === 'right' ? this.rightImageToolbarPaneArea : this.leftImageToolbarPaneArea, area);
     if (this.imageToolbarOpen && this.imageToolbarPane === pane) {
       this.updateImageToolbarLayout(pane);
     }
@@ -5014,10 +4953,6 @@ struct Index {
    * 文字胶囊按钮自然宽度（vp）：对齐原型 `.block-bar button`
    * （min-width 48、padding 0 8、caption 12px）。汉字按字号等宽估算，至少满足 48 触控区。
    */
-  private imageToolbarItemWidth(label: string): number {
-    return Math.max(Size.touch, label.length * FontSize.caption + Space.s2 * 2);
-  }
-
   private updateImageToolbarLayout(pane: string): void {
     if (!this.hasImageToolbarForPane(pane)) {
       this.imageToolbarOpen = false;
@@ -5032,9 +4967,9 @@ struct Index {
     const anchorArea: number[] = [anchor.x, anchor.y, anchor.width, anchor.height];
     // 动作数组（本地图：查看/替换/删除；外链图：查看/删除）+ 尾部固定「更多」；文字按钮按字数取宽。
     const actions: ImageToolbarAction[] = this.buildImageToolbarActions(pane, anchor);
-    let contentWidth: number = this.imageToolbarItemWidth('更多');
+    let contentWidth: number = imageToolbarItemWidth('更多');
     for (const action of actions) {
-      contentWidth += this.imageToolbarItemWidth(action.label);
+      contentWidth += imageToolbarItemWidth(action.label);
     }
     const naturalWidth: number = contentWidth + Space.s2 * actions.length + Space.s4 * 2;
     const naturalHeight: number = Size.touch + Space.s4 * 2;
@@ -5549,7 +5484,7 @@ struct Index {
   }
 
   private recordBlockToolbarPaneArea(pane: string, area: Area): void {
-    this.recordFormatArea(pane === 'right' ? this.rightBlockToolbarPaneArea : this.leftBlockToolbarPaneArea, area);
+    recordArea(pane === 'right' ? this.rightBlockToolbarPaneArea : this.leftBlockToolbarPaneArea, area);
     if (this.blockToolbarOpen && this.blockToolbarPane === pane) {
       this.updateBlockToolbarLayout(pane);
     }
@@ -5585,10 +5520,6 @@ struct Index {
     this.tableGridOpen = true;
   }
 
-  private tableGridCellFocusId(pane: string, rows: number, columns: number): string {
-    return `table-grid-${pane}-${rows}-${columns}`;
-  }
-
   private onTableGridCellKey(pane: string, rows: number, columns: number, event: KeyEvent): boolean {
     if (event.type !== KeyType.Down) {
       return false;
@@ -5615,7 +5546,7 @@ struct Index {
     }
     this.tableGridFocusedRows = nextRows;
     this.tableGridFocusedColumns = nextColumns;
-    FocusRequest.safely(this.getUIContext(), this.tableGridCellFocusId(pane, nextRows, nextColumns));
+    FocusRequest.safely(this.getUIContext(), tableGridCellFocusId(pane, nextRows, nextColumns));
     return true;
   }
 
@@ -6337,11 +6268,6 @@ struct Index {
   private paneEmptyTitleSize(pane: string): number {
     return pane === 'right' ? Size.paneEmptyTitleRight :
       (this.isSingleScreenLayout() ? Size.paneEmptyTitleSingle : Size.paneEmptyTitleWide);
-  }
-
-  /** 行尾全角句号悬挂：负字距抵消「。」字身框右侧空档，使墨迹（而非文本框）视觉居中 */
-  private paneEmptyPunctHang(fontSize: number): number {
-    return -fontSize * Size.paneEmptyPunctHangRatio;
   }
 
   private paneRecentPaths(pane: string): string[] {
@@ -9821,7 +9747,7 @@ struct Index {
           return this.activeSharePaneWidthVp();
         },
         shareLayoutWidthVp: (widthId: string, paneWidthVp: number): number => {
-          return this.shareLayoutWidthVp(widthId, paneWidthVp);
+          return shareLayoutWidthVp(widthId, paneWidthVp);
         },
         readVaultAsset: (relPath: string): string => {
           return this.readVaultAsset(relPath);
@@ -10699,7 +10625,7 @@ struct Index {
             .fontColor($r('app.color.text_tertiary'))
           Text() {
             Span(this.currentVaultNoteCount === 0 ? '空白，是最好的开始' : '把空间，留给思考')
-            Span('。').letterSpacing(this.paneEmptyPunctHang(this.paneEmptyTitleSize(pane)))
+            Span('。').letterSpacing(paneEmptyPunctHang(this.paneEmptyTitleSize(pane)))
           }
             .fontSize(this.paneEmptyTitleSize(pane))
             .fontWeight(Size.paneEmptyTitleWeight)
@@ -10709,7 +10635,7 @@ struct Index {
           if (this.currentVaultNoteCount === 0) {
             Text() {
               Span('这个库还没有笔记。新建第一篇，开始写作')
-              Span('。').letterSpacing(this.paneEmptyPunctHang(FontSize.body2))
+              Span('。').letterSpacing(paneEmptyPunctHang(FontSize.body2))
             }
               .fontSize(FontSize.body2)
               .fontColor($r('app.color.text_secondary'))
@@ -10718,7 +10644,7 @@ struct Index {
             Text() {
               Span(this.isSingleScreenLayout()
                 ? '从文件列表选一篇笔记，或新建一篇' : '从文件列表选一篇，或拖到这一栏打开')
-              Span('。').letterSpacing(this.paneEmptyPunctHang(FontSize.body2))
+              Span('。').letterSpacing(paneEmptyPunctHang(FontSize.body2))
             }
               .fontSize(FontSize.body2)
               .fontColor($r('app.color.text_secondary'))
@@ -11330,7 +11256,7 @@ struct Index {
           .margin({ left: Space.s1, right: Space.s1 })
         }
         if (!this.isSingleScreenLayout()) {
-          if (GIT_ENTRY_UI_ENABLED && this.currentVaultIsGit()) {
+          if (GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
             this.GitSyncButton()
           }
           if (this.activeFilePath().length > 0) {
@@ -11374,7 +11300,7 @@ struct Index {
       .height(Size.touch)
       .justifyContent(FlexAlign.Center)
       .borderRadius(Radius.icon)
-      if (GIT_ENTRY_UI_ENABLED && this.currentVaultIsGit()) {
+      if (GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
         this.GitAheadBadge()
       }
     }
@@ -11542,7 +11468,7 @@ struct Index {
   MobileMoreMenuAppGroup() {
     Column() {
       // v2.6 2.6.7：单屏顶栏无同步按钮，菜单是唯一入口；双/三屏由顶栏 GitSyncButton 承载。
-      if (this.isSingleScreenLayout() && GIT_ENTRY_UI_ENABLED && this.currentVaultIsGit()) {
+      if (this.isSingleScreenLayout() && GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
         this.MobileMoreGitSyncItem()
       }
       // v1.67：写作统计统一放在「应用」组的设置与关于之前；行尾是连写缓存值。
@@ -12126,7 +12052,7 @@ struct Index {
       onTableGridCellKey: (pane: string, rows: number, columns: number, event: KeyEvent): boolean =>
         this.onTableGridCellKey(pane, rows, columns, event),
       tableGridCellFocusId: (pane: string, rows: number, columns: number): string =>
-        this.tableGridCellFocusId(pane, rows, columns),
+        tableGridCellFocusId(pane, rows, columns),
       pickImageForCurrentNote: (pane: string): void => { void this.pickImageForCurrentNote(pane); },
       takePhotoForCurrentNote: (pane: string): void => { void this.takePhotoForCurrentNote(pane); },
       applyFormatHistoryAction: (action: PreviewEditHistoryAction): void => {
@@ -12940,7 +12866,7 @@ struct Index {
       statsTotalDays: this.vaultStatsModel.totalDays,
       statsScanning: this.vaultStatsScanning || this.vaultStatsFailed,
       statsWeekFlags: this.statsWeekFlags(),
-      statsTodayIndex: this.statsTodayIndex(),
+      statsTodayIndex: todayDayIndexMondayZero(),
       statsEnabled: this.statsEnabled,
       onImportVault: (): void => { void this.openImportVaultDialog('vault-switcher-trigger'); },
       onNavigationDragStart: (): void => { this.startNavigationDrag(true); },

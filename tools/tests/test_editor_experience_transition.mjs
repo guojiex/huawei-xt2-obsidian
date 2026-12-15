@@ -19,8 +19,7 @@ const methods = [
   extract('  private async selectEditorExperience(', '\n  private isCurrentSimplePreviewTarget('),
   extract('  private isCurrentSimplePreviewTarget(', '\n  private async commitSimplePreviewContent('),
   extract('  private async commitSimplePreviewContent(', '\n  private setSimplePreviewDirty('),
-  extract('  private setSimplePreviewDirty(', '\n  /** 等预览页就绪'),
-  extract('  private waitForPreviewReady(', '\n  private simplePreviewDirty('),
+  extract('  private setSimplePreviewDirty(', '\n  private simplePreviewDirty('),
   extract('  private simplePreviewDirty(', '\n  /**\n   * 把预览里最后一次'),
   extract('  private async flushSimplePreviewPane(', '\n  private async flushSimplePreviewChanges('),
   extract('  private async flushSimplePreviewChanges(', '\n  private handleSimplePreviewEdit('),
@@ -63,7 +62,15 @@ function createHarness() {
     DOMAIN: 0,
     TAG: 'IndexHarness',
     setTimeout: (fn, ms) => setTimeout(fn, ms),
-    clearTimeout: (id) => clearTimeout(id)
+    clearTimeout: (id) => clearTimeout(id),
+    // 2026-12-15 起 waitForPreviewReady 外移 common/PreviewReady，harness 注入同语义桩：
+    // 就绪与超时谁先到都 resolve，绝不 reject。
+    waitForPreviewReady: (preview, timeoutMs = 1500) => new Promise((resolve) => {
+      let settled = false;
+      const finish = () => { if (!settled) { settled = true; resolve(); } };
+      const timerId = setTimeout(finish, timeoutMs);
+      Promise.resolve(preview.waitUntilReady()).then(() => { clearTimeout(timerId); finish(); });
+    })
   });
   vm.runInContext(code, context);
   const app = new context.module.exports();

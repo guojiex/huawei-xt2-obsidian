@@ -16,16 +16,31 @@ const methodStart = indexSource.indexOf('  private activeSharePaneWidthVp(): num
 const methodEnd = indexSource.indexOf('\n  /**', methodStart);
 assert.ok(methodStart >= 0 && methodEnd > methodStart, 'could not find activeSharePaneWidthVp');
 
+// 2026-12-15 起 shareLayoutWidthVp 外移 common/ShareLayout，harness 直接装载真实模块。
+const shareLayoutSource = readSourceFile(
+  new URL('../../entry/src/main/ets/common/ShareLayout.ets', import.meta.url));
+const shareLayoutCode = transformSync(shareLayoutSource +
+  '\nmodule.exports = { shareLayoutWidthVp };', { loader: 'ts', format: 'cjs' }).code;
+const shareLayoutModule = { exports: {} };
+vm.runInContext(shareLayoutCode, vm.createContext({ module: shareLayoutModule }));
+
 const methodCode = transformSync(`
 class ShareImageWidthHarness {
   ${indexSource.slice(methodStart, methodEnd)}
+  shareLayoutWidthVp(widthId, paneWidthVp) {
+    return shareLayoutWidthVp(widthId, paneWidthVp);
+  }
 }
 module.exports = ShareImageWidthHarness;
 `, { loader: 'ts', format: 'cjs' }).code;
 
 function createHarness() {
   const module = { exports: {} };
-  vm.runInContext(methodCode, vm.createContext({ module, exports: module.exports }));
+  vm.runInContext(methodCode, vm.createContext({
+    module,
+    exports: module.exports,
+    shareLayoutWidthVp: shareLayoutModule.exports.shareLayoutWidthVp
+  }));
   return new module.exports();
 }
 
