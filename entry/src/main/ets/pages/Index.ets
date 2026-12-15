@@ -106,6 +106,7 @@ import { recordArea } from '../common/PopupGeometry';
 import { waitForPreviewReady } from '../common/PreviewReady';
 import { resolveImageSourceRange } from '../common/ImageAnchor';
 import { vaultAbsolutePathFor } from '../common/VaultPaths';
+import { searchVaultImages as searchVaultImagesInVault } from '../model/VaultImageSearchFlow';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -8093,52 +8094,12 @@ struct Index {
   }
 
   /**
-   * v2.15 15.4：文搜图检索当前库（scope=vaultId）—— 命中按 relPath 去重（容忍
-   * AQ2 未核实的重复 insert 幂等性）并补全引用笔记；外部库无索引自然返回空。
+   * v2.15 15.4：文搜图检索当前库。去重 / 限量 / 引用笔记补全的整理流程已外移
+   * model/VaultImageSearchFlow.ets（重构分析 6.5 延伸），此处只注入当前库 id。
    * 失败抛错，由快切面板降级提示。
    */
   private async searchVaultImages(query: string): Promise<VisionImageHit[]> {
-    const vaultId: string = this.currentVaultId;
-    const trimmed: string = query.trim();
-    if (vaultId.length === 0 || trimmed.length === 0) {
-      return [];
-    }
-    const registry: VaultRegistry = VaultRegistry.get();
-    const access: VaultAccess = registry.accessFor(vaultId);
-    const images: textSearchImage.ImageObject[] =
-      await CoreVisionService.searchImagesByText(trimmed, vaultId);
-    const notes: string[] = FileTree.allNotesOf(access);
-    const noteContents: string[] = [];
-    const noteDirs: string[] = [];
-    for (let i = 0; i < notes.length; i++) {
-      noteContents.push(NoteService.tryReadNote(registry, vaultId, notes[i]) ?? '');
-      noteDirs.push(parentDirectoryOf(notes[i]));
-    }
-    const hits: VisionImageHit[] = [];
-    const seenRelPaths: string[] = [];
-    const limit: number = Math.min(images.length, 30);
-    for (let i = 0; i < limit; i++) {
-      const relPath: string | null = access.relPathForAbsolute(images[i].imagePath);
-      if (relPath === null || relPath.length === 0 || seenRelPaths.indexOf(relPath) >= 0) {
-        continue;
-      }
-      seenRelPaths.push(relPath);
-      let noteRelPath: string = '';
-      for (let j = 0; j < notes.length; j++) {
-        if (noteContents[j].length > 0 &&
-          ImageReferenceScan.isReferenced(noteContents[j], noteDirs[j], relPath)) {
-          noteRelPath = notes[j];
-          break;
-        }
-      }
-      const hit: VisionImageHit = {
-        imageRelPath: relPath,
-        similarity: images[i].similarity,
-        noteRelPath: noteRelPath
-      };
-      hits.push(hit);
-    }
-    return hits;
+    return searchVaultImagesInVault(VaultRegistry.get(), this.currentVaultId, query);
   }
 
   /** 状态栏右侧读数：形态 · vp · FS:N（有折痕时追加 · C:x,y，px 在此换算成 vp） */
