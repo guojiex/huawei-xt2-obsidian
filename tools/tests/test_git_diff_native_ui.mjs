@@ -128,8 +128,8 @@ test('v1.77 native sync page defaults to first diff and groups left pane into ca
   // diff 卡头有状态徽章与增删统计；行号两列有独立底色，形成代码栏。
   const diffPanel = dialog.slice(dialog.indexOf('  private DiffPanel'),
     dialog.indexOf('  @Builder\n  private DiffLineRow'));
-  assert.match(diffPanel, /Text\(change\.status\)/);
-  assert.match(diffPanel, /this\.diffStatOf\(change\.path\)/);
+  assert.match(diffPanel, /Text\(this\.activeFileDiff\.status\)/);
+  assert.match(diffPanel, /this\.diffStatOf\(this\.activeFileDiff\.path\)/);
   const lineRow = dialog.slice(dialog.indexOf('  private DiffLineRow'),
     dialog.indexOf('  @Builder\n  private BranchEditor'));
   assert.equal((lineRow.match(/\.backgroundColor\(\$r\('app\.color\.bg_secondary'\)\)/g) || []).length, 2);
@@ -252,8 +252,26 @@ test('diff pane ForEach keys include the file path so switching files rebuilds r
   // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容固化在上一个文件上。
   const diffPanel = dialog.slice(dialog.indexOf('  private DiffPanel'),
     dialog.indexOf('  @Builder\n  private DiffLineRow'));
-  assert.match(diffPanel, /change\.path \+ ':' \+ index\.toString\(\)/);
+  assert.match(diffPanel, /this\.activeDiffPath\(\) \+ ':' \+ index\.toString\(\)/);
   assert.ok(!/=> index\.toString\(\)/.test(diffPanel), 'index-only keys are the stale-content bug');
+});
+
+// ---- 文件名不随选中文件刷新修复：@Builder 不得按值传 change（L-7）----
+test('diff panel header reads reactive state, never a by-value builder param', () => {
+  // @Builder 按值传参是调用时快照：文件名/状态徽章/+N−M 统计会冻结在首个文件，
+  // 而下方 diff 行直读 @State activeFileDiff 照常刷新，造成「内容对、文件名旧」。
+  const diffPane = dialog.slice(dialog.indexOf('  private DiffPane'),
+    dialog.indexOf('  private DiffPanel'));
+  assert.ok(diffPane.includes('this.DiffPanel()'), 'DiffPanel must be called without a by-value change arg');
+  assert.ok(!/DiffPanel\(this\.selectedChange\(\)/.test(diffPane), 'no by-value selectedChange snapshot');
+  const diffPanel = dialog.slice(dialog.indexOf('  private DiffPanel'),
+    dialog.indexOf('  @Builder\n  private DiffLineRow'));
+  assert.ok(!/private DiffPanel\(change/.test(diffPanel), 'DiffPanel must not take a change param');
+  // 文件头与 diff 行同源：都直读 @State activeFileDiff。
+  assert.match(diffPanel, /Text\(this\.activeFileDiff\.path\)/);
+  // 闭包内经方法取路径，避免对 @State 做非空断言（keyGenerator 丢失窄化）。
+  assert.match(dialog, /private activeDiffPath\(\): string \{/);
+  assert.match(dialog, /this\.activeFileDiff === null \? '' : this\.activeFileDiff\.path/);
 });
 
 test('v1.87 diff viewer: paper pane, header rules, numbered code columns', () => {

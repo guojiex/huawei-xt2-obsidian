@@ -251,6 +251,12 @@ export struct GitSyncDialog {
     }
   }
 
+  // ForEach keyGenerator 是延迟闭包，内部会丢失 else 分支对 activeFileDiff 的非空窄化；
+  // 用方法直读 @State 取路径（api_notes L-7 同款修法），避免非空断言。
+  private activeDiffPath(): string {
+    return this.activeFileDiff === null ? '' : this.activeFileDiff.path;
+  }
+
   private diffStatOf(path: string): string {
     const file: Git2FileDiff | null | undefined = this.diffCache.get(path);
     if (file === undefined || file === null) {
@@ -1613,7 +1619,7 @@ export struct GitSyncDialog {
         .borderRadius(Radius.card)
         .padding(Space.s6)
       } else {
-        this.DiffPanel(this.selectedChange() as Git2FileChange)
+        this.DiffPanel()
       }
     }
     .width('100%')
@@ -1624,8 +1630,11 @@ export struct GitSyncDialog {
     .backgroundColor($r('app.color.bg_card'))
   }
 
+  // 修复：删掉按值形参 change——@Builder 按值传参是首帧快照，切换文件时文件名 /
+  // 状态徽章 / +N−M 统计全部冻结在上一个文件（api_notes L-7）。文件头改与下方 diff 行
+  // 同源直读 @State activeFileDiff，Git2FileDiff 自带 path/status，切换即重渲染。
   @Builder
-  private DiffPanel(change: Git2FileChange) {
+  private DiffPanel() {
     Column() {
       if (this.diffLoading) {
         Text('正在读取逐行差异…')
@@ -1640,33 +1649,33 @@ export struct GitSyncDialog {
       } else {
         Column({ space: Space.s1 }) {
           Row({ space: Space.s2 }) {
-            Text(change.status)
+            Text(this.activeFileDiff.status)
               .width(Space.s5)
               .height(Space.s5)
               .fontSize(FontSize.caption)
               .fontFamily('monospace')
               .fontWeight(FontWeight.Bold)
               .textAlign(TextAlign.Center)
-              .fontColor(change.status === 'A' ? $r('app.color.success')
-                : change.status === 'D' ? $r('app.color.danger') : $r('app.color.brand'))
-              .backgroundColor(change.status === 'A' ? $r('app.color.success_bg')
-                : change.status === 'D' ? $r('app.color.danger_bg') : $r('app.color.brand_bg'))
+              .fontColor(this.activeFileDiff.status === 'A' ? $r('app.color.success')
+                : this.activeFileDiff.status === 'D' ? $r('app.color.danger') : $r('app.color.brand'))
+              .backgroundColor(this.activeFileDiff.status === 'A' ? $r('app.color.success_bg')
+                : this.activeFileDiff.status === 'D' ? $r('app.color.danger_bg') : $r('app.color.brand_bg'))
               .borderRadius(Radius.control)
-            Text(change.path)
+            Text(this.activeFileDiff.path)
               .layoutWeight(1)
               .fontSize(FontSize.body3)
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary'))
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(this.diffStatOf(change.path))
+            Text(this.diffStatOf(this.activeFileDiff.path))
               .fontSize(FontSize.caption)
               .fontFamily('monospace')
               .fontColor($r('app.color.text_secondary'))
           }
           .width('100%')
-          Text(change.status === 'A' ? '新文件（本次新增）'
-            : change.status === 'D' ? '本次删除' : '修改：上次提交 → 当前工作区')
+          Text(this.activeFileDiff.status === 'A' ? '新文件（本次新增）'
+            : this.activeFileDiff.status === 'D' ? '本次删除' : '修改：上次提交 → 当前工作区')
             .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
@@ -1688,7 +1697,8 @@ export struct GitSyncDialog {
               this.DiffLineRow(line, index)
               // 键值必须含文件路径：ForEach 对相同键值直接复用旧组件、不重跑 itemGenerator，
               // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容会固化在上一个文件上。
-            }, (line: Git2DiffLine, index: number): string => change.path + ':' + index.toString())
+            }, (line: Git2DiffLine, index: number): string =>
+              this.activeDiffPath() + ':' + index.toString())
           }
           .width('100%')
         }
