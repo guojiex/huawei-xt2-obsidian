@@ -53,6 +53,12 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
   vm.runInNewContext(methodCode, {
     module,
     exports: module.exports,
+    // v2.60：finishBusy 终态用 setTimeout(0) 驱动结果卡滚动；VM 内同步执行即可。
+    setTimeout: (fn) => { fn(); },
+    // v2.60：ArkUI Scroller 的 VM 桩；字段声明不在方法切片内，实例字段由 createHarness 注入。
+    Scroller: class {
+      scrollTo() {}
+    },
     applyRemoteAuth: () => {},
     VaultRegistry: { get: () => registry },
     GitCredentialStore: { getToken: () => storedToken },
@@ -81,6 +87,8 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
     authorName: '',
     authorEmail: '',
     result: 'none',
+    // 字段声明不在 harness 方法切片内，显式补初值（与组件 @State 默认一致）。
+    statusMessage: '',
     onBusyChange: () => {},
     onPulled: () => {},
     findVaultEntry: () => ({ id: 'repo', type: 'git' }),
@@ -91,6 +99,8 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
     saveCredentialsAfterRemoteSuccess: () => {},
     refreshLocalStatus: () => {},
     showOperationFailure: () => {},
+    // v2.60：contentScroller 字段声明不在 harness 方法切片内，这里补等价实例并记录滚动。
+    contentScroller: { scrollTargets: [], scrollTo(target) { this.scrollTargets.push(target); } },
     ...state
   });
   return { dialog, calls, actionOptions };
@@ -234,7 +244,7 @@ test('fast-forward pull fetches the tracking branch and refreshes the workspace'
   assert.equal(dialog.busy, false);
 });
 
-test('up-to-date pull keeps the dialog open without the pulled refresh', async () => {
+test('v2.60: up-to-date pull shows a formal success card instead of the ephemeral status line', async () => {
   const pulledEvents = [];
   const { dialog, calls } = createHarness({
     trackingBranch: 'main',
@@ -243,9 +253,45 @@ test('up-to-date pull keeps the dialog open without the pulled refresh', async (
 
   await dialog.runPullAction();
   assert.deepEqual(calls, ['pull']);
+  // 无文件变化：不触发工作区刷新。
   assert.deepEqual(pulledEvents, []);
-  assert.equal(dialog.result, 'none');
-  assert.equal(dialog.statusMessage.includes('已是最新'), true);
+  // v2.60：up-to-date 与快进/合并同规格的成功结果卡（旧实现 result='none' + 会被立刻清空的 statusMessage）。
+  assert.equal(dialog.result, 'success');
+  assert.equal(dialog.resultTitle, '已是最新');
+  assert.match(dialog.resultBody, /没有新提交，本地内容已是最新/);
+  // 旧弱提示路径已移除：pull 不再写 statusMessage（其生命周期交还 refreshLocalStatus，桩下保持空串）。
+  assert.equal(dialog.statusMessage, '');
+  // 成功后操作选择复位推送，与另外两个成功分支同口径。
+  assert.equal(dialog.selectedOp, 'push');
+  assert.equal(dialog.pulling, false);
+  assert.equal(dialog.busy, false);
+});
+
+test('v2.60: result card scrolling is wired to a shared Scroller and the busy teardown', async () => {
+  // 源级结构契约：防止 Scroller 接线回退（VM harness 无 ArkUI Scroller 类型，走源码断言）。
+  assert.match(source, /private contentScroller: Scroller = new Scroller\(\);/);
+  const scrollBindings = source.match(/Scroll\(this\.contentScroller\)/g) ?? [];
+  assert.equal(scrollBindings.length, 2, '单屏 Scroll 与宽屏左栏 Scroll 都必须绑定 contentScroller');
+  assert.match(source, /private scrollResultIntoView\(\): void \{[\s\S]*?contentScroller\.scrollTo/);
+  const finishBusy = method('  private finishBusy(): void {', '\n  private setStep(');
+  assert.match(finishBusy, /this\.scrollResultIntoView\(\);/);
+  // 无结果卡时不滚动。
+  const scrollMethod = method('  private scrollResultIntoView(): void {', '\n  private setStep(');
+  assert.match(scrollMethod, /if \(this\.result === 'none'\)/);
+
+  // 行为契约：up-to-date 终态（success 卡）经 finishBusy 驱动一次滚到底；none 态不滚动。
+  const pulled = [];
+  const scrolled = createHarness({
+    trackingBranch: 'main',
+    onPulled: () => pulled.push('pulled')
+  }, async () => 'up-to-date');
+  await scrolled.dialog.runPullAction();
+  assert.equal(scrolled.dialog.contentScroller.scrollTargets.length, 1);
+  assert.equal(scrolled.dialog.contentScroller.scrollTargets[0].xOffset, 0);
+
+  const idle = createHarness({ trackingBranch: 'main' });
+  idle.dialog.finishBusy();
+  assert.equal(idle.dialog.contentScroller.scrollTargets.length, 0);
 });
 
 test('v2.58: pull with local changes still starts the native operation (gating moved to SAFE checkout)', async () => {

@@ -152,7 +152,8 @@ test('v1.79 single-screen sync page drops diff and scrolls the whole changes+com
   const singleBranch = build.slice(build.indexOf('if (this.singleScreen)'),
     build.indexOf('} else {'));
   // v2.10：单屏滚动体改走 ContentBody（缺 .git 分流到 ReattachCard，常规态仍 DialogContent）。
-  assert.ok(singleBranch.includes('Scroll() { this.ContentBody() }'));
+  // v2.60：整页 Scroll 挂共享 contentScroller，拉取结果卡出现后可自动滚入视口（仍是整页单 Scroll 结构）。
+  assert.ok(singleBranch.includes('Scroll(this.contentScroller) { this.ContentBody() }'));
   assert.ok(!singleBranch.includes('this.DiffPane()'), 'no diff pane on single screen');
   // 宽屏分支仍渲染 DiffPane（v1.78 铺满 diff 不变）。
   const wideBranch = build.slice(build.indexOf('} else {'), build.indexOf('Column() {\n        this.DialogFooter'));

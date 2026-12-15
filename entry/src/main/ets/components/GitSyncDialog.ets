@@ -107,6 +107,8 @@ export struct GitSyncDialog {
   onDiscarded: () => void = () => {};
 
   private hasDismissed: boolean = false;
+  // v2.60：内容区滚动控制器，单屏 Scroll 与宽屏左栏 Scroll 互斥挂载共用一个实例。
+  private contentScroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.expandedDiffPath = '';
@@ -748,8 +750,13 @@ export struct GitSyncDialog {
         this.resultBody = '本地与远端 ' + this.trackingBranch + ' 的提交已自动合并，合并提交待推送。';
         this.resetSelectedOpToPush();
       } else {
-        this.result = 'none';
-        this.statusMessage = '远端 ' + this.trackingBranch + ' 没有新提交，本地已是最新。';
+        // v2.60：up-to-date 升级为正式成功结果卡——旧实现只写 statusMessage 弱提示，
+        // 而 refreshLocalStatus() 第 198 行会立即清空它，单屏下用户看到的就是「拉完没反应」。
+        this.result = 'success';
+        this.resultTitle = '已是最新';
+        this.resultBody = '远端 ' + this.trackingBranch + ' 没有新提交，本地内容已是最新。';
+        // 与 fast-forwarded / merged 分支一致：成功后操作选择复位推送；无文件变化故不触发 onPulled。
+        this.resetSelectedOpToPush();
       }
       this.progressText = '拉取完成';
       await this.refreshLocalStatus();
@@ -1105,6 +1112,20 @@ export struct GitSyncDialog {
     if (this.result === 'auth') {
       FocusRequest.safely(this.getUIContext(), 'git-sync-token-input');
     }
+    this.scrollResultIntoView();
+  }
+
+  /**
+   * v2.60：操作终态把结果卡滚入视口。结果卡是内容区最后一个元素，滚到底即可；
+   * setTimeout(0) 等本轮 @State 变更触发的重新布局完成后再驱动滚动，单屏/宽屏共用。
+   */
+  private scrollResultIntoView(): void {
+    if (this.result === 'none') {
+      return;
+    }
+    setTimeout((): void => {
+      this.contentScroller.scrollTo({ xOffset: 0, yOffset: Number.MAX_SAFE_INTEGER });
+    }, 0);
   }
 
   private setStep(step: number, label: string): void {
@@ -2347,7 +2368,7 @@ export struct GitSyncDialog {
       // 主体：单屏简化版（v1.79）——只有一个整页滚动的清单 + 提交流程，不展示逐行差异；
       // 宽屏 / 双屏保持左右分栏 + 右栏铺满 diff（v1.78）。
       if (this.singleScreen) {
-        Scroll() { this.ContentBody() }
+        Scroll(this.contentScroller) { this.ContentBody() }
           .width('100%')
           .layoutWeight(1)
           // v1.87：单屏对齐原型 phone 下 .sync-side 的 padding --s4 画布内缩。
@@ -2356,7 +2377,7 @@ export struct GitSyncDialog {
           .edgeEffect(EdgeEffect.Spring)
       } else {
         Row() {
-          Scroll() { this.ContentBody() }
+          Scroll(this.contentScroller) { this.ContentBody() }
             // v1.87：左栏固定宽对齐原型 .sync-side（calc(--nav-width * 1.65) = 396）。
             .width(Size.syncSideW)
             .height('100%')
