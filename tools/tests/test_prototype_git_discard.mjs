@@ -42,10 +42,9 @@ test('v2.54 op-first selector lists push/pull/discard rows with per-op summaries
 });
 
 test('v2.54 selected op renders only its own detail block', () => {
-  // 拉取详情：跟踪分支 + v2.57 快进或无冲突自动合并语义。
-  assert.match(html, /if\(s\.op==='pull'\)html\+='<section class="sync-block" aria-label="拉取详情">/);
-  assert.match(html, /与推送分支 '\+esc\(s\.branch\)\+' 无关；快进或无冲突自动合并/);
-  assert.match(html, /仍要求工作区干净；不做变基、冲突编辑器与后台自动拉取/);
+  // 拉取详情：跟踪分支 + v2.57 状态区只陈述当前事实（领先 / 落后 / 分叉 / 工作区），不写操作规则。
+  assert.match(html, /与推送分支 '\+esc\(s\.branch\)\+' 无关</);
+  assert.match(html, /本地与远端已分叉：本地领先 '\+ahead\+' 个提交，远端前进 '\+s\.behind\+' 个提交/);
   // 丢弃详情：清单与确认弹窗同口径 + 不可撤销警示。
   assert.match(html, /else if\(s\.op==='discard'\)\{const untracked=s\.clean\?0:1;html\+='<section class="sync-block" aria-label="丢弃对齐详情">/);
   assert.match(html, /<li>将丢弃 '\+changes\.length\+' 处未提交更改<\/li>/);

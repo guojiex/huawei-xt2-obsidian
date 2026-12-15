@@ -658,40 +658,35 @@ export struct GitSyncDialog {
     return '本地没有待推送的内容';
   }
 
-  /** 拉取操作行副文（原型 ops[1]：behind 优先；v2.57 分叉时提示自动合并而非快进）。 */
+  /** 拉取操作行副文（原型 ops[1]：behind 优先；只陈述当前分叉事实，不预判合并结果）。 */
   private pullOpSubtitle(): string {
     if (this.behindCount > 0) {
       const base: string = '远端 ' + this.trackingTargetLabel() + ' 已前进 ' +
         this.behindCount.toString() + ' 个提交';
       if (this.trackingKnown && this.aheadCount > 0) {
-        return base + '；本地有未推送提交，无冲突将自动合并';
+        return base + '；本地有 ' + this.aheadCount.toString() + ' 个未推送提交，已分叉';
       }
       return base;
     }
-    return '快进合并远端 ' + this.trackingTargetLabel() + ' 的新提交';
+    return '本地与远端 ' + this.trackingTargetLabel() + ' 一致';
   }
 
-  /** v2.57：拉取详情卡「当前状态」主文案（分叉时提示自动合并而非拒绝）。 */
+  /** v2.57：拉取详情卡「当前状态」主文案，只展示当前事实（领先 / 落后 / 工作区），不写操作规则。 */
   private pullStatusHeadline(): string {
     if (this.behindCount > 0) {
       if (this.trackingKnown && this.aheadCount > 0) {
-        return '分叉：本地领先 ' + this.aheadCount.toString() + ' 个提交，远端前进 ' +
-          this.behindCount.toString() + ' 个，将自动合并';
+        return '本地与远端已分叉：本地领先 ' + this.aheadCount.toString() +
+          ' 个提交，远端前进 ' + this.behindCount.toString() + ' 个提交';
       }
-      return '远端已前进 ' + this.behindCount.toString() + ' 个提交，可快进合并';
+      return '远端前进 ' + this.behindCount.toString() + ' 个提交，本地可快进';
+    }
+    if (this.trackingKnown && this.aheadCount > 0) {
+      return '本地领先 ' + this.aheadCount.toString() + ' 个提交待推送，远端无新提交';
     }
     if (this.statusEntryCount > 0) {
-      return '本地已是最新；有未提交更改时拉取会被拒绝';
+      return '本地有 ' + this.statusEntryCount.toString() + ' 处未提交更改';
     }
-    return '本地已是最新';
-  }
-
-  /** v2.57：拉取详情卡「当前状态」补充说明（工作区干净规则 + 冲突边界保持不变）。 */
-  private pullStatusHint(): string {
-    if (this.statusEntryCount > 0) {
-      return '工作区有未提交更改时不拉取；分叉无冲突会自动生成合并提交，冲突则中止且不动工作区';
-    }
-    return '分叉无冲突会自动生成合并提交；存在冲突时合并中止、工作区保持不变，请交由电脑处理';
+    return '本地与远端一致，工作区干净';
   }
 
   /** 丢弃操作行副文（原型 ops[2]：放弃 N 处未提交更改，必要时追加 M 个未推送提交）。 */
@@ -1341,9 +1336,9 @@ export struct GitSyncDialog {
       .border({ width: { bottom: 1 }, color: $r('app.color.line') })
       Column() {
         this.StatusRow('拉取目标', '远端 ' + this.trackingTargetLabel(),
-          '与推送分支 ' + this.pushBranch + ' 无关；能快进则快进，分叉时无冲突自动合并')
+          '与推送分支 ' + this.pushBranch + ' 无关')
         Divider().color($r('app.color.line'))
-        this.StatusRow('当前状态', this.pullStatusHeadline(), this.pullStatusHint())
+        this.StatusRow('当前状态', this.pullStatusHeadline())
       }
       .width('100%')
       .backgroundColor($r('app.color.bg_navigation'))
@@ -1384,7 +1379,7 @@ export struct GitSyncDialog {
               .accessibilityText('合并提交者邮箱，必填')
           }
           .width('100%')
-          Text('分叉拉取会生成一个合并提交；无冲突时自动完成，冲突则中止且不动工作区。')
+          Text('本地与远端已分叉，拉取合并时需要用以上署名生成合并提交。')
             .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')

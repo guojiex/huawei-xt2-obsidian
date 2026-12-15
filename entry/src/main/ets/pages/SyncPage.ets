@@ -269,12 +269,12 @@ struct SyncPage {
         lines.push('有 ' + state.aheadCount.toString() + ' 个本地提交待推送');
       }
       if (state.behindCount > 0) {
-        // v2.57：分叉且无冲突时拉取会自动生成合并提交。
+        // v2.57：只陈述远端前进与分叉事实，是否有冲突由拉取时自行计算。
         if (state.aheadCount > 0) {
           lines.push('远端 xt2 已前进 ' + state.behindCount.toString() +
-            ' 个提交；分叉无冲突时拉取会自动合并');
+            ' 个提交，与本地 ' + state.aheadCount.toString() + ' 个未推送提交已分叉');
         } else {
-          lines.push('远端 xt2 已前进 ' + state.behindCount.toString() + ' 个提交，可快进拉取');
+          lines.push('远端 xt2 已前进 ' + state.behindCount.toString() + ' 个提交，本地可快进');
         }
       }
       if (state.head.length > 0) {
@@ -560,7 +560,7 @@ struct SyncPage {
         .width('100%')
         .margin({ bottom: Space.s2 })
 
-        Text('远端分支前进时，可在同步弹窗里拉取：无冲突自动生成合并提交；冲突会中止且不改动工作区，请在电脑上处理。')
+        Text('远端分支有新提交时，可在同步弹窗里拉取。')
           .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_secondary'))
           .margin({ bottom: Space.s3 })

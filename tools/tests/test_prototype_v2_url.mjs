@@ -219,7 +219,7 @@ test('Git sync demo validates branches and renders progress and failure results 
   assert(!f.get('gitSyncBody').innerHTML.includes('id="gitSyncPull"'));
   assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'dirty worktree must offer the discard op');
   f.run("gitSyncState.stage='ready';gitSyncState.clean=true;gitSyncState.behind=2;renderGitSync()");
-  assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交；可拉取快进。'));
+  assert(f.get('gitSyncBody').innerHTML.includes('已前进 2 个提交，本地可快进。'));
   assert(!f.get('gitSyncBody').innerHTML.includes('data-sync-op="discard"'),'clean worktree must not offer the discard op');
   assert(f.get('gitSyncBody').innerHTML.includes('data-sync-op="pull"'));
   assert(f.get('gitSyncBody').innerHTML.includes('拉取远端更新'));
