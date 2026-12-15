@@ -767,7 +767,7 @@ export struct KnowledgeGraphPage {
       octx.globalAlpha = 1;
       const vg: CanvasGradient = octx.createRadialGradient(cx, h * 0.5,
         Math.min(w, h) * 0.35, cx, h * 0.5, Math.max(w, h) * 0.72);
-      vg.addColorStop(0, '#00000000');
+      vg.addColorStop(0, Graph.transparent);
       vg.addColorStop(1, Graph.vignette);
       octx.fillStyle = vg;
       octx.fillRect(0, 0, w, h);
@@ -812,7 +812,7 @@ export struct KnowledgeGraphPage {
     const glow: CanvasGradient = octx.createRadialGradient(center, center,
       r * 0.5 * supersample, center, center, glowR * supersample);
     glow.addColorStop(0, tone);
-    glow.addColorStop(1, '#00000000');
+    glow.addColorStop(1, Graph.transparent);
     octx.fillStyle = glow;
     octx.beginPath();
     octx.arc(center, center, glowR * supersample, 0, Math.PI * 2);
@@ -1129,7 +1129,7 @@ export struct KnowledgeGraphPage {
       const vg: CanvasGradient = ctx.createRadialGradient(cx, ctx.height * 0.5,
         Math.min(ctx.width, ctx.height) * 0.35, cx, ctx.height * 0.5,
         Math.max(ctx.width, ctx.height) * 0.72);
-      vg.addColorStop(0, '#00000000');
+      vg.addColorStop(0, Graph.transparent);
       vg.addColorStop(1, Graph.vignette);
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, ctx.width, ctx.height);
@@ -1338,7 +1338,7 @@ export struct KnowledgeGraphPage {
         } else {
           const glow: CanvasGradient = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, glowR);
           glow.addColorStop(0, tone);
-          glow.addColorStop(1, '#00000000');
+          glow.addColorStop(1, Graph.transparent);
           ctx.fillStyle = glow;
           ctx.beginPath();
           ctx.arc(p.x, p.y, glowR, 0, Math.PI * 2);

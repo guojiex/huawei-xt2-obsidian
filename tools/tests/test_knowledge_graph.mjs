@@ -1513,3 +1513,12 @@ test('源级：v2.45 守卫口径锁定 viewNoteCount，不得改回全量数据
   assert.ok(/this\.onFocusChipClick\(key, enabled\)/.test(pageSource),
     'v2.41 的 onFocusChipClick 统一入口（含禁用 toast）不得被本版破坏');
 });
+
+test('源级：Canvas 全透明停收口 Graph.transparent，页面不散写 #00000000（硬约束 17）', () => {
+  assert.match(tokensSource, /static readonly transparent: string = '#00000000';/,
+    'Tokens.Graph 必须定义全透明停常量');
+  const transparentOccurrences = pageSource.split("'#00000000'").length - 1;
+  assert.equal(transparentOccurrences, 0,
+    'KnowledgeGraphPage 不得内联 #00000000，渐变全透明停统一走 Graph.transparent');
+  assert.ok(pageSource.includes('Graph.transparent'), '页面必须消费 Graph.transparent');
+});

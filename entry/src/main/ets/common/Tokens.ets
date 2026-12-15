@@ -594,6 +594,8 @@ export class Graph {
   static readonly edgeHotWidth: number = 2.2;
   /** 暗角（.graph-stage::after #00000080）。 */
   static readonly vignette: string = '#00000080';
+  /** Canvas 渐变全透明停（ARGB 0%；Canvas fillStyle 只收 hex 字符串，不能走 $r 资源）。 */
+  static readonly transparent: string = '#00000000';
   /** 星点（.graph-stage::before #fff 系；明暗闪烁动效延后）。 */
   static readonly starInk: string = '#FFFFFF';
   static readonly starCount: number = 90;
