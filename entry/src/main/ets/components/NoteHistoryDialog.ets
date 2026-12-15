@@ -259,11 +259,18 @@ export struct NoteHistoryDialog {
       .width('100%')
       .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
     } else {
+      // v2.59：按钮必须由 Row 承载——UtilityDialogAction 内 layoutWeight 只在父容器主轴
+      // （横向）分配宽度；直接挂在 Column（主轴纵向）下时 layoutWeight 对宽度无效，
+      // 子项反被 Column 交叉轴 stretch 拉成弹窗全宽长条（单屏用户实测缺陷）。
       Column({ space: Space.s2 }) {
-        UtilityDialogAction(UIUtils.makeBinding<string>(() => '保存当前版本'), 'brand',
-          this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
-            this.saveCurrent();
-          })
+        Row({ space: Space.s2 }) {
+          UtilityDialogAction(UIUtils.makeBinding<string>(() => '保存当前版本'), 'brand',
+            this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+              this.saveCurrent();
+            })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
         Text('按保存留档；恢复前会自动保存当前内容，可再次恢复回来。')
           .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_tertiary'))
