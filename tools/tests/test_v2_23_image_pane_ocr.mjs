@@ -261,9 +261,11 @@ test('v2.23 §4: 无笔记上下文——笔记耦合动作不进本视图，v2.
   assert.ok(!paneView.includes('enhanceImage('), '本视图不调路径版超分（外部库无路径）')
   assert.ok(!paneView.includes('recognizeImageText('), '不误用路径版 OCR（外部库无路径）')
   assert.ok(!paneView.includes('importEnhancedImage'), '不走笔记附件管线（无笔记上下文）')
-  // v2.15 桥接链路零改动：Index 仍走路径版 + 保存管线。
-  assert.match(index, /const text: string = await CoreVisionService\.recognizeImageText\(absPath\);/, 'v2.15 桥接仍走路径版')
+  // v2.15 桥接链路零改动：路径版识别流程外移 model/ImageOcrFlow，Index 保留同名薄方法。
+  const ocrFlow = read('entry/src/main/ets/model/ImageOcrFlow.ets')
+  assert.match(ocrFlow, /const text: string = await CoreVisionService\.recognizeImageText\(absPath\);/, 'v2.15 桥接仍走路径版')
   assert.match(index, /private async handleImageOcrRequest\(pane: string, requestId: number, relPath: string\)/, 'v2.15 OCR 请求处理保留')
+  assert.match(index, /handleImageOcrRequestFlow\(VaultRegistry\.get\(\), this\.previewBridgeForPane\(pane\)/, 'Index 必须把 pane 上下文注入 flow')
 })
 
 test('v2.23: 原型同步（工具行停靠条 + 卡片化工具面板 + 增强预览演示）', () => {

@@ -107,6 +107,7 @@ import { waitForPreviewReady } from '../common/PreviewReady';
 import { resolveImageSourceRange } from '../common/ImageAnchor';
 import { vaultAbsolutePathFor } from '../common/VaultPaths';
 import { searchVaultImages as searchVaultImagesInVault } from '../model/VaultImageSearchFlow';
+import { handleImageOcrRequest as handleImageOcrRequestFlow } from '../model/ImageOcrFlow';
 import {
   buildCloudVaultRows,
   buildVaultManagerShareSummaries,
@@ -7890,25 +7891,9 @@ struct Index {
 
   /** v2.15 15.2：查看器「提取文字」—— 识别 → 结果回推（正文零改动；失败通用文案）。 */
   private async handleImageOcrRequest(pane: string, requestId: number, relPath: string): Promise<void> {
-    const bridge: PreviewBridge = this.previewBridgeForPane(pane);
-    const vaultId: string = this.currentVaultId;
-    const notePath: string = this.paneFilePath(pane);
-    if (vaultId.length === 0 || notePath.length === 0) {
-      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('当前笔记不可用'));
-      return;
-    }
-    const absPath: string | null = vaultAbsolutePathFor(VaultRegistry.get(), vaultId, relPath);
-    if (absPath === null || absPath.length === 0) {
-      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('图片不可用，无法识别'));
-      return;
-    }
-    try {
-      const text: string = await CoreVisionService.recognizeImageText(absPath);
-      bridge.deliverImageOcrResult(requestId, true, BridgeCodec.encode(text), '');
-    } catch (_error) {
-      // 识别失败正文零改动；失败细节不跨桥（隐私红线，硬约束 16）。
-      bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('识别失败，请重试'));
-    }
+    // 门控 / 路径解析 / 识别 / 回推流程外移 model/ImageOcrFlow，此处只解析 pane 上下文。
+    await handleImageOcrRequestFlow(VaultRegistry.get(), this.previewBridgeForPane(pane),
+      requestId, this.currentVaultId, this.paneFilePath(pane), relPath);
   }
 
   /** v2.15 15.3：查看器「增强清晰度」—— 增强预览回推（原文件不动；确认保存为第二阶段）。 */
