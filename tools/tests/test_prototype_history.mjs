@@ -200,3 +200,42 @@ test('purging a note clears its version history', () => {
   assert.deepEqual(run('noteHistory("a")'), []);
   assert.equal(run('noteHistory("b").length'), 1);
 });
+
+test('v2.63 pushHistory dedupes identical consecutive snapshots, refreshing only the timestamp', () => {
+  // 注入可控时钟，避免真实 Date.now() 同毫秒导致 at 推进无法断言。
+  let clock = 1000;
+  const context = makeContext({ Date: { now: () => clock } });
+  const run = (expr) => {
+    const value = vm.runInContext(expr, context);
+    return value === undefined ? undefined : plain(value);
+  };
+  assert.equal(run('pushHistory("a","manual","same")'), 'added');
+  clock = 2000;
+  // 来源不同也判同：比对只看正文，与原生服务口径一致。
+  assert.equal(run('pushHistory("a","auto","same")'), 'deduped');
+  const list = run('noteHistory("a")');
+  assert.equal(list.length, 1, 'identical content must not add a row');
+  assert.equal(list[0].at, 2000, 'the kept row takes the new save time');
+  assert.equal(list[0].kind, 'manual', 'the original kind is preserved on dedupe');
+  clock = 3000;
+  assert.equal(run('pushHistory("a","manual","different")'), 'added');
+  assert.equal(run('noteHistory("a").length'), 2, 'changed content adds a new row');
+  // 只比最新一条：与更早的首条同文但与最新条不同，仍新增。
+  clock = 4000;
+  assert.equal(run('pushHistory("a","auto","same")'), 'added');
+  assert.equal(run('noteHistory("a").length'), 3);
+});
+
+test('v2.63 saveCurrentVersion shows the dedupe toast without adding a row', () => {
+  let clock = 1000;
+  const context = makeContext({ Date: { now: () => clock } });
+  const run = (expr) => plain(vm.runInContext(expr, context));
+  vm.runInContext('pendingHistoryNote="a";saveCurrentVersion();', context);
+  assert.equal(context.toasts.at(-1), '已保存当前版本');
+  clock = 5000;
+  vm.runInContext('saveCurrentVersion();', context);
+  assert.equal(context.toasts.at(-1), '内容与最新版本一致，已更新保存时间');
+  const list = run('noteHistory("a")');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].at, 5000);
+});

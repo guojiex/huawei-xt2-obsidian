@@ -65,7 +65,7 @@ import {
   TrashPreviewDialog
 } from '../components/NoteDialogs';
 import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
-import { NoteHistoryEntry, NoteHistoryService } from '../model/NoteHistoryService';
+import { NoteHistoryEntry, NoteHistorySaveResult, NoteHistoryService } from '../model/NoteHistoryService';
 import { QuickSwitcher } from '../components/QuickSwitcher';
 import { TrashService, UndoSnap, TrashItem, PurgeAllOutcome } from '../model/TrashService';
 import { RecentOpenStore } from '../model/RecentOpenStore';
@@ -9232,8 +9232,12 @@ struct Index {
         return false;
       }
       const text: string = NoteService.readNote(VaultRegistry.get(), vaultId, relPath);
-      await NoteHistoryService.saveSnapshot(VaultRegistry.get(), vaultId, relPath, text, 'manual');
-      promptAction.showToast({ message: '已保存当前版本' });
+      // v2.63：同内容去重时服务只推进最新条目的保存时间，toast 区分两种结果。
+      const saveResult: NoteHistorySaveResult = await NoteHistoryService.saveSnapshot(
+        VaultRegistry.get(), vaultId, relPath, text, 'manual');
+      promptAction.showToast({
+        message: saveResult === 'deduped' ? '内容与最新版本一致，已更新保存时间' : '已保存当前版本'
+      });
       return true;
     } catch (error) {
       const err = error as BusinessError;

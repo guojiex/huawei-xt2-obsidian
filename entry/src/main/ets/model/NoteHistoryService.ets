@@ -12,6 +12,11 @@
  *  - 每篇上限 20 份，超出按最旧淘汰，三类一视同仁（不做手动豁免）；
  *  - 元数据（来源 / 时间戳 / 字数）存 index.json，正文本体存快照文件。
  *
+ * 相邻去重（v2.63）：节流判定通过后，若新快照正文与最新一条快照（entries[0]，
+ * index 按时间倒序）严格相同，则不新增条目、不写新快照文件，只把该条 timestamp
+ * 推进到本次留档时刻（id / source / wordCount 不变），返回 'deduped'；只比最新
+ * 一条，不做全量历史扫描。最新快照文件缺失时回落正常新增，不抛错。
+ *
  * 删除联动：回收站移动 / 恢复不动历史（路径未变）；永久删除 → 历史一并清除；
  * 改名 / 移动 → 历史跟随（同 v1.54 收藏 retarget 先例）。
  *
@@ -27,6 +32,14 @@ import { countNonWhitespace } from './VaultStatsService';
 
 /** 快照来源。 */
 export type NoteHistorySource = 'auto' | 'manual' | 'pre_restore';
+
+/**
+ * saveSnapshot 结果（v2.63 三态化，替代原 boolean）：
+ *  - added：新增一条快照（含原 true 的全部路径）；
+ *  - deduped：新正文与最新快照严格相同，未新增条目，只推进了该条 timestamp；
+ *  - throttled：auto 节流未过，未做任何写入（原 false 路径）。
+ */
+export type NoteHistorySaveResult = 'added' | 'deduped' | 'throttled';
 
 /** 单条历史版本元数据（index.json entries 项）。 */
 export interface NoteHistoryEntry {
@@ -73,33 +86,77 @@ export class NoteHistoryService {
    * 留档一份快照。auto 来源受 NOTE_HISTORY_AUTO_INTERVAL_MS 节流（依据已持久化的
    * index，重启后同样生效）；manual / pre_restore 不节流。超上限按最旧淘汰
    * （三类一视同仁，淘汰即删快照文件）。
+   *
+   * v2.63 相邻去重：节流通过后，若最新一条快照（entries[0]）正文与 content 严格
+   * 相同，只推进该条 timestamp、不新增条目 / 快照文件，返回 'deduped'；最新快照
+   * 文件缺失（index 残留）时不判同，回落正常新增。返回值三态见
+   * NoteHistorySaveResult。
    */
   static saveSnapshot(registry: VaultRegistry, vaultId: string, relPath: string,
-    content: string, source: NoteHistorySource): Promise<boolean> {
-    return NoteHistoryService.enqueue<boolean>(async (): Promise<boolean> => {
-      const index: NoteHistoryIndex = NoteHistoryService.readIndexAt(
-        registry.resolveHistorySnapshotIn(vaultId, relPath, INDEX_FILE));
-      const now: number = Date.now();
-      if (source === 'auto' && !NoteHistoryService.autoIntervalElapsed(index.entries, now)) {
-        return false;
-      }
-      NoteHistoryService.ensureNoteDir(registry, vaultId, relPath);
-      const id: string = NoteHistoryService.uniqueSnapshotId(registry, vaultId, relPath, now);
-      const snapshotPath: string = registry.resolveHistorySnapshotIn(vaultId, relPath, id + '.md');
-      await atomicWriteText(snapshotPath, content, { timeoutMessage: '历史快照写入回调超时' });
-      const entry: NoteHistoryEntry = {
-        id: id,
-        source: source,
-        timestamp: now,
-        wordCount: countNonWhitespace(content)
-      };
-      const next: NoteHistoryEntry[] = index.entries.concat([entry]);
-      NoteHistoryService.evictOverLimit(registry, vaultId, relPath, next);
-      await NoteHistoryService.writeIndex(registry, vaultId, relPath, next);
-      hilog.info(NoteHistoryService.DOMAIN, NoteHistoryService.TAG,
-        '历史快照写入完成 source=%{public}s', source);
-      return true;
-    });
+    content: string, source: NoteHistorySource): Promise<NoteHistorySaveResult> {
+    return NoteHistoryService.enqueue<NoteHistorySaveResult>(
+      async (): Promise<NoteHistorySaveResult> => {
+        const index: NoteHistoryIndex = NoteHistoryService.readIndexAt(
+          registry.resolveHistorySnapshotIn(vaultId, relPath, INDEX_FILE));
+        const now: number = Date.now();
+        if (source === 'auto' && !NoteHistoryService.autoIntervalElapsed(index.entries, now)) {
+          return 'throttled';
+        }
+        if (NoteHistoryService.isDuplicateOfLatest(registry, vaultId, relPath,
+          index.entries, content)) {
+          const next: NoteHistoryEntry[] = index.entries.slice();
+          next[0] = {
+            id: next[0].id,
+            source: next[0].source,
+            timestamp: now,
+            wordCount: next[0].wordCount
+          };
+          await NoteHistoryService.writeIndex(registry, vaultId, relPath, next);
+          hilog.info(NoteHistoryService.DOMAIN, NoteHistoryService.TAG,
+            '历史快照与最新版本内容一致，仅更新保存时间 source=%{public}s', source);
+          return 'deduped';
+        }
+        NoteHistoryService.ensureNoteDir(registry, vaultId, relPath);
+        const id: string = NoteHistoryService.uniqueSnapshotId(registry, vaultId, relPath, now);
+        const snapshotPath: string = registry.resolveHistorySnapshotIn(vaultId, relPath, id + '.md');
+        await atomicWriteText(snapshotPath, content, { timeoutMessage: '历史快照写入回调超时' });
+        const entry: NoteHistoryEntry = {
+          id: id,
+          source: source,
+          timestamp: now,
+          wordCount: countNonWhitespace(content)
+        };
+        const nextEntries: NoteHistoryEntry[] = index.entries.concat([entry]);
+        NoteHistoryService.evictOverLimit(registry, vaultId, relPath, nextEntries);
+        await NoteHistoryService.writeIndex(registry, vaultId, relPath, nextEntries);
+        hilog.info(NoteHistoryService.DOMAIN, NoteHistoryService.TAG,
+          '历史快照写入完成 source=%{public}s', source);
+        return 'added';
+      });
+  }
+
+  /**
+   * 相邻去重判定（v2.63）：存在最新条目、其快照文件可读且正文与 content 严格相同
+   * 才判同。必须比对正文而非 wordCount（不同内容可能同字数）；快照文件缺失属
+   * index 残留，返回 false 让调用方回落正常新增，不抛错阻断留档链。
+   */
+  private static isDuplicateOfLatest(registry: VaultRegistry, vaultId: string, relPath: string,
+    entries: NoteHistoryEntry[], content: string): boolean {
+    if (entries.length === 0) {
+      return false;
+    }
+    const latestPath: string = registry.resolveHistorySnapshotIn(
+      vaultId, relPath, entries[0].id + '.md');
+    if (!NoteHistoryService.pathExists(latestPath)) {
+      return false;
+    }
+    try {
+      return fileIo.readTextSync(latestPath) === content;
+    } catch (error) {
+      hilog.warn(NoteHistoryService.DOMAIN, NoteHistoryService.TAG,
+        '最新历史快照读取失败，按非重复处理');
+      return false;
+    }
   }
 
   /** 某笔记全部历史，按时间倒序（最新在前）。无历史或 index 损坏返回空。 */

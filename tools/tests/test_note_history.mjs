@@ -5,6 +5,8 @@
  * mock fileIo / hilog / Date，内联依赖源码（AtomicWrite + countNonWhitespace）。
  * 覆盖：auto 节流（含跨重启持久化）、manual / pre_restore 不节流、上限 20 淘汰、
  * 倒序列表、读 / 删单条、index 损坏兜底、永久删除联动、改名 / 移动跟随与合并。
+ * v2.63：saveSnapshot 返回值三态化（added/deduped/throttled）+ 相邻同内容去重
+ * （只比最新一条快照正文，命中只推进 timestamp、不增条目 / 快照文件）。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -143,39 +145,41 @@ function loadHistoryService(initialFiles = new Map(), initialDirs = new Set()) {
 
 test('auto snapshots are throttled per note; manual and pre_restore bypass the throttle', async () => {
   const { NoteHistoryService, now, registry } = loadHistoryService();
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'one', 'auto'), true);
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'one', 'auto'), 'added');
   now.value += 60 * 1000;
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two', 'auto'), false,
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two', 'auto'), 'throttled',
     'auto within the 10-minute interval must be skipped');
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two', 'manual'), true);
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two', 'manual'), 'added');
   now.value += 1;
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two', 'pre_restore'), true);
+  // v2.63：pre_restore 文本必须与上一条不同，否则会走相邻去重而不是新增。
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'two-pr', 'pre_restore'),
+    'added');
   let entries = NoteHistoryService.list(registry, 'v', 'a.md');
   assert.equal(entries.length, 3);
   assert.equal(entries[0].source, 'pre_restore', 'list is newest-first');
   assert.equal(entries[2].source, 'auto');
   now.value += 10 * 60 * 1000;
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'three', 'auto'), true,
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'three', 'auto'), 'added',
     'auto resumes after the interval elapses');
   entries = NoteHistoryService.list(registry, 'v', 'a.md');
   assert.equal(entries.length, 4);
   // 节流按笔记独立：另一篇不受 a.md 的 auto 影响。
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'b.md', 'one', 'auto'), true);
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'b.md', 'one', 'auto'), 'added');
 });
 
 test('auto throttle persists across restarts via the on-disk index', async () => {
   const first = loadHistoryService();
   assert.equal(await first.NoteHistoryService.saveSnapshot(
-    first.registry, 'v', 'a.md', 'one', 'auto'), true);
+    first.registry, 'v', 'a.md', 'one', 'auto'), 'added');
   first.now.value += 60 * 1000;
   const restarted = loadHistoryService(first.files, first.directories);
   restarted.now.value = first.now.value;
   assert.equal(await restarted.NoteHistoryService.saveSnapshot(
-    restarted.registry, 'v', 'a.md', 'two', 'auto'), false,
+    restarted.registry, 'v', 'a.md', 'two', 'auto'), 'throttled',
     'throttle must survive service restarts');
   restarted.now.value += 10 * 60 * 1000;
   assert.equal(await restarted.NoteHistoryService.saveSnapshot(
-    restarted.registry, 'v', 'a.md', 'two', 'auto'), true);
+    restarted.registry, 'v', 'a.md', 'two', 'auto'), 'added');
 });
 
 test('snapshot word count follows countNonWhitespace', async () => {
@@ -189,7 +193,7 @@ test('keeps at most 20 snapshots per note, evicting the oldest entry and its fil
   const { NoteHistoryService, files, now, registry } = loadHistoryService();
   for (let i = 0; i < 22; i++) {
     now.value += 1000;
-    assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'v' + i, 'manual'), true);
+    assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'v' + i, 'manual'), 'added');
   }
   const entries = NoteHistoryService.list(registry, 'v', 'a.md');
   assert.equal(entries.length, 20);
@@ -223,7 +227,7 @@ test('a corrupted index reads as empty history without blocking new snapshots', 
   const { NoteHistoryService, files, registry } = loadHistoryService();
   files.set(registry.resolveHistorySnapshotIn('v', 'a.md', 'index.json'), '{invalid json');
   assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 0);
-  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'fresh', 'manual'), true);
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'fresh', 'manual'), 'added');
   assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 1);
 });
 
@@ -275,4 +279,97 @@ test('retarget for directories moves the whole subtree history', async () => {
   const moved = NoteHistoryService.list(registry, 'v', 'renamed/a.md');
   assert.equal(moved.length, 1);
   assert.equal(NoteHistoryService.readSnapshot(registry, 'v', 'renamed/a.md', moved[0].id), 'a');
+});
+
+/* ---- v2.63 相邻同内容去重 ---- */
+
+test('v2.63 identical consecutive manual saves dedupe into one entry with a refreshed timestamp', async () => {
+  const { NoteHistoryService, files, now, registry } = loadHistoryService();
+  assert.equal(
+    await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'same text', 'manual'), 'added');
+  const first = NoteHistoryService.list(registry, 'v', 'a.md')[0];
+  now.value += 5000;
+  assert.equal(
+    await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'same text', 'manual'), 'deduped');
+  const entries = NoteHistoryService.list(registry, 'v', 'a.md');
+  assert.equal(entries.length, 1, 'duplicate content must not add a row');
+  assert.equal(entries[0].id, first.id, 'entry id stays unchanged on dedupe');
+  assert.equal(entries[0].source, 'manual', 'source stays unchanged on dedupe');
+  assert.equal(entries[0].wordCount, first.wordCount, 'wordCount stays unchanged on dedupe');
+  assert.equal(entries[0].timestamp, now.value, 'timestamp advances to the new save time');
+  const noteDir = HISTORY_ROOT + '/v/a.md.h/';
+  const snapshotFiles = [...files.keys()].filter((p) => p.startsWith(noteDir) && p.endsWith('.md'));
+  assert.equal(snapshotFiles.length, 1, 'no extra snapshot file may be written on dedupe');
+});
+
+test('v2.63 auto throttle takes precedence; identical content dedupes only after the interval', async () => {
+  const { NoteHistoryService, now, registry } = loadHistoryService();
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'body', 'auto'), 'added');
+  const firstTs = NoteHistoryService.list(registry, 'v', 'a.md')[0].timestamp;
+  now.value += 60 * 1000;
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'body', 'auto'),
+    'throttled');
+  assert.equal(NoteHistoryService.list(registry, 'v', 'a.md')[0].timestamp, firstTs,
+    'a throttled save must not refresh the timestamp');
+  now.value += 10 * 60 * 1000;
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'body', 'auto'),
+    'deduped');
+  const entries = NoteHistoryService.list(registry, 'v', 'a.md');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].timestamp, now.value);
+});
+
+test('v2.63 different content after a dedupe adds a new entry', async () => {
+  const { NoteHistoryService, now, registry } = loadHistoryService();
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'x', 'manual'), 'added');
+  now.value += 1000;
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'x', 'manual'), 'deduped');
+  assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 1);
+  now.value += 1000;
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'y', 'manual'), 'added');
+  const entries = NoteHistoryService.list(registry, 'v', 'a.md');
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].timestamp > entries[1].timestamp, true, 'list stays newest-first');
+});
+
+test('v2.63 a pre_restore save identical to the latest snapshot also dedupes', async () => {
+  const { NoteHistoryService, registry } = loadHistoryService();
+  assert.equal(
+    await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'current', 'manual'), 'added');
+  assert.equal(
+    await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'current', 'pre_restore'), 'deduped');
+  assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 1);
+});
+
+test('v2.63 same word count but different text is not treated as a duplicate', async () => {
+  const { NoteHistoryService, registry } = loadHistoryService();
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'ab', 'manual'), 'added');
+  assert.equal(await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'ba', 'manual'), 'added',
+    'wordCount alone must never decide equality');
+  assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 2);
+});
+
+test('v2.63 a missing latest snapshot file falls back to added instead of throwing', async () => {
+  const { NoteHistoryService, files, registry } = loadHistoryService();
+  await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'body', 'manual');
+  const entries = NoteHistoryService.list(registry, 'v', 'a.md');
+  files.delete(registry.resolveHistorySnapshotIn('v', 'a.md', entries[0].id + '.md'));
+  assert.equal(
+    await NoteHistoryService.saveSnapshot(registry, 'v', 'a.md', 'body', 'manual'), 'added',
+    'a lost snapshot file must not block re-archiving');
+  assert.equal(NoteHistoryService.list(registry, 'v', 'a.md').length, 2);
+});
+
+test('v2.63 dedup survives a service restart via the persisted index and snapshot file', async () => {
+  const first = loadHistoryService();
+  await first.NoteHistoryService.saveSnapshot(first.registry, 'v', 'a.md', 'persisted', 'manual');
+  first.now.value += 2000;
+  const restarted = loadHistoryService(first.files, first.directories);
+  restarted.now.value = first.now.value;
+  assert.equal(
+    await restarted.NoteHistoryService.saveSnapshot(
+      restarted.registry, 'v', 'a.md', 'persisted', 'manual'),
+    'deduped');
+  assert.equal(
+    restarted.NoteHistoryService.list(restarted.registry, 'v', 'a.md').length, 1);
 });
