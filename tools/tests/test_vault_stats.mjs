@@ -307,6 +307,52 @@ test('scanAccess: truncated 从快照报告透传到模型', async () => {
   assert.equal(outcome.model.truncated, true);
 });
 
+/* ------------- 扫描流程编排（model/VaultStatsFlow，重构分析 1.4） ------------- */
+
+const flowSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/VaultStatsFlow.ets', import.meta.url));
+
+/** 切片跳过 import 区，在独立 realm 装载 scanVaultStatsFor；VaultStatsService 用桩替换。 */
+function loadFlow(scanAccessImpl) {
+  const start = flowSource.indexOf('export async function scanVaultStatsFor');
+  assert.ok(start >= 0, '找不到 VaultStatsFlow 函数起点');
+  const code = transformSync(flowSource.slice(start) +
+    '\nmodule.exports = { scanVaultStatsFor };', { loader: 'ts', format: 'cjs' }).code;
+  const context = vm.createContext({
+    module: { exports: {} },
+    VaultStatsService: { scanAccess: scanAccessImpl }
+  });
+  vm.runInContext(code, context);
+  return context.module.exports.scanVaultStatsFor;
+}
+
+test('scanVaultStatsFor: 取 access 后委托 scanAccess，透传 outcome', async () => {
+  const seen = [];
+  const scan = loadFlow(async (access) => {
+    seen.push(access);
+    return { model: { noteCount: 3 }, failed: false };
+  });
+  const registry = { accessFor: (id) => ({ vaultId: id }) };
+  const outcome = plain(await scan(registry, 'v1'));
+  assert.deepEqual(seen, [{ vaultId: 'v1' }]);
+  assert.equal(outcome.failed, false);
+  assert.equal(outcome.model.noteCount, 3);
+});
+
+test('scanVaultStatsFor: accessFor 抛出时收敛 failed outcome，绝不抛出', async () => {
+  const scan = loadFlow(async () => ({ model: null, failed: false }));
+  const registry = { accessFor: () => { throw new Error('no access'); } };
+  const outcome = plain(await scan(registry, 'v1'));
+  assert.deepEqual(outcome, { model: null, failed: true });
+});
+
+test('scanVaultStatsFor: scanAccess 抛出时同样收敛 failed outcome', async () => {
+  const scan = loadFlow(async () => { throw new Error('scan boom'); });
+  const registry = { accessFor: () => ({ vaultId: 'v1' }) };
+  const outcome = plain(await scan(registry, 'v1'));
+  assert.deepEqual(outcome, { model: null, failed: true });
+});
+
 /* ---------------------------- 源级断言 ---------------------------- */
 
 const indexSource = readSourceFile(
@@ -342,6 +388,18 @@ test('源级：过期结果丢弃（回填前校验当前库）', () => {
   assert.match(indexSource, /if \(this\.currentVaultId === vaultId\) \{/);
   assert.match(indexSource, /this\.vaultStatsFailed = outcome\.failed;/);
   assert.match(indexSource, /void this\.scanVaultStats\(this\.currentVaultId\);/);
+});
+
+test('源级：扫描流程外移 VaultStatsFlow（重构分析 1.4），Index 只留回填与过期丢弃', () => {
+  assert.match(flowSource,
+    /export async function scanVaultStatsFor\(registry: VaultRegistry, vaultId: string\): Promise<VaultStatsScanOutcome>/);
+  assert.match(flowSource, /const access = registry\.accessFor\(vaultId\);/);
+  assert.match(flowSource, /return await VaultStatsService\.scanAccess\(access, Date\.now\(\)\);/);
+  assert.match(flowSource,
+    /catch \(_error\) \{\s*const failed: VaultStatsScanOutcome = \{ model: null, failed: true \};\s*return failed;/);
+  assert.match(indexSource, /import \{ scanVaultStatsFor \} from '\.\.\/model\/VaultStatsFlow';/);
+  assert.match(indexSource, /await scanVaultStatsFor\(VaultRegistry\.get\(\), vaultId\)/);
+  assert.doesNotMatch(indexSource, /VaultStatsService\./, 'Index 不再直连扫描服务');
 });
 
 test('源级：双侧栏连写条 + 单屏菜单入口（58.2 / 58.3）', () => {
@@ -386,7 +444,7 @@ test('源级：统计页内容形态（81.1–81.7 独立页；52.2 失败安全
 });
 
 test('源级：红线——统计源文件不埋点、不打日志（51.6 / 52.4）', () => {
-  for (const src of [source, statsPageSource, streakChipSource]) {
+  for (const src of [source, statsPageSource, streakChipSource, flowSource]) {
     assert.ok(!src.includes('hiAppEvent'), '统计源出现 hiAppEvent');
     assert.ok(!src.includes('hilog'), '统计源出现 hilog');
     assert.ok(!src.includes('PerformanceAnalysisKit'), '统计源出现 PerformanceAnalysisKit');

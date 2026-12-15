@@ -42,9 +42,9 @@ import {
   currentWeekFlagsOf,
   emptyStatsModel,
   VaultStatsModel,
-  VaultStatsScanOutcome,
-  VaultStatsService
+  VaultStatsScanOutcome
 } from '../model/VaultStatsService';
+import { scanVaultStatsFor } from '../model/VaultStatsFlow';
 import { VaultStatsPage } from '../components/VaultStatsPage';
 import { KnowledgeGraphPage } from '../components/KnowledgeGraphPage';
 import { SettingsView } from '../components/SettingsView';
@@ -3435,26 +3435,17 @@ struct Index {
   /**
    * 扫描当前库并回填统计缓存（52.1：分块读取不阻塞 UI）。
    * 弹窗与空闲刷新共用这一次扫描；切库后的过期结果按 vaultId 丢弃。
+   * 重构分析 1.4：扫描流程（取 access + 委托 + 异常收敛）外移 model/VaultStatsFlow.ets，
+   * 此处只留 @State 回填与过期丢弃。
    */
   private async scanVaultStats(vaultId: string): Promise<VaultStatsScanOutcome> {
-    try {
-      const access = VaultRegistry.get().accessFor(vaultId);
-      const outcome: VaultStatsScanOutcome = await VaultStatsService.scanAccess(access, Date.now());
-      if (this.currentVaultId === vaultId) {
-        this.vaultStatsFailed = outcome.failed;
-        this.vaultStatsModel = outcome.model !== null ? outcome.model : emptyStatsModel();
-        this.vaultStatsScanning = false;
-      }
-      return outcome;
-    } catch (_error) {
-      if (this.currentVaultId === vaultId) {
-        this.vaultStatsFailed = true;
-        this.vaultStatsModel = emptyStatsModel();
-        this.vaultStatsScanning = false;
-      }
-      const failed: VaultStatsScanOutcome = { model: null, failed: true };
-      return failed;
+    const outcome: VaultStatsScanOutcome = await scanVaultStatsFor(VaultRegistry.get(), vaultId);
+    if (this.currentVaultId === vaultId) {
+      this.vaultStatsFailed = outcome.failed;
+      this.vaultStatsModel = outcome.model !== null ? outcome.model : emptyStatsModel();
+      this.vaultStatsScanning = false;
     }
+    return outcome;
   }
 
   /** v1.58 §5：冷启动 / 切库后把首次扫描排到空闲时机，不进首帧关键路径。 */
