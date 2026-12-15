@@ -1485,6 +1485,23 @@ test('unknown code languages are not exposed as language edits', async () => {
   assert.equal(app.blockPanelAnchor.codeLanguage, 'custom')
 })
 
+// 2026-12-15 起剪贴板样板收口 common/Clipboard.copyPlainText，切片类里不再直连
+// pasteboard；harness 注入与生产同形的桩（写入记录 + 成功/失败 toast），failWrite
+// 通过闭包开关模拟剪贴板不可用。
+function makeClipboardStub(writes, notices, failWriteRef) {
+  return {
+    copyPlainText: async (content, successMessage, failureMessage) => {
+      try {
+        if (failWriteRef.fail) throw new Error('pasteboard unavailable')
+        writes.push({ mimeType: 'text/plain', value: content })
+        notices.push(successMessage)
+      } catch (_error) {
+        notices.push(failureMessage)
+      }
+    }
+  }
+}
+
 test('code copy writes only the supplied text and the panel targets its selected pane range', async () => {
   const writes = []
   const notices = []
@@ -1492,16 +1509,7 @@ test('code copy writes only the supplied text and the panel targets its selected
   const context = vm.createContext({
     module: { exports: {} },
     MarkdownComplexBlockEdit: complexEditModule.exports,
-    pasteboard: {
-      MIMETYPE_TEXT_PLAIN: 'text/plain',
-      getSystemPasteboard: () => ({
-        setData: async (data) => {
-          if (failWrite) throw new Error('pasteboard unavailable')
-          writes.push(data)
-        }
-      }),
-      createData: (mimeType, value) => ({ mimeType, value })
-    },
+    ...makeClipboardStub(writes, notices, { get fail() { return failWrite } }),
     promptAction: { showToast: ({ message }) => notices.push(message) }
   })
   vm.runInContext(copyMethodsCode, context)
@@ -1537,13 +1545,7 @@ test('21.5 paragraph block link copies the current ID and never creates a missin
   const context = vm.createContext({
     module: { exports: {} },
     MarkdownComplexBlockEdit: complexEditModule.exports,
-    pasteboard: {
-      MIMETYPE_TEXT_PLAIN: 'text/plain',
-      getSystemPasteboard: () => ({
-        setData: async (data) => writes.push(data)
-      }),
-      createData: (mimeType, value) => ({ mimeType, value })
-    },
+    ...makeClipboardStub(writes, notices, { fail: false }),
     promptAction: { showToast: ({ message }) => notices.push(message) }
   })
   vm.runInContext(copyMethodsCode, context)
@@ -1592,13 +1594,7 @@ test('21.5 paragraph block link refuses a stale source range', async () => {
   const context = vm.createContext({
     module: { exports: {} },
     MarkdownComplexBlockEdit: complexEditModule.exports,
-    pasteboard: {
-      MIMETYPE_TEXT_PLAIN: 'text/plain',
-      getSystemPasteboard: () => ({
-        setData: async (data) => writes.push(data)
-      }),
-      createData: (mimeType, value) => ({ mimeType, value })
-    },
+    ...makeClipboardStub(writes, notices, { fail: false }),
     promptAction: { showToast: ({ message }) => notices.push(message) }
   })
   vm.runInContext(copyMethodsCode, context)

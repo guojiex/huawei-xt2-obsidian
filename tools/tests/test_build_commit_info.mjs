@@ -130,15 +130,19 @@ test('settings shows the build commit with a copy action that carries only the l
   assert.match(settingsSource, /buildCommitLabel\(this\.buildCommitState\(\), this\.buildCommitLabelText\(\)\)/);
   assert.match(settingsSource, /accessibilityText\('复制构建提交号'\)/);
   assert.match(settingsSource, /\.enabled\(isBuildCommitKnown\(this\.buildCommitState\(\)\)\)/);
-  assert.match(settingsSource, /promptAction\.showToast\(\{ message: '已复制构建提交号' \}\)/);
+  // 成功 / 未知提示文案保持不变（成功文案现由 common/Clipboard 的 copyPlainText 承载）。
+  assert.match(settingsSource, /'已复制构建提交号'/);
   assert.match(settingsSource, /promptAction\.showToast\(\{ message: '构建提交未知，不复制' \}\)/);
+  assert.match(settingsSource, /from '\.\.\/common\/Clipboard'/);
   // 复制只带标识本身，不带库目录、笔记或令牌。
   const copyBody = settingsSource.slice(
     settingsSource.indexOf('private async copyBuildCommit()'),
     settingsSource.indexOf('  @Builder\n  AgentTab()')
   );
   assert.doesNotMatch(copyBody, /vaultDir|currentVaultId|token|note/);
-  assert.match(copyBody, /pasteboard\.createData\(pasteboard\.MIMETYPE_TEXT_PLAIN, payload\)/);
+  // 2026-12-15 起样板收口 copyPlainText，SettingsView 不再直连 pasteboard。
+  assert.match(copyBody, /copyPlainText\(payload, '已复制构建提交号', '复制失败，请手动记录'/);
+  assert.doesNotMatch(copyBody, /pasteboard/);
 });
 
 /** 纯逻辑：把 BuildCommitInfo.ets 的函数体搬到 Node 里跑，避免 BuildProfile 依赖。 */

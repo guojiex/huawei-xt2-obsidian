@@ -6,7 +6,6 @@
 import { promptAction } from '@kit.ArkUI';
 import { common, Want } from '@kit.AbilityKit';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
-import { pasteboard } from '@kit.BasicServicesKit';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { MarkdownImageParts, MarkdownInlineParser, MarkdownLinkParts } from '../model/MarkdownInlineParser';
 import {
@@ -25,6 +24,7 @@ import { WikiLinkService } from '../model/WikiLinkService';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { NoteShareService } from '../model/NoteShareService';
 import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
+import { copyPlainText } from '../common/Clipboard';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { EditorBridge } from '../components/EditorWebView';
 import {
@@ -503,13 +503,8 @@ export struct BlockPropertyPanel {
   }
 
   private async copyTextToPasteboard(content: string, label: string): Promise<void> {
-    try {
-      const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, content));
-      promptAction.showToast({ message: `已复制${label}` });
-    } catch {
-      promptAction.showToast({ message: `复制${label}失败，请重试` });
-    }
+    // 样板收口 common/Clipboard.copyPlainText（与 Index 同一出口）
+    await copyPlainText(content, `已复制${label}`, `复制${label}失败，请重试`);
   }
 
   private async readBlockPanelParagraphSource(anchor: PreviewBlockAnchor): Promise<string | null> {

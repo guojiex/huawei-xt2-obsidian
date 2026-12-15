@@ -15,9 +15,9 @@
  * 视觉：token 化 + 内容页限宽 760vp 居中（需求 4.9）。
  */
 import { bundleManager, common, Want } from '@kit.AbilityKit';
-import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { ColorMetrics, LengthMetrics, promptAction } from '@kit.ArkUI';
 import { buildCommitCopyPayload, buildCommitLabel, isBuildCommitKnown } from '../common/BuildCommitInfo';
+import { copyPlainText } from '../common/Clipboard';
 import BuildProfile from 'BuildProfile';
 import { PrivacyPolicyView } from './PrivacyPolicyView';
 import { VaultRegistry } from '../model/VaultRegistry';
@@ -1397,14 +1397,10 @@ export struct SettingsView {
       promptAction.showToast({ message: '构建提交未知，不复制' });
       return;
     }
-    try {
-      const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload));
-      promptAction.showToast({ message: '已复制构建提交号' });
-    } catch (error) {
+    // 样板收口 common/Clipboard；失败埋点经 onFailure 保留
+    await copyPlainText(payload, '已复制构建提交号', '复制失败，请手动记录', (): void => {
       this.recordClipboardFailure('build_commit_copy');
-      promptAction.showToast({ message: '复制失败，请手动记录' });
-    }
+    });
   }
 
   @Builder
@@ -1534,14 +1530,10 @@ export struct SettingsView {
       promptAction.showToast({ message: '暂无可复制的错误记录' });
       return;
     }
-    try {
-      const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, payload));
-      promptAction.showToast({ message: '已复制最近错误记录' });
-    } catch (error) {
+    // 样板收口 common/Clipboard；失败埋点经 onFailure 保留
+    await copyPlainText(payload, '已复制最近错误记录', '复制失败，请稍后重试', (): void => {
       this.recordClipboardFailure('recent_errors_copy');
-      promptAction.showToast({ message: '复制失败，请稍后重试' });
-    }
+    });
   }
 
   @Builder

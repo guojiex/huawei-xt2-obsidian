@@ -300,15 +300,22 @@ test('recent-error clipboard failure stores only a fixed diagnostic and shows sa
     async setData() { throw new Error(secret); }
   };
   const settingsModule = { exports: {} };
+  // 2026-12-15 起剪贴板样板收口 common/Clipboard.copyPlainText：桩模拟写入失败，
+  // 必须触发调用方传入的 onFailure（错误记录埋点）并给出失败 toast，且不吞秘密。
   vm.runInContext(settingsMethodsCode, vm.createContext({
     module: settingsModule,
     exports: settingsModule.exports,
     formatRecentErrorsForCopy,
     formatRecentError,
-    pasteboard: {
-      MIMETYPE_TEXT_PLAIN: 'text/plain',
-      getSystemPasteboard() { return board; },
-      createData(type, value) { return { type, value }; }
+    copyPlainText: async (_content, _successMessage, failureMessage, onFailure) => {
+      try {
+        await board.setData();
+      } catch (_error) {
+        if (onFailure !== undefined) {
+          onFailure();
+        }
+        toasts.push(failureMessage);
+      }
     },
     promptAction: { showToast(value) { toasts.push(value.message); } }
   }));

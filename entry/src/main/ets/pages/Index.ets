@@ -17,14 +17,15 @@
  * 数值 `Space/Radius/FontSize/Size/Motion`（common/Tokens.ets）、图标 `Icon()`（common/Icons.ets）。
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { bundleManager, common, OpenLinkOptions, Want } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { ColorMetrics, KeyboardAvoidMode, LengthMetrics, promptAction, router } from '@kit.ArkUI';
-import { BusinessError, deviceInfo, pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { Breakpoint } from '../model/Breakpoint';
 import { FocusRequest } from '../common/FocusRequest';
 import { SAMPLE_VAULT_ID, VaultEntry } from '../model/Vault';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { VaultAccess, VaultDirChild } from '../model/VaultAccess';
+import { snapshotFingerprint, snapshotHasFile } from '../model/ExternalVaultSnapshot';
 import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
@@ -96,6 +97,7 @@ import { VaultImagePaneView } from '../components/VaultImagePaneView';
 import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { imageFileExtension, noteFolderForPath, parentDirectoryOf } from '../common/NotePath';
+import { copyPlainText } from '../common/Clipboard';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -193,12 +195,7 @@ import { CloudSyncPage, CloudVaultRow } from '../components/CloudSyncPage';
 import { CloudSyncSnapshot, initialCloudSyncSnapshot } from '../model/CloudSyncState';
 import { CloudSyncService } from '../model/CloudSyncService';
 import { createDeviceCloudSyncPorts, DeviceCloudSyncPorts } from '../model/CloudSyncDevice';
-import {
-  buildCloudSystemSettingsTargets,
-  buildSettingsPushParams,
-  CloudSystemSettingsTarget,
-  CLOUD_SETTINGS_FALLBACK_HINT
-} from '../model/CloudSystemSettings';
+import { openSystemCloudSettings as openSystemCloudSettingsFlow } from '../model/CloudSettingsFlow';
 import { VaultPathResolver } from '../model/VaultPathResolver';
 import {
   CLOUD_STORAGE_CLOUD,
@@ -2719,23 +2716,6 @@ struct Index {
     }, EXTERNAL_VAULT_POLL_MS);
   }
 
-  private snapshotKey(entries: VaultDirChild[]): string {
-    const parts: string[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      parts.push((entries[i].isDir ? 'd:' : 'f:') + entries[i].name);
-    }
-    return parts.join('\u0000');
-  }
-
-  private snapshotHasFile(entries: VaultDirChild[], path: string): boolean {
-    for (let i = 0; i < entries.length; i++) {
-      if (!entries[i].isDir && entries[i].name === path) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   private async pollExternalVault(): Promise<void> {
     try {
       if (this.externalVaultPolling && this.topView === 'note' && this.currentVaultId.length > 0) {
@@ -2743,7 +2723,7 @@ struct Index {
         // 轮询是检测「应用外改动」（文件管理器 / 同步客户端直接写目录）的唯一入口，
         // 必须绕过 VaultAccess 的 TTL 快照缓存强制重扫，否则外部变化最长要等 TTL 到期才可见。
         const snapshot: VaultDirChild[] = VaultRegistry.get().accessFor(vaultId).snapshot(true);
-        const key: string = this.snapshotKey(snapshot);
+        const key: string = snapshotFingerprint(snapshot);
         if (this.externalVaultSnapshotId === vaultId && this.externalVaultSnapshotKey !== key) {
           this.refreshFileTree();
         }
@@ -2778,7 +2758,7 @@ struct Index {
     if (!editor.ready) {
       return;
     }
-    const inSnapshot: boolean = this.snapshotHasFile(snapshot, path);
+    const inSnapshot: boolean = snapshotHasFile(snapshot, path);
     const externalText: string | null = inSnapshot
       ? NoteService.tryReadNote(VaultRegistry.get(), vaultId, path) : null;
     let editorText: string;
@@ -3601,58 +3581,11 @@ struct Index {
   /**
    * 引导用户跳转「系统云空间设置」（v2.38 增补，用户 m07424：开关打开后必须主动带路）。
    * 系统侧应用级云同步开关无代开 API（AN5），只能把用户送到系统页面手动打开。
-   * 按 CloudSystemSettings 的固定降级链逐条尝试：hicloud deeplink → 云空间 App →
-   * 系统设置应用详情页；三档全失败再 toast 手动路径。本方法只在特性打开后的用户动作中触达，
-   * 关闭态永远不会执行到这里。
+   * 设备侧降级链流程已外移 model/CloudSettingsFlow.ets（重构分析 1.4 延伸），
+   * 此处保留同名薄委托，两个触发点（设置开关 / 云同步页回调）接线不变。
    */
   private async openSystemCloudSettings(): Promise<void> {
-    const context: common.UIAbilityContext = VaultRegistry.get().abilityContext();
-    // 运行时取本应用包名（线上包 / dev 调试包包名不同，不硬编码，硬约束 14 精神）
-    let selfBundleName: string = '';
-    try {
-      const info: bundleManager.BundleInfo = bundleManager.getBundleInfoForSelfSync(
-        bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
-      selfBundleName = info.name;
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.warn(DOMAIN, TAG, '读取自身包名失败 code=%{public}d message=%{public}s',
-        err.code, err.message);
-    }
-    const targets: CloudSystemSettingsTarget[] = buildCloudSystemSettingsTargets(selfBundleName);
-    for (const target of targets) {
-      try {
-        if (target.kind === 'deeplink') {
-          // 自定义 scheme 必须关闭 appLinkingOnly，否则只走 https App Linking，深链不触发
-          const options: OpenLinkOptions = { appLinkingOnly: false };
-          await context.openLink(target.uri, options);
-          return;
-        }
-        if (target.kind === 'cloudApp') {
-          const want: Want = {
-            bundleName: target.bundleName,
-            abilityName: target.abilityName
-          };
-          await context.startAbility(want);
-          return;
-        }
-        // settings：系统设置应用详情页，pushParams 带本应用包名直达「应用信息」
-        const want: Want = {
-          bundleName: target.bundleName,
-          abilityName: target.abilityName,
-          uri: target.settingsUri,
-          parameters: buildSettingsPushParams(selfBundleName)
-        };
-        await context.startAbility(want);
-        return;
-      } catch (error) {
-        const err = error as BusinessError;
-        // 16000019 无匹配 ability / 无 deeplink 处理器属预期降级场景，记 warn 后尝试下一档
-        hilog.warn(DOMAIN, TAG,
-          '云空间设置跳转失败 kind=%{public}s code=%{public}d message=%{public}s',
-          target.kind, err.code, err.message);
-      }
-    }
-    promptAction.showToast({ message: CLOUD_SETTINGS_FALLBACK_HINT });
+    await openSystemCloudSettingsFlow(VaultRegistry.get());
   }
 
   /** 从注册表筛云库并映射为 CloudSyncPage 的行模型（含篇数，取不到给 0）。 */
@@ -5854,13 +5787,8 @@ struct Index {
   }
 
   private async copyTextToPasteboard(content: string, label: string): Promise<void> {
-    try {
-      const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, content));
-      promptAction.showToast({ message: `已复制${label}` });
-    } catch {
-      promptAction.showToast({ message: `复制${label}失败，请重试` });
-    }
+    // 样板收口 common/Clipboard.copyPlainText（重构分析 2.4 相邻去重）
+    await copyPlainText(content, `已复制${label}`, `复制${label}失败，请重试`);
   }
 
   private async copyCodeTextToPasteboard(content: string): Promise<void> {

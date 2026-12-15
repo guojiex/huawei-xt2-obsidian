@@ -24,9 +24,10 @@
  */
 import { image } from '@kit.ImageKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { VaultRegistry } from '../model/VaultRegistry';
+import { copyPlainText } from '../common/Clipboard';
 import { CoreVisionService, SuperResPreview } from '../model/CoreVisionService';
 import { CoreVisionLogic, VisionInputError } from '../model/CoreVisionLogic';
 import { NoteImageService } from '../model/NoteImageService';
@@ -190,18 +191,12 @@ export struct VaultImagePaneView {
     }
   }
 
-  /** v2.23 23.3：识别结果复制进系统剪贴板。 */
+  /** v2.23 23.3：识别结果复制进系统剪贴板（样板收口 common/Clipboard）。 */
   private async copyOcrText(): Promise<void> {
     if (this.ocrText.length === 0) {
       return;
     }
-    try {
-      const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
-      await board.setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.ocrText));
-      promptAction.showToast({ message: '已复制识别文字' });
-    } catch {
-      promptAction.showToast({ message: '复制识别文字失败，请重试' });
-    }
+    await copyPlainText(this.ocrText, '已复制识别文字', '复制识别文字失败，请重试');
   }
 
   /**

@@ -89,20 +89,107 @@ test('源码断言：模块零 @kit / 零 UI import，保持 node vm 可测', ()
     '系统设置引导模块不得携带笔记内容类字段');
 });
 
-test('源码断言：装配层 Index 按降级链实现跳转，且包名运行时获取不硬编码应用包名', () => {
+test('源码断言：跳转流程外移 CloudSettingsFlow，装配层 Index 保留薄委托与两个触发点', () => {
   const index = readSourceFile(
     new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
-  assert.ok(index.includes('openSystemCloudSettings'), 'Index 必须实现 openSystemCloudSettings');
-  assert.ok(index.includes('getBundleInfoForSelfSync'), '包名必须运行时从 bundleManager 获取');
-  assert.ok(!/['"]com\.jxg\.huaweiobsidian(\.dev)?['"]/.test(index),
-    'Index 不得硬编码应用包名（双包共存，运行时获取）');
-  assert.ok(index.includes('appLinkingOnly: false'),
+  const flow = readSourceFile(
+    new URL('../../entry/src/main/ets/model/CloudSettingsFlow.ets', import.meta.url));
+  // 装配层：同名薄委托保留（两个触发点接线不变），实现细节不再留在页面。
+  assert.ok(index.includes('openSystemCloudSettings'), 'Index 必须保留 openSystemCloudSettings 委托');
+  assert.ok(/openSystemCloudSettingsFlow\(VaultRegistry\.get\(\)\)/.test(index),
+    'Index 必须把跳转委托给 CloudSettingsFlow');
+  assert.ok(!index.includes('getBundleInfoForSelfSync'),
+    '包名运行时获取逻辑应在 flow 内，Index 不再直连 bundleManager');
+  // 流程层：按降级链实现跳转，包名运行时获取不硬编码应用包名。
+  assert.ok(flow.includes('getBundleInfoForSelfSync'), 'flow 必须运行时从 bundleManager 获取包名');
+  assert.ok(!/['"]com\.jxg\.huaweiobsidian(\.dev)?['"]/.test(flow),
+    'flow 不得硬编码应用包名（双包共存，运行时获取）');
+  assert.ok(flow.includes('appLinkingOnly: false'),
     'hicloud 自定义 scheme 必须显式 appLinkingOnly:false');
-  assert.ok(!/wantConstant/.test(index), '禁止引用废弃的 @ohos.ability.wantConstant');
+  assert.ok(!/wantConstant/.test(flow), '禁止引用废弃的 @ohos.ability.wantConstant');
+  assert.ok(flow.includes('buildCloudSystemSettingsTargets'), 'flow 必须消费纯逻辑降级链');
+  assert.ok(flow.includes('CLOUD_SETTINGS_FALLBACK_HINT'), '三档全失败必须走兜底提示');
   // 两个触发点都必须接上：设置页开关打开、云同步页未开启态按钮
   assert.ok(/if \(enabled\) \{[\s\S]*?openSystemCloudSettings/.test(index),
     '设置页开关翻 ON 必须触发系统设置引导');
   assert.ok(index.includes('onOpenSystemCloudSettings'), '云同步页回调必须接线');
+});
+
+// flow 形参直接吃 registry 实例，测试桩与生产 VaultRegistry.get() 同形态即可。
+function registryWith(contextStub) {
+  return { abilityContext: () => contextStub };
+}
+
+function loadFlow(contextStub) {
+  // 切片跳过 import 区（esbuild 会把相对 import 编成 vm 里不存在的 require），
+  // 只装载函数本体；其依赖的模块符号全部由下方 globals 桩提供。
+  const flowFull = readSourceFile(
+    new URL('../../entry/src/main/ets/model/CloudSettingsFlow.ets', import.meta.url));
+  const start = flowFull.indexOf('export async function openSystemCloudSettings');
+  assert.ok(start >= 0, '找不到 CloudSettingsFlow 函数起点');
+  const flowSource = flowFull.slice(start);
+  const calls = { openLink: [], startAbility: [], toast: [], warn: 0 };
+  const ctx = contextStub(calls);
+  const globals = {
+    module: { exports: {} },
+    bundleManager: {
+      BundleFlag: { GET_BUNDLE_INFO_WITH_APPLICATION: 1 },
+      getBundleInfoForSelfSync: () => ({ name: 'com.test.app' })
+    },
+    promptAction: { showToast: (p) => calls.toast.push(p.message) },
+    hilog: { warn: () => { calls.warn++; } },
+    DOMAIN: 0,
+    TAG: 'CloudSettingsFlow',
+    buildCloudSystemSettingsTargets: mod.buildCloudSystemSettingsTargets,
+    buildSettingsPushParams: mod.buildSettingsPushParams,
+    CLOUD_SETTINGS_FALLBACK_HINT: mod.CLOUD_SETTINGS_FALLBACK_HINT
+  };
+  vm.runInContext(transformSync(flowSource, { loader: 'ts', format: 'cjs' }).code,
+    vm.createContext(globals));
+  return { fn: globals.module.exports.openSystemCloudSettings, calls, registry: registryWith(ctx) };
+}
+
+test('CloudSettingsFlow：deeplink 档成功即返回，appLinkingOnly 显式关闭且不触达后续档', async () => {
+  const { fn, calls, registry } = loadFlow(() => ({
+    async openLink(uri, options) { calls.openLink.push([uri, options]); },
+    async startAbility(want) { calls.startAbility.push(want); }
+  }));
+  await fn(registry);
+  assert.equal(calls.openLink.length, 1);
+  assert.deepEqual(plain(calls.openLink[0][1]), { appLinkingOnly: false });
+  assert.equal(calls.startAbility.length, 0);
+  assert.equal(calls.toast.length, 0);
+});
+
+test('CloudSettingsFlow：前档失败逐级降级，settings 档带 pushParams，最终不弹兜底', async () => {
+  const { fn, calls, registry } = loadFlow(() => ({
+    async openLink() {
+      calls.openLink.push(['deeplink']);
+      throw new Error('no deeplink handler');
+    },
+    async startAbility(want) {
+      calls.startAbility.push(want);
+      if (want.bundleName === 'com.huawei.hmos.clouddrive') {
+        throw Object.assign(new Error('ability not found'), { code: 16000019 });
+      }
+    }
+  }));
+  await fn(registry);
+  assert.equal(calls.openLink.length, 1, 'deeplink 必须先尝试');
+  assert.equal(calls.startAbility.length, 2, '云 App 与系统设置各尝试一次');
+  assert.deepEqual(plain(calls.startAbility[1].parameters),
+    plain(mod.buildSettingsPushParams('com.test.app')));
+  assert.equal(calls.toast.length, 0);
+  assert.equal(calls.warn, 2, '两档失败各记一条 warn');
+});
+
+test('CloudSettingsFlow：三档全失败时弹兜底 toast，且不向上抛出', async () => {
+  const { fn, calls, registry } = loadFlow(() => ({
+    async openLink() { throw new Error('fail'); },
+    async startAbility() { throw new Error('fail'); }
+  }));
+  await assert.doesNotReject(fn(registry));
+  assert.deepEqual(calls.toast, [mod.CLOUD_SETTINGS_FALLBACK_HINT]);
 });
 
 test('源码断言：CloudSyncPage 未开启态渲染引导按钮且回调由装配层注入', () => {

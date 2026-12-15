@@ -245,14 +245,15 @@ test('v2.23 换图重解码（v2.21 缺陷修复：@Watch 换图即整程重载�
     '@Watch 回调换图重解码')
 })
 
-test('v2.23 23.3: 复制进系统剪贴板', () => {
+test('v2.23 23.3: 复制进系统剪贴板（2026-12-15 起样板收口 common/Clipboard）', () => {
   assert.match(paneView, /private async copyOcrText\(\): Promise<void> \{/, '复制方法')
+  assert.match(paneView, /from '\.\.\/common\/Clipboard'/, '必须走统一剪贴板出口')
   assert.match(
     paneView,
-    /pasteboard\.createData\(pasteboard\.MIMETYPE_TEXT_PLAIN, this\.ocrText\)/,
-    'MIMETYPE_TEXT_PLAIN 写入')
-  assert.match(paneView, /promptAction\.showToast\(\{ message: '已复制识别文字' \}\)/, '成功 toast')
-  assert.match(paneView, /promptAction\.showToast\(\{ message: '复制识别文字失败，请重试' \}\)/, '失败 toast')
+    /copyPlainText\(this\.ocrText, '已复制识别文字', '复制识别文字失败，请重试'\)/,
+    '空文本门控后按统一出口复制，成功 / 失败文案不变')
+  // 组件不再直连 pasteboard（唯一连接点在 common/Clipboard）。
+  assert.ok(!paneView.includes('getSystemPasteboard'), '组件不得再直连系统剪贴板')
 })
 
 test('v2.23 §4: 无笔记上下文——笔记耦合动作不进本视图，v2.15 链路零改动', () => {
