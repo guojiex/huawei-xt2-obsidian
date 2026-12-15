@@ -291,7 +291,9 @@ export class NoteHistoryService {
     const noteDir: string = registry.historyNoteDirOf(vaultId, relPath);
     const vaultDir: string = registry.historyVaultDirOf(vaultId);
     if (!NoteHistoryService.pathExists(vaultDir)) {
-      fileIo.mkdirSync(vaultDir);
+      // 递归建：note-history 根此前从未被创建，mkdirSync 非递归在父目录缺失时抛
+      // ENOENT，首次留档即静默失败（2026-12-15 真机「还没有历史版本」根因）。
+      fileIo.mkdirSync(vaultDir, true);
     }
     const segments: string[] = relPath.split('/');
     let current: string = vaultDir;

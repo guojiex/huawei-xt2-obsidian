@@ -72,7 +72,24 @@ function loadHistoryService(initialFiles = new Map(), initialDirs = new Set()) {
         return files.get(path);
       },
       unlinkSync(path) { files.delete(path); },
-      mkdirSync(path) { directories.add(path); },
+      // 模拟真实 mkdirSync 语义（防 2026-12-15 真机 bug 回归）：默认非递归，
+      // 父目录缺失抛 ENOENT；recursion=true 时补齐全部祖先段。
+      mkdirSync(path, recursion) {
+        if (recursion) {
+          const segments = path.split('/');
+          let current = segments[0];
+          for (let i = 1; i < segments.length; i++) {
+            current = current + '/' + segments[i];
+            directories.add(current);
+          }
+          return;
+        }
+        const parent = path.slice(0, path.lastIndexOf('/'));
+        if (parent.length > 0 && !directories.has(parent)) {
+          throw new Error('ENOENT: mkdirSync non-recursive, parent missing: ' + path);
+        }
+        directories.add(path);
+      },
       renameSync(from, to) {
         if (files.has(from)) {
           files.set(to, files.get(from));
