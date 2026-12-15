@@ -37,7 +37,7 @@ import { GraphData, GraphEdge, KnowledgeGraphService } from '../model/KnowledgeG
 import { MarkdownImageParts, MarkdownInlineParser } from '../model/MarkdownInlineParser';
 import { VaultSidebar } from '../components/VaultSidebar';
 import { ChapterEntry, parseChapterEntries } from '../model/ChapterOutline';
-import { VaultManagerShareSummary, VaultManagerView } from '../components/VaultManagerView';
+import { VaultManagerView } from '../components/VaultManagerView';
 import {
   countNonWhitespace,
   currentWeekFlagsOf,
@@ -107,6 +107,12 @@ import { waitForPreviewReady } from '../common/PreviewReady';
 import { resolveImageSourceRange } from '../common/ImageAnchor';
 import { vaultAbsolutePathFor } from '../common/VaultPaths';
 import { searchVaultImages as searchVaultImagesInVault } from '../model/VaultImageSearchFlow';
+import {
+  buildCloudVaultRows,
+  buildVaultManagerShareSummaries,
+  CloudVaultRow,
+  VaultManagerShareSummary
+} from '../model/VaultManagerSummaries';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -151,7 +157,6 @@ import { NoteImageService } from '../model/NoteImageService';
 import { NoteShareService } from '../model/NoteShareService';
 import { NoteDraftRecovery, NoteDraftService } from '../model/NoteDraftService';
 import { shouldShowSaveFeedback } from '../model/SaveFeedbackPolicy';
-import { ShareArchiveService } from '../model/ShareArchiveService';
 import { FullTextSearchService } from '../model/FullTextSearchService';
 import { ApplicationBackupOutcome, ApplicationBackupService } from '../model/ApplicationBackupService';
 import { AgentConfigStore } from '../model/AgentConfigStore';
@@ -192,7 +197,6 @@ import { ImmersiveTicket, SystemBarAppearance, SystemBarColors, SystemBarControl
   '../model/SystemBarController';
 // v2.38 华为云空间同步（特性开关默认关；仅装配/路由/入口可见性三处允许读开关，见 CloudFeature.ets）
 import {
-  CLOUD_ROOT_KIND,
   cloudEntryVisible,
   cloudRouteReachable,
   cloudStorageOptionEnabled,
@@ -200,7 +204,7 @@ import {
   setCloudSyncFeatureEnabled
 } from '../model/CloudFeature';
 import { CloudFeaturePreferenceStore } from '../model/CloudFeaturePreferenceStore';
-import { CloudSyncPage, CloudVaultRow } from '../components/CloudSyncPage';
+import { CloudSyncPage } from '../components/CloudSyncPage';
 import { CloudSyncSnapshot, initialCloudSyncSnapshot } from '../model/CloudSyncState';
 import { CloudSyncService } from '../model/CloudSyncService';
 import { createDeviceCloudSyncPorts, DeviceCloudSyncPorts } from '../model/CloudSyncDevice';
@@ -2585,19 +2589,8 @@ struct Index {
   }
 
   private refreshVaultManagerShareSummaries(): void {
-    const registry: VaultRegistry = VaultRegistry.get();
-    const entries: VaultEntry[] = registry.list();
-    const summaries: VaultManagerShareSummary[] = [];
-    for (let i: number = 0; i < entries.length; i++) {
-      let noteCount: number = -1;
-      try {
-        noteCount = ShareArchiveService.countScope(registry, entries[i].id, '').noteCount;
-      } catch (error) {
-        noteCount = -1;
-      }
-      summaries.push({ vaultId: entries[i].id, noteCount: noteCount });
-    }
-    this.vaultManagerShareSummaries = summaries;
+    // 构建逻辑外移 model/VaultManagerSummaries，此处只做 @State 回填。
+    this.vaultManagerShareSummaries = buildVaultManagerShareSummaries(VaultRegistry.get());
   }
 
   /**
@@ -3542,21 +3535,9 @@ struct Index {
 
   /** 从注册表筛云库并映射为 CloudSyncPage 的行模型（含篇数，取不到给 0）。 */
   private refreshCloudVaultRows(): void {
-    const reg: VaultRegistry = VaultRegistry.get();
-    const rows: CloudVaultRow[] = [];
-    for (const entry of reg.list()) {
-      if (entry.rootKind !== CLOUD_ROOT_KIND) {
-        continue;
-      }
-      let noteCount: number = 0;
-      const summary: VaultManagerShareSummary | undefined = this.vaultManagerShareSummaries
-        .find((s: VaultManagerShareSummary): boolean => s.vaultId === entry.id);
-      if (summary !== undefined) {
-        noteCount = summary.noteCount;
-      }
-      rows.push({ id: entry.id, noteCount });
-    }
-    this.cloudVaultRows = rows;
+    // 筛选 / 映射外移 model/VaultManagerSummaries，此处只做 @State 回填。
+    this.cloudVaultRows =
+      buildCloudVaultRows(VaultRegistry.get(), this.vaultManagerShareSummaries);
   }
 
   /** 打开云同步全屏页（库管理入口卡进入；仿 openGitSyncDialog 的视图栈范式）。 */

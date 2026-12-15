@@ -34,12 +34,11 @@ import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 // （硬约束 18），未核实的 cloud 字形用自绘文字兜底，不凭记忆写资源 id。
 import { pageGutter } from '../model/PageGutter';
 
-/** 云空间库列表行（装配层从注册表筛选 rootKind='cloud' 后映射，组件不直接读注册表）。 */
-export interface CloudVaultRow {
-  id: string;
-  /** 笔记篇数（本地快照计数；取不到时装配层给 0，不显示加载骨架）。 */
-  noteCount: number;
-}
+// 数据形态权威定义在 model 层（AGENTS.md 代码风格第 2 条）；ArkTS 的
+// export-from 不会把名字引入本地作用域，故 import 与 re-export 各写一条，
+// re-export 保持既有组件 import 路径可用。
+import { CloudVaultRow } from '../model/VaultManagerSummaries';
+export { CloudVaultRow };
 
 /** pill 视觉语义 → token 颜色（设计 §6：未开启灰 / 已连接·同步中蓝 / 失败红）。 */
 function cloudPillBg(tone: CloudPillTone): ResourceColor {

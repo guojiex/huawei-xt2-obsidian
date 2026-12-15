@@ -13,10 +13,11 @@ import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 import { pageGutter } from '../model/PageGutter';
 import { cloudVaultTag, cloudVaultSubtitle, CloudPillTone } from '../model/CloudUiText';
 
-export interface VaultManagerShareSummary {
-  vaultId: string;
-  noteCount: number;
-}
+// 数据形态权威定义在 model 层（AGENTS.md 代码风格第 2 条）；ArkTS 的
+// export-from 不会把名字引入本地作用域，故 import 与 re-export 各写一条，
+// re-export 保持既有组件 import 路径可用。
+import { VaultManagerShareSummary } from '../model/VaultManagerSummaries';
+export { VaultManagerShareSummary };
 
 /** 小操作按钮的统一样式参数（高度 40 = 可点但有分量，圆角 control） */
 @Extend(Text)
