@@ -104,6 +104,8 @@ import { imageToolbarItemWidth, paneEmptyPunctHang } from '../common/WorkspaceUi
 import { shareLayoutWidthVp } from '../common/ShareLayout';
 import { recordArea } from '../common/PopupGeometry';
 import { waitForPreviewReady } from '../common/PreviewReady';
+import { resolveImageSourceRange } from '../common/ImageAnchor';
+import { vaultAbsolutePathFor } from '../common/VaultPaths';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -5063,7 +5065,7 @@ struct Index {
       promptAction.showToast({ message: '图片已变化，请重新点按图片' });
       return;
     }
-    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    const range: number[] = resolveImageSourceRange(pane, anchor);
     if (range[0] < 0) {
       return;
     }
@@ -5152,7 +5154,7 @@ struct Index {
       promptAction.showToast({ message: failureMessage });
       return false;
     }
-    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    const range: number[] = resolveImageSourceRange(pane, anchor);
     const from: number = range[0];
     const to: number = range[1];
     if (from < 0 || to > source.length || to <= from || source.substring(from, to) !== expectedSource) {
@@ -5178,21 +5180,6 @@ struct Index {
       this.scheduleSave();
     }
     return true;
-  }
-
-  /** 解析图片在笔记源码中的精确区间：优先行内区间，无标注时退回块区间。非法返回 [-1,-1]。 */
-  private resolveImageSourceRange(pane: string, anchor: PreviewImageActionAnchor): number[] {
-    const blockFrom: number = anchor.from;
-    const blockTo: number = anchor.to;
-    if (anchor.inlineIndex >= 0 && anchor.itemFrom >= 0 && anchor.itemTo > anchor.itemFrom &&
-      anchor.itemFrom >= blockFrom && anchor.itemTo <= blockTo) {
-      return [anchor.itemFrom, anchor.itemTo];
-    }
-    if (blockFrom >= 0 && blockTo > blockFrom) {
-      return [blockFrom, blockTo];
-    }
-    promptAction.showToast({ message: '图片定位信息已失效，请重新点按图片' });
-    return [-1, -1];
   }
 
   /** 「删除图片」：鸿蒙 showDialog 两级选择（外链图裁剪为两按钮）。 */
@@ -5255,7 +5242,7 @@ struct Index {
 
   /** 仅移除 Markdown 引用：成功后关浮条、清选中、toast。 */
   private async removeImageReferenceOnly(pane: string, anchor: PreviewImageActionAnchor): Promise<void> {
-    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    const range: number[] = resolveImageSourceRange(pane, anchor);
     if (range[0] < 0) {
       return;
     }
@@ -5291,7 +5278,7 @@ struct Index {
   /** 移除引用 + 附件入回收站 + 5 秒撤销条（撤销同时还原文件与引用）。 */
   private async removeImageReferenceAndMoveToTrash(pane: string,
     anchor: PreviewImageActionAnchor): Promise<void> {
-    const range: number[] = this.resolveImageSourceRange(pane, anchor);
+    const range: number[] = resolveImageSourceRange(pane, anchor);
     if (range[0] < 0) {
       return;
     }
@@ -7938,22 +7925,6 @@ struct Index {
     }
   }
 
-  /**
-   * v2.15：库内相对路径 → 沙箱绝对路径（Core Vision Kit 只吃沙箱绝对路径，AQ1/AQ3）。
-   * 外部授权库没有绝对路径，返回 null —— 整条图片工具链隐式仅沙箱库，
-   * 上层不按 vault kind 分叉（硬约束 14）。
-   */
-  private vaultAbsolutePathFor(vaultId: string, relPath: string): string | null {
-    if (vaultId.length === 0 || relPath.length === 0) {
-      return null;
-    }
-    try {
-      return VaultRegistry.get().accessFor(vaultId).absolutePathFor(relPath);
-    } catch (_error) {
-      return null;
-    }
-  }
-
   /** v2.15 15.2：查看器「提取文字」—— 识别 → 结果回推（正文零改动；失败通用文案）。 */
   private async handleImageOcrRequest(pane: string, requestId: number, relPath: string): Promise<void> {
     const bridge: PreviewBridge = this.previewBridgeForPane(pane);
@@ -7963,7 +7934,7 @@ struct Index {
       bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('当前笔记不可用'));
       return;
     }
-    const absPath: string | null = this.vaultAbsolutePathFor(vaultId, relPath);
+    const absPath: string | null = vaultAbsolutePathFor(VaultRegistry.get(), vaultId, relPath);
     if (absPath === null || absPath.length === 0) {
       bridge.deliverImageOcrResult(requestId, false, '', BridgeCodec.encode('图片不可用，无法识别'));
       return;
@@ -7987,7 +7958,7 @@ struct Index {
       bridge.deliverImageSuperResResult(requestId, false, '', BridgeCodec.encode('当前笔记不可用'));
       return;
     }
-    const absPath: string | null = this.vaultAbsolutePathFor(vaultId, relPath);
+    const absPath: string | null = vaultAbsolutePathFor(VaultRegistry.get(), vaultId, relPath);
     if (absPath === null || absPath.length === 0) {
       bridge.deliverImageSuperResResult(requestId, false, '', BridgeCodec.encode('图片不可用，无法增强'));
       return;
