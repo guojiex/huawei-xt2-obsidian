@@ -18,6 +18,7 @@ const code = transformSync(`${policySource.replace(/^export /gm, '')}\nmodule.ex
   readFormatDockActions,
   writeFormatDockActions,
   reorderFormatDockActions,
+  toggleFormatDockActionVisibility,
   formatDockSettingRows,
   formatDockActionVisualKind,
   formatDockActionGlyph,
@@ -147,6 +148,31 @@ test('reorder moves by index (ForEach.onMove semantics) and never mutates the in
     ['italic', 'list', 'bold']);
   // 输入数组不被修改
   assert.deepEqual(host(input), ['bold', 'italic', 'list']);
+});
+
+test('toggle visibility：显示按全量七行相对位置插回，隐藏过滤，已可见返回 null', () => {
+  // 已可见 → null（调用方不保存）。
+  assert.equal(Policy.toggleFormatDockActionVisibility(['bold', 'image'], 'bold', true), null);
+  // 显示 table：按 ALL_FORMAT_DOCK_ACTIONS（bold/italic/list/task/table/image/camera）
+  // 的相对位置插回现有项之间。
+  assert.deepEqual(
+    host(Policy.toggleFormatDockActionVisibility(['bold', 'image'], 'table', true)),
+    ['bold', 'table', 'image']);
+  // 显示 camera（出厂序列末尾）→ 追加。
+  assert.deepEqual(
+    host(Policy.toggleFormatDockActionVisibility(['bold'], 'camera', true)),
+    ['bold', 'camera']);
+  // 隐藏 → 过滤；不存在时返回等价空/拷贝。
+  assert.deepEqual(
+    host(Policy.toggleFormatDockActionVisibility(['bold', 'image'], 'image', false)),
+    ['bold']);
+  assert.deepEqual(
+    host(Policy.toggleFormatDockActionVisibility(['bold'], 'image', false)),
+    ['bold']);
+  // 输入不被修改。
+  const input = ['bold', 'image'];
+  Policy.toggleFormatDockActionVisibility(input, 'table', true);
+  assert.deepEqual(host(input), ['bold', 'image']);
 });
 
 test('reorder is a no-op copy when indices are equal, out of range, or the list is empty', () => {

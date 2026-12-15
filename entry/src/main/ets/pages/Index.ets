@@ -117,11 +117,11 @@ import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, 
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
 import {
-  ALL_FORMAT_DOCK_ACTIONS,
   DEFAULT_FORMAT_DOCK_ACTIONS,
   FormatDockActionId,
   normalizeFormatDockActions,
-  reorderFormatDockActions
+  reorderFormatDockActions,
+  toggleFormatDockActionVisibility
 } from '../model/FormatDockPolicy';
 import { VaultStatsPreferenceStore } from '../model/VaultStatsPreferenceStore';
 import { ScreenSaverPreferenceStore } from '../model/ScreenSaverPreferenceStore';
@@ -1539,31 +1539,12 @@ struct Index {
   // ── v2.36 格式栏按钮自定义：设置页只操作完整七行（ALL_FORMAT_DOCK_ACTIONS 顺序），
   //    持久化与格式栏渲染只持「可见且有序」序列；显隐切换不改可见项相对顺序。 ──
 
-  /** 显隐切换：可见→从序列移除；隐藏→按完整七行的相对位置插回（保持偏好排序稳定）。 */
+  /** 显隐切换：序列计算外移 FormatDockPolicy，null = 已在序列中无变化、不保存。 */
   private setFormatDockActionVisible(id: FormatDockActionId, visible: boolean): void {
-    const current: FormatDockActionId[] = this.formatDockActions;
-    let next: FormatDockActionId[];
-    if (visible) {
-      if (current.indexOf(id) >= 0) {
-        return;
-      }
-      next = [];
-      let inserted: boolean = false;
-      for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
-        const candidate: FormatDockActionId = ALL_FORMAT_DOCK_ACTIONS[i];
-        if (candidate === id) {
-          next.push(id);
-          inserted = true;
-        } else if (current.indexOf(candidate) >= 0) {
-          next.push(candidate);
-        }
-      }
-      if (!inserted) {
-        next = current.slice();
-        next.push(id);
-      }
-    } else {
-      next = current.filter((candidate: FormatDockActionId): boolean => candidate !== id);
+    const next: FormatDockActionId[] | null =
+      toggleFormatDockActionVisibility(this.formatDockActions, id, visible);
+    if (next === null) {
+      return;
     }
     this.saveFormatDockActions(next);
   }

@@ -164,6 +164,39 @@ export function reorderFormatDockActions(orderedIds: string[], from: number, to:
   return next;
 }
 
+/**
+ * v2.36 显隐切换的纯序列计算（从 Index.setFormatDockActionVisible 外移）：
+ * - 显示：已在序列中 → 返回 null 表示「无变化、不保存」；否则按 ALL_FORMAT_DOCK_ACTIONS
+ *   的相对位置插回，未知 id 兜底追加到末尾；
+ * - 隐藏：过滤掉该 id（不存在时返回等价拷贝，由调用方 normalize 兜底）。
+ */
+export function toggleFormatDockActionVisibility(current: FormatDockActionId[],
+  id: FormatDockActionId, visible: boolean): FormatDockActionId[] | null {
+  if (visible) {
+    if (current.indexOf(id) >= 0) {
+      return null;
+    }
+    const next: FormatDockActionId[] = [];
+    let inserted: boolean = false;
+    for (let i = 0; i < ALL_FORMAT_DOCK_ACTIONS.length; i++) {
+      const candidate: FormatDockActionId = ALL_FORMAT_DOCK_ACTIONS[i];
+      if (candidate === id) {
+        next.push(id);
+        inserted = true;
+      } else if (current.indexOf(candidate) >= 0) {
+        next.push(candidate);
+      }
+    }
+    if (!inserted) {
+      const fallback: FormatDockActionId[] = current.slice();
+      fallback.push(id);
+      return fallback;
+    }
+    return next;
+  }
+  return current.filter((candidate: FormatDockActionId): boolean => candidate !== id);
+}
+
 /** 设置页一行：动作 id + 当前是否可见（可见行在前可拖拽，隐藏行沉底不可拖，v2.39）。 */
 export interface FormatDockSettingRow {
   id: FormatDockActionId;
