@@ -9111,6 +9111,7 @@ struct Index {
         loadEntries: (): NoteHistoryEntry[] => this.reloadNoteHistoryEntries(),
         readSnapshot: (entry: NoteHistoryEntry): string => this.readNoteHistorySnapshot(entry),
         entryMatchesCurrent: (entry: NoteHistoryEntry): boolean => this.noteHistoryMatchesCurrent(entry),
+        loadCurrentWordCount: (): number => countNonWhitespace(this.noteHistoryCurrentContent()),
         onRestore: (entry: NoteHistoryEntry): Promise<boolean> => this.restoreNoteHistoryEntry(entry),
         onDeleteSnapshot: (entry: NoteHistoryEntry): Promise<boolean> => this.deleteNoteHistoryEntry(entry),
         onSaveCurrent: (): Promise<boolean> => this.saveCurrentNoteHistory(),

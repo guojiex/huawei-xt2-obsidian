@@ -4,7 +4,8 @@
  * 形态对齐 v2.2 原型（panel=history）：列表行 = 来源标签 + 相对时间 + 字数
  * （与当前一致时标注）+ 行尾「恢复」图标按钮；点行只读预览（复用 v1.74 回收站
  * 只读预览结构：TrashPreviewWeb 只读渲染，不可编辑）；预览内「恢复此版本」
- * 「删除此版本」；弹窗底部「保存当前版本」；空态「还没有历史版本」。
+ * 「删除此版本」；弹窗底部「保存当前版本」；空态（v2.61）展示只读「当前版本」
+ * 对照行 + 自动留档引导，不再只显示「还没有历史版本」。
  *
  * 与原型的实现级偏差（验收记录已写明）：原型是列表 / 预览两个 dialog 叠开，
  * 端侧收敛为单弹窗内部「列表 ⇄ 预览」状态切换 —— 视觉形态一致，少一层弹层。
@@ -62,6 +63,8 @@ export struct NoteHistoryDialog {
   readSnapshot: (entry: NoteHistoryEntry) => string = (): string => '';
   /** 该条快照是否与当前笔记内容一致（Index 侧比对最近保存基线，行内标注「与当前一致」）。 */
   entryMatchesCurrent: (entry: NoteHistoryEntry) => boolean = (entry: NoteHistoryEntry) => false;
+  /** 当前笔记正文去空白字数（仅空态当前版本行使用，Index 侧 countNonWhitespace 计算后回传）。 */
+  loadCurrentWordCount: () => number = (): number => 0;
   /** 恢复：Index 负责「先留档当前内容（pre_restore）→ AtomicFile 写目标版本 → 刷新编辑区」。 */
   onRestore: (entry: NoteHistoryEntry) => Promise<boolean> =
     (entry: NoteHistoryEntry): Promise<boolean> => Promise.resolve(false);
@@ -154,6 +157,37 @@ export struct NoteHistoryDialog {
   }
 
   @Builder
+  CurrentVersionRow() {
+    // v2.61 空态对照行：视觉规格对齐 HistoryRow，但无恢复图标、无点按/预览动作（只读、不可恢复）。
+    Row({ space: Space.s2 }) {
+      Text('当前版本')
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .padding({ left: Space.s2, right: Space.s2 })
+        .height(Space.s6)
+        .borderRadius(Radius.full)
+        .backgroundColor($r('app.color.bg_secondary'))
+      Column({ space: Space.s1 }) {
+        Text('当前内容')
+          .fontSize(FontSize.body1)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+        Text(this.loadCurrentWordCount() + ' 字')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+    }
+    .width('100%')
+    .padding({ top: Space.s2, bottom: Space.s2, left: Space.s2, right: Space.s2 })
+    .borderRadius(Radius.control)
+    .border({ width: 1, color: $r('app.color.line') })
+    .accessibilityText('当前版本，只读，暂无可恢复的历史快照')
+  }
+
+  @Builder
   HistoryRow(entry: NoteHistoryEntry) {
     Row({ space: Space.s2 }) {
       Text(noteHistorySourceLabel(entry.source))
@@ -202,13 +236,15 @@ export struct NoteHistoryDialog {
       this.PreviewContent(this.entries[this.previewIndex])
     } else if (this.entries.length === 0) {
       Column() {
-        Text('还没有历史版本')
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.text_secondary'))
-          .padding({ top: Space.s8, bottom: Space.s8 })
+        this.CurrentVersionRow()
+        Text('编辑保存后会自动留档；也可点下方「保存当前版本」立即留档。')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_tertiary'))
+          .width('100%')
+          .padding({ top: Space.s2 })
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center)
+      .alignItems(HorizontalAlign.Start)
     } else {
       Column() {
         ForEach(this.entries, (entry: NoteHistoryEntry) => {

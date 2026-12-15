@@ -144,6 +144,51 @@ test('history logic: cap eviction, restore snapshots first, manual save, isolati
   assert.equal(saved[saved.length - 1].text, target);
 });
 
+test('v2.61 empty state shows a read-only current version row with auto-archive guidance', () => {
+  const context = makeContext();
+  const run = (expr) => {
+    const value = vm.runInContext(expr, context);
+    return value === undefined ? undefined : plain(value);
+  };
+
+  // 无任何快照的笔记（seedHistory 只在 openHistory 时触发，这里直接渲染空态）。
+  run('pendingHistoryNote="a";renderHistory();');
+  const emptyHtml = run('$("historyList").innerHTML');
+  assert.equal(typeof emptyHtml, 'string');
+  assert.ok(emptyHtml.includes('history-row history-row-current'), 'must render the current version row');
+  assert.ok(emptyHtml.includes('当前版本'), 'row carries the 当前版本 capsule label');
+  assert.ok(emptyHtml.includes('当前内容'), 'row carries the 当前内容 primary copy');
+  assert.ok(emptyHtml.includes('自动留档'), 'guidance explains automatic archiving');
+  assert.ok(emptyHtml.includes('保存当前版本'), 'guidance points at the manual archive action');
+  // 字数与历史行同口径：去空白字符数（notes.a.text = "now" → 3）。
+  assert.ok(emptyHtml.includes('3 字'), 'word count must match the non-whitespace count of current text');
+  // 只读：无任何点按/恢复接线，事件绑定循环选择器天然跳过。
+  assert.ok(!emptyHtml.includes('data-history-open'), 'current row must not be previewable');
+  assert.ok(!emptyHtml.includes('data-history-restore'), 'current row must not be restorable');
+  assert.ok(!emptyHtml.includes('role="button"'), 'current row must not advertise button semantics');
+  // 旧空态字符串在有笔记上下文时不再使用。
+  assert.ok(!emptyHtml.includes('还没有历史版本'), 'old placeholder replaced when a note is present');
+
+  // 有快照时空态行不渲染，恢复为普通历史行（seed 三来源）。
+  run('openHistory("b");');
+  const seededHtml = run('$("historyList").innerHTML');
+  assert.ok(seededHtml.includes('data-history-open="0"'), 'seeded notes render normal history rows');
+  assert.ok(!seededHtml.includes('history-row-current'), 'current row only exists in the empty state');
+});
+
+test('v2.61 current-row CSS uses design tokens only and keeps the row non-interactive', () => {
+  const chunks = html.split('}').filter((chunk) => chunk.includes('history-row-current') ||
+    chunk.includes('history-empty-note'));
+  assert.ok(chunks.length >= 2, 'expected current-row and empty-note CSS rules');
+  for (const chunk of chunks) {
+    assert.doesNotMatch(chunk, /#[0-9a-fA-F]{3,8}\b/, 'raw hex color in: ' + chunk);
+    assert.doesNotMatch(chunk, /rgb\(|hsl\(/, 'raw color function in: ' + chunk);
+    assert.doesNotMatch(chunk, /\b\d+px\b/, 'raw px value in: ' + chunk);
+  }
+  assert.ok(html.includes('.history-row-current{cursor:default;border:var(--stroke) solid var(--line);padding:var(--s2)}'));
+  assert.ok(html.includes('.history-row-current:hover{background:transparent}'));
+});
+
 test('purging a note clears its version history', () => {
   // purgeOne（单删与清空回收站共用）在移出 notes 的同时清掉该笔记的历史。
   assert.ok(html.includes('notes.splice(index,1);delete historyByNote[id];if(deletedUndo===id)deletedUndo=null;}'));
