@@ -71,6 +71,17 @@ vm.runInNewContext(
   ).code,
   { module: noteDisplayNameModule }
 )
+// 2026-12-15 起路径手剥收敛到 common/NotePath.ets，Index 的 parentDirectoryOf /
+// imageFileExtension 等改调模块自由函数，harness 注入同一实现（替代旧的实例桩）。
+const notePathModule = { exports: {} }
+vm.runInNewContext(
+  transformSync(
+    readSourceFile(new URL('entry/src/main/ets/common/NotePath.ets', root)) +
+    '\nmodule.exports = { noteFileName, parentDirectoryOf, noteFolderForPath, imageFileExtension };',
+    { loader: 'ts', format: 'cjs' }
+  ).code,
+  { module: notePathModule }
+)
 const inlineParserModule = { exports: {} }
 vm.runInNewContext(
   transformSync(`${inlineParserSource}\nmodule.exports = MarkdownInlineParser;`, {
@@ -164,6 +175,10 @@ function makeApp() {
     module: { exports: {} },
     noteDisplayName: noteDisplayNameModule.exports.noteDisplayName,
     noteDisplayNameOfPath: noteDisplayNameModule.exports.noteDisplayNameOfPath,
+    noteFileName: notePathModule.exports.noteFileName,
+    parentDirectoryOf: notePathModule.exports.parentDirectoryOf,
+    noteFolderForPath: notePathModule.exports.noteFolderForPath,
+    imageFileExtension: notePathModule.exports.imageFileExtension,
     MarkdownInlineParser: inlineParserModule.exports,
     MarkdownComplexBlockEdit: complexEditModule.exports,
     WikiLinkParser: wikiParserModule.exports,
@@ -253,10 +268,6 @@ function makeApp() {
     undoSnaps: [],
     showUndo(message, snap) { this.undoSnaps.push({ message, snap }) },
     toastRegistryError(prefix, error) { notices.push(prefix) },
-    parentDirectoryOf(path) {
-      const slash = path.lastIndexOf('/')
-      return slash < 0 ? '' : path.slice(0, slash)
-    },
     setWikiFiles(files) { wikiFiles = files },
     experienceMode: 'simple',
     topView: 'note',

@@ -37,8 +37,8 @@ test('menu renders three groups in order: note / experience / app', () => {
   assert.match(icons, /name === 'flame'/);
   // 切换仅两栏为不同笔记时
   assert.match(menu, /experienceMode === 'professional'[\s\S]*?currentFilePath !== this\.rightFilePath/);
-  // 切换到笔记：标题去 .md（31.1 不显示带扩展名的文件名）
-  assert.match(menu, /切换到笔记：' \+ \(this\.activeNotePane\(\) === 'left'[\s\S]*?paneNoteTitle\(this\.rightFilePath\)/);
+  // 切换到笔记：标题去 .md（31.1 不显示带扩展名的文件名；显示名走 common/NotePath 同源函数）
+  assert.match(menu, /切换到笔记：' \+ \(this\.activeNotePane\(\) === 'left'[\s\S]*?noteDisplayNameOfPath\(this\.rightFilePath\)/);
 });
 
 test('icon rows use line icons, touch height, body font and ellipsis (31.2)', () => {

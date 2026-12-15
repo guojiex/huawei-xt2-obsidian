@@ -95,6 +95,7 @@ import { StartupMask } from '../components/StartupMask';
 import { VaultImagePaneView } from '../components/VaultImagePaneView';
 import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
+import { imageFileExtension, noteFolderForPath, parentDirectoryOf } from '../common/NotePath';
 import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
@@ -4101,11 +4102,6 @@ struct Index {
     return noteDisplayName(this.currentFileName());
   }
 
-  /** v1.31 31.1：切换笔记项显示笔记标题（去 .md），不显示带扩展名的文件名 */
-  private paneNoteTitle(path: string): string {
-    return noteDisplayNameOfPath(path);
-  }
-
   private activeNotePane(): string {
     return this.experienceMode === 'simple' ? this.simpleWorkspacePane() : this.activePane;
   }
@@ -6431,15 +6427,6 @@ struct Index {
     return paths;
   }
 
-  private noteTitleForPath(path: string): string {
-    return noteDisplayNameOfPath(path);
-  }
-
-  private noteFolderForPath(path: string): string {
-    const slash: number = path.lastIndexOf('/');
-    return slash >= 0 ? path.substring(0, slash) : '根目录';
-  }
-
   private openNoteNavigation(): void {
     if (this.focused) {
       this.focusNavigationOpen = true;
@@ -7823,7 +7810,7 @@ struct Index {
         let oldReferenceCount: number = 0;
         if (!oldIsRemote) {
           oldVaultPath = ImageReferenceScan.resolveReference(
-            this.parentDirectoryOf(notePath), oldDestination);
+            parentDirectoryOf(notePath), oldDestination);
           if (oldVaultPath.length > 0) {
             try {
               // 当前这一处替换后即零引用，判据与 v2.49 删除链路 canDeleteFile = count <= 1 一致。
@@ -8097,21 +8084,6 @@ struct Index {
     }
   }
 
-  /** v2.15：取扩展名（小写、不含点）；无扩展名返回空串。 */
-  private imageFileExtension(relPath: string): string {
-    const slash: number = relPath.lastIndexOf('/');
-    const dot: number = relPath.lastIndexOf('.');
-    if (dot <= slash) {
-      return '';
-    }
-    return relPath.substring(dot + 1).toLowerCase();
-  }
-
-  private parentDirectoryOf(path: string): string {
-    const slash: number = path.lastIndexOf('/');
-    return slash >= 0 ? path.substring(0, slash) : '';
-  }
-
   /**
    * v2.15：库内相对路径 → 沙箱绝对路径（Core Vision Kit 只吃沙箱绝对路径，AQ1/AQ3）。
    * 外部授权库没有绝对路径，返回 null —— 整条图片工具链隐式仅沙箱库，
@@ -8167,7 +8139,7 @@ struct Index {
       return;
     }
     try {
-      const preferPng: boolean = this.imageFileExtension(relPath) === 'png';
+      const preferPng: boolean = imageFileExtension(relPath) === 'png';
       const preview: SuperResPreview = await CoreVisionService.enhanceImage(absPath, preferPng);
       this.imageToolContexts.set(requestId,
         new ImageToolRequestContext(pane, vaultId, notePath, relPath, preview.pixelMapId));
@@ -8220,7 +8192,7 @@ struct Index {
           BridgeCodec.encode('当前笔记读取失败，未保存增强图'));
         return;
       }
-      const noteDir: string = this.parentDirectoryOf(context.notePath);
+      const noteDir: string = parentDirectoryOf(context.notePath);
       if (!ImageReferenceScan.isReferenced(expected, noteDir, context.imageRelPath)) {
         // 引用扫描先行：磁盘上已无该图引用，写附件只会制造孤儿 → 直接失败，不落任何文件。
         void CoreVisionService.discardEnhancedPixelMap(context.pixelMapId);
@@ -8228,7 +8200,7 @@ struct Index {
           BridgeCodec.encode('图片引用已变化，未保存增强图'));
         return;
       }
-      const preferPng: boolean = this.imageFileExtension(context.imageRelPath) === 'png';
+      const preferPng: boolean = imageFileExtension(context.imageRelPath) === 'png';
       const bytes: Uint8Array =
         await CoreVisionService.takeEnhancedBytes(context.pixelMapId, preferPng);
       if (bytes.length === 0) {
@@ -8315,7 +8287,7 @@ struct Index {
     const noteDirs: string[] = [];
     for (let i = 0; i < notes.length; i++) {
       noteContents.push(NoteService.tryReadNote(registry, vaultId, notes[i]) ?? '');
-      noteDirs.push(this.parentDirectoryOf(notes[i]));
+      noteDirs.push(parentDirectoryOf(notes[i]));
     }
     const hits: VisionImageHit[] = [];
     const seenRelPaths: string[] = [];
@@ -10588,7 +10560,7 @@ struct Index {
             this.paneCloseHovered = isHover ? $$.pane : '';
           })
           .onClick((): void => { void this.closePaneNote($$.pane); })
-          .accessibilityText('关闭笔记：' + this.noteTitleForPath(this.paneFilePath($$.pane)))
+          .accessibilityText('关闭笔记：' + noteDisplayNameOfPath(this.paneFilePath($$.pane)))
         }
         .height(Size.paneClose)
         .alignItems(VerticalAlign.Center)
@@ -10760,12 +10732,12 @@ struct Index {
     Row({ space: Space.s3 }) {
       Icon('note', Space.s5, $r('app.color.text_tertiary'))
       Column({ space: Space.s1 }) {
-        Text(this.noteTitleForPath(path))
+        Text(noteDisplayNameOfPath(path))
           .fontSize(FontSize.body2)
           .fontColor($r('app.color.text_primary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.noteFolderForPath(path) +
+        Text(noteFolderForPath(path) +
           (path === (pane === 'right' ? this.currentFilePath : this.rightFilePath)
             ? ' · 另一栏已打开' : ''))
           .fontSize(FontSize.caption)
@@ -10782,7 +10754,7 @@ struct Index {
     .borderRadius(Radius.control)
     .focusable(true)
     .onClick((): void => { this.onSelectFile(path, pane, true); })
-    .accessibilityText(this.noteTitleForPath(path) + '，' + this.noteFolderForPath(path) +
+    .accessibilityText(noteDisplayNameOfPath(path) + '，' + noteFolderForPath(path) +
       (path === (pane === 'right' ? this.currentFilePath : this.rightFilePath)
         ? '，另一栏已打开' : ''))
   }
@@ -10831,7 +10803,7 @@ struct Index {
             if (this.paneLastClosedPath(pane).length > 0) {
               Row({ space: Space.s2 }) {
                 Icon('restore', Space.s4, $r('app.color.text_tertiary'))
-                Text('重新打开「' + this.noteTitleForPath(this.paneLastClosedPath(pane)) + '」')
+                Text('重新打开「' + noteDisplayNameOfPath(this.paneLastClosedPath(pane)) + '」')
                   .fontSize(FontSize.body2)
                   .fontColor($r('app.color.text_secondary'))
                   .maxLines(1)
@@ -10846,7 +10818,7 @@ struct Index {
                 this.consumeEmptyPaneFocus(pane, 'pane-empty-reopen-' + pane);
               })
               .onClick((): void => { this.onSelectFile(this.paneLastClosedPath(pane), pane, true); })
-              .accessibilityText('重新打开「' + this.noteTitleForPath(this.paneLastClosedPath(pane)) + '」')
+              .accessibilityText('重新打开「' + noteDisplayNameOfPath(this.paneLastClosedPath(pane)) + '」')
             }
           }
           if (this.currentVaultNoteCount > 0 && this.paneRecentPaths(pane).length > 0) {
@@ -11102,7 +11074,7 @@ struct Index {
             this.exitImmersiveReading(false);
           })
           Column() {
-            Text(this.noteTitleForPath(this.paneFilePath(this.immersivePane)))
+            Text(noteDisplayNameOfPath(this.paneFilePath(this.immersivePane)))
               .fontSize(FontSize.body2)
               .fontWeight(Weight.medium)
               .fontColor($r('app.color.snack_text'))
@@ -11601,8 +11573,8 @@ struct Index {
         this.rightFilePath.length > 0 && this.currentFilePath !== this.rightFilePath) {
         this.MobileMoreMenuItem('switch', 'swap',
           '切换到笔记：' + (this.activeNotePane() === 'left'
-            ? this.paneNoteTitle(this.rightFilePath)
-            : this.paneNoteTitle(this.currentFilePath)),
+            ? noteDisplayNameOfPath(this.rightFilePath)
+            : noteDisplayNameOfPath(this.currentFilePath)),
           true, (): void => {
             this.toggleActivePane();
           })
