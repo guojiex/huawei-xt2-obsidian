@@ -594,8 +594,10 @@ export struct GitSyncDialog {
     return options;
   }
 
+  // v2.58：脏工作区也允许拉取。是否会覆盖本地未提交改动交给 native 的 GIT_CHECKOUT_SAFE
+  // 逐文件判断，按钮不再因 statusEntryCount > 0 而禁用。
   private canPull(): boolean {
-    return this.trackingBranch.length > 0 && this.statusReady && this.statusEntryCount === 0;
+    return this.trackingBranch.length > 0 && this.statusReady;
   }
 
   // ---- v2.56 操作优先：选择器门控 / 切换 / 摘要 / 归一化（承接原型 v2.54 renderGitSync 规则）----
@@ -760,7 +762,16 @@ export struct GitSyncDialog {
     this.retryAction = 'pull';
     this.requiresNewToken = false;
     this.discardEntryVisible = false;
-    if (message.includes('未提交更改')) {
+    if (message.includes('覆盖')) {
+      // v2.58：native 的 SAFE（分叉路径为 DRY_RUN 预检）发现远端要覆盖本地未提交文件，
+      // 在任何文件被改写前中止。本地内容与分支引用均未变，给出提交或丢弃两条出路。
+      this.result = 'local';
+      this.resultTitle = '本地改动会被覆盖';
+      this.resultBody = '远端更新与本地未提交改动落在了同一文件，拉取已中止且本地内容未变。' +
+        '请先提交并推送本地改动，或丢弃这些改动对齐远端后再拉取。';
+      this.discardEntryVisible = true;
+    } else if (message.includes('未提交更改')) {
+      // 防御性分类：v2.58 起 native 不再因工作区脏整体拒绝，此分支正常不会触发。
       this.result = 'local';
       this.resultTitle = '本地有未提交更改';
       this.resultBody = '拉取未开始。请先提交并推送本地改动，再拉取远端更新。';
@@ -1343,9 +1354,8 @@ export struct GitSyncDialog {
       .width('100%')
       .backgroundColor($r('app.color.bg_navigation'))
       .borderRadius(Radius.control)
-      // v2.57：分叉且工作区干净时，合并提交需要署名；署名输入区在有改动时才出现，这里补出仅分叉可见的一份。
-      if (this.trackingKnown && this.aheadCount > 0 && this.behindCount > 0 &&
-        this.statusEntryCount === 0) {
+      // v2.57：分叉时合并提交需要署名；v2.58 起脏工作区也可能分叉合并，条件放开为仅看分叉。
+      if (this.trackingKnown && this.aheadCount > 0 && this.behindCount > 0) {
         Column({ space: Space.s2 }) {
           Column({ space: Space.s1 }) {
             Text('合并提交者名称 · 必填')

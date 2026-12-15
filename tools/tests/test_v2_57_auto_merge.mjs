@@ -115,18 +115,19 @@ test('v2.57 dialog: pull failure classification covers conflict and missing iden
 });
 
 test('v2.57 dialog: canPull does not reject unpushed commits and pull options carry identity', () => {
+  // v2.58 修订：canPull 不再要求工作区干净（statusEntryCount 门控移除），这里只锁定 ahead 不被排斥。
   assert.match(dialogSrc,
-    /private canPull\(\): boolean \{\s*\n\s*return this\.trackingBranch\.length > 0 && this\.statusReady && this\.statusEntryCount === 0;\s*\n\s*\}/);
+    /private canPull\(\): boolean \{\s*\n\s*return this\.trackingBranch\.length > 0 && this\.statusReady;\s*\n\s*\}/);
   const fn = dialogSrc.slice(dialogSrc.indexOf('private makePullOptions('),
     dialogSrc.indexOf('private canPull()'));
   assert.match(fn, /if \(name\.length > 0\) \{\s*\n\s*options\.authorName = name;\s*\n\s*\}/);
   assert.match(fn, /if \(email\.length > 0\) \{\s*\n\s*options\.authorEmail = email;\s*\n\s*\}/);
 });
 
-test('v2.57 dialog: diverged clean worktree exposes an inline merge identity editor', () => {
-  // 仅分叉（ahead>0 且 behind>0）且工作区干净时出现，避免与常规提交署名区重复。
+test('v2.57 dialog: diverged worktree exposes an inline merge identity editor', () => {
+  // v2.58 修订：署名区只看分叉（ahead>0 且 behind>0），不再附加工作区干净条件。
   assert.match(dialogSrc,
-    /if \(this\.trackingKnown && this\.aheadCount > 0 && this\.behindCount > 0 &&\s*\n\s*this\.statusEntryCount === 0\) \{/);
+    /if \(this\.trackingKnown && this\.aheadCount > 0 && this\.behindCount > 0\) \{/);
   assert.match(dialogSrc, /'合并提交者名称 · 必填'/);
   assert.match(dialogSrc, /'合并提交者邮箱 · 必填'/);
 });

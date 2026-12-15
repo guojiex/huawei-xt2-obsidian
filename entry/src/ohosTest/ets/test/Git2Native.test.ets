@@ -427,7 +427,7 @@ export default function git2NativeTest() {
         }
       });
 
-    it('pulls fast-forward and auto-merges diverged branches (v2.57), rejecting dirty worktrees',
+    it('pulls fast-forward and auto-merges diverged branches (v2.57), allowing dirty worktrees (v2.58)',
       0, async (): Promise<void> => {
         const source = newTarget('pull_source');
         const target = newTarget('pull_target');
@@ -487,8 +487,65 @@ export default function git2NativeTest() {
             password: FIXTURE_PASSWORD,
           })).assertEqual('up-to-date');
 
-          writeText(registry.absoluteIn(target.id, '未提交草稿.md'), '# 本地草稿\n');
-          let dirtyRejected: boolean = false;
+          // v2.58 场景一：脏工作区 + 远端改的是另一个文件 → 快进成功，本地未提交改动字节级保留。
+          const localDraftRel: string = '未提交草稿.md';
+          const localDraftPath: string = registry.absoluteIn(target.id, localDraftRel);
+          writeText(localDraftPath, '# 本地草稿\n');
+          const localDraftHash: string = await sha256(localDraftPath);
+          // source 再提交一个不与本地草稿同名的新文件并推送，制造新的 behind。
+          const otherRel: string = '笔记/又一个远端文件.md';
+          const otherPath: string = registry.absoluteIn(source.id, otherRel);
+          writeText(otherPath, '# 远端另一个文件\n不碰本地草稿。\n');
+          const otherHash: string = await sha256(otherPath);
+          await nativeGit2.gitAction({ operation: 'stage', repositoryPath: source.path });
+          await nativeGit2.gitAction({
+            operation: 'commit',
+            repositoryPath: source.path,
+            message: 'test: v2.58 non-conflicting remote update',
+            authorName: 'Isolated Fixture',
+            authorEmail: 'fixture@example.invalid',
+          });
+          await nativeGit2.gitAction({
+            operation: 'push',
+            repositoryPath: source.path,
+            bearerToken: FIXTURE_BEARER_TOKEN,
+          });
+          expect(await nativeGit2.gitAction({
+            operation: 'pull',
+            repositoryPath: target.path,
+            targetBranch: 'xt2',
+            username: FIXTURE_USERNAME,
+            password: FIXTURE_PASSWORD,
+          })).assertEqual('fast-forwarded');
+          // 远端新文件已落地，本地未提交草稿原样保留且仍显示为脏。
+          expect(await sha256(registry.absoluteIn(target.id, otherRel))).assertEqual(otherHash);
+          expect(await sha256(localDraftPath)).assertEqual(localDraftHash);
+          const dirtyAfterPull: Git2RepositoryState = nativeGit2.getRepositoryState(target.path);
+          expect(dirtyAfterPull.statusEntryCount).assertEqual(1);
+          expect(dirtyAfterPull.clean).assertFalse();
+
+          // v2.58 场景二：远端新提交要覆盖本地未提交改动的同一文件 → SAFE 在改写前中止，
+          // 工作区字节不变、分支引用不前移，错误含「覆盖」关键词。
+          const headBeforeOverwrite: string = nativeGit2.getRepositoryState(target.path).head;
+          writeText(sourceNotePath, '# 拉取验证\n远端再次修改，与本地草稿无关的同路径文件。\n');
+          const overwriteRemoteHash: string = await sha256(sourceNotePath);
+          await nativeGit2.gitAction({ operation: 'stage', repositoryPath: source.path });
+          await nativeGit2.gitAction({
+            operation: 'commit',
+            repositoryPath: source.path,
+            message: 'test: v2.58 conflicting remote update',
+            authorName: 'Isolated Fixture',
+            authorEmail: 'fixture@example.invalid',
+          });
+          await nativeGit2.gitAction({
+            operation: 'push',
+            repositoryPath: source.path,
+            bearerToken: FIXTURE_BEARER_TOKEN,
+          });
+          // 在 target 端对同一文件制造未提交改动（先恢复草稿文件不影响，本场景直接改 noteRelPath）。
+          writeText(targetNotePath, '# 拉取验证\n本地未提交的同路径改动，不应被覆盖。\n');
+          const localNoteHash: string = await sha256(targetNotePath);
+          let overwriteRejected: boolean = false;
           try {
             await nativeGit2.gitAction({
               operation: 'pull',
@@ -498,10 +555,16 @@ export default function git2NativeTest() {
               password: FIXTURE_PASSWORD,
             });
           } catch (error) {
-            dirtyRejected = String(error).indexOf('未提交更改') >= 0;
+            overwriteRejected = String(error).indexOf('覆盖') >= 0;
           }
-          expect(dirtyRejected).assertTrue();
-          fileIo.unlinkSync(registry.absoluteIn(target.id, '未提交草稿.md'));
+          expect(overwriteRejected).assertTrue();
+          // 本地未提交内容字节不变，HEAD 引用未前移到远端新提交。
+          expect(await sha256(targetNotePath)).assertEqual(localNoteHash);
+          expect(nativeGit2.getRepositoryState(target.path).head).assertEqual(headBeforeOverwrite);
+          expect(overwriteRemoteHash.length).assertGreaterThan(0);
+          fileIo.unlinkSync(localDraftPath);
+          // 恢复场景二对 targetNotePath 的测试性脏改动，避免污染后续分叉用例的工作区干净前提。
+          writeText(targetNotePath, '# 拉取验证\n远端新增的内容。\n');
 
           // v2.57：制造分叉——远端（source）与本地（target）各自新增一个提交，改不同文件保证无冲突。
           const remoteOnlyRel: string = '笔记/远端独占.md';

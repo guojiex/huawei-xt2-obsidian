@@ -195,16 +195,21 @@ test('blank commit messages use the generated default', async () => {
   assert.equal(commit.message, '更新 1 个文件（曜石笔记）');
 });
 
-test('pull requires a tracking branch, ready status and a clean worktree', () => {
+test('pull requires a tracking branch and ready status, but not a clean worktree (v2.58)', () => {
   assert.equal(createHarness().dialog.canPull(), false);
   assert.equal(createHarness({ trackingBranch: 'main' }).dialog.canPull(), true);
+  // v2.58：脏工作区也允许拉取，逐文件冲突交给 native SAFE 判断。
   assert.equal(createHarness({
     trackingBranch: 'main',
     statusEntryCount: 1
-  }).dialog.canPull(), false);
+  }).dialog.canPull(), true);
   assert.equal(createHarness({
     trackingBranch: 'main',
     statusReady: false
+  }).dialog.canPull(), false);
+  assert.equal(createHarness({
+    trackingBranch: '',
+    statusEntryCount: 1
   }).dialog.canPull(), false);
 });
 
@@ -243,14 +248,14 @@ test('up-to-date pull keeps the dialog open without the pulled refresh', async (
   assert.equal(dialog.statusMessage.includes('已是最新'), true);
 });
 
-test('pull with local changes never starts the native operation', async () => {
+test('v2.58: pull with local changes still starts the native operation (gating moved to SAFE checkout)', async () => {
   const { dialog, calls } = createHarness({
     trackingBranch: 'main',
     statusEntryCount: 2
-  });
+  }, async () => 'fast-forwarded');
 
   await dialog.runPullAction();
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ['pull']);
 });
 
 test('pull failures are classified by the native error keywords', () => {

@@ -135,7 +135,7 @@ test('v2.54 op selector and op facts styles reference tokens only', () => {
 
 test('pullDemo URL deep link lands on the failed card with discard entry (shareable)', () => {
   // 捕获区在 syncUrl 重写/丢弃未知参数之前，白名单外的值直接丢弃，不进 URL 状态机。
-  assert.match(html, /\['ok','uptodate','merged','conflict','local','auth','network'\]\.indexOf\(q\.get\('pullDemo'\)\|\|''\)>=0\)window\.__initialPullDemo=q\.get\('pullDemo'\)/);
+  assert.match(html, /\['ok','uptodate','merged','conflict','local','overwrite','auth','network'\]\.indexOf\(q\.get\('pullDemo'\)\|\|''\)>=0\)window\.__initialPullDemo=q\.get\('pullDemo'\)/);
   // view=sync 打开同步页后自动点对应拉取演示按钮；local/conflict 落在带丢弃对齐入口的失败卡片。
   assert.match(html, /if\(window\.__initialViewSync&&window\.__initialPullDemo\)\{const pdButton=document\.querySelector\('\[data-pull-demo="'\+window\.__initialPullDemo\+'"\]'\);if\(pdButton\)pdButton\.click\(\);\}/);
   // 深链是一次性的：pullDemo 不进 urlChoices，不随 restoreUrl 回放。

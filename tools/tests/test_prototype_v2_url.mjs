@@ -241,8 +241,18 @@ test('Git sync demo validates branches and renders progress and failure results 
   f.flush();
   assert(f.get('gitSyncBody').innerHTML.includes('远端 main 没有新提交，本地已是最新。'));
   assert.equal(f.run('gitSyncState.stage'),'ready');
+ // v2.58：脏工作区 + 远端前进时拉取按钮仍可点，主按钮不被 disabled。
+ f.run("gitSyncState.stage='ready';gitSyncState.clean=false;gitSyncState.behind=2;gitSyncState.diverged=false;gitSyncState.pullOutcome='auto';renderGitSync()");
+ opRows.pull.onclick();
+ assert.equal(f.get('gitSyncPush').disabled,false,'脏工作区拉取主按钮不得禁用');
+ assert.equal(f.get('gitSyncPush').textContent,'拉取');
+ f.get('gitSyncPush').onclick();
+ f.flush();
+ assert(f.get('gitSyncBody').innerHTML.includes('已拉取远端更新'),'脏工作区拉取成功并保留未提交改动');
+ f.run("gitSyncState.stage='ready';gitSyncState.behind=0;gitSyncState.clean=true");
  for(const [outcome,expected] of [
   ['local','本地有未提交更改'],
+  ['overwrite','本地改动会被覆盖'],
   ['auth','拉取远端更新时认证失败'],
   ['network','拉取远端更新失败']
  ]){

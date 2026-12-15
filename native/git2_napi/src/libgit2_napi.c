@@ -636,11 +636,9 @@ static int pull_target_branch(git_repository *repository,
   }
   remote_oid = *git_reference_target(tracking);
 
-  const int clean_state = check_workdir_clean(repository, work);
-  if (clean_state != 0) {
-    goto cleanup;
-  }
-
+  // v2.58：pull 不再要求工作区干净。是否会覆盖本地未提交改动交给 GIT_CHECKOUT_SAFE
+  // 逐文件判断（不冲突的未提交改动原样保留，冲突则 cancel 且不覆盖）；分叉路径另在
+  // merge_diverged_branch 内用 GIT_CHECKOUT_DRY_RUN 在生成 merge commit 前预检。
   if (git_graph_ahead_behind(&ahead, &behind, repository, &local_oid,
                              &remote_oid) < 0) {
     goto cleanup;
@@ -685,6 +683,9 @@ static int pull_target_branch(git_repository *repository,
       }
       ff_options.checkout_strategy = GIT_CHECKOUT_SAFE;
       if (git_checkout_tree(repository, target, &ff_options) < 0) {
+        // v2.58：SAFE 因本地未提交文件会被覆盖而 cancel，给固定中文错误，交由 ETS 分类。
+        work->error_message = strdup("远端更新会覆盖本地未提交的改动，拉取已中止；"
+                                     "请先提交或丢弃这些改动后再拉取");
         goto cleanup;
       }
       if (git_reference_set_target(&local_branch, head, &remote_oid,
@@ -708,6 +709,9 @@ static int pull_target_branch(git_repository *repository,
   }
   checkout_options.checkout_strategy = GIT_CHECKOUT_SAFE;
   if (git_checkout_tree(repository, target, &checkout_options) < 0) {
+    // v2.58：与上方 merge_analysis 快进分支同口径，覆盖冲突给固定中文错误而非 libgit2 原文。
+    work->error_message = strdup("远端更新会覆盖本地未提交的改动，拉取已中止；"
+                                 "请先提交或丢弃这些改动后再拉取");
     goto cleanup;
   }
   if (git_reference_set_target(&local_branch, head, &remote_oid,
@@ -731,14 +735,16 @@ cleanup:
   return result;
 }
 
-// v2.57：分叉（ahead>0 且 behind>0）时把远端 tip 合并进本地 HEAD。
-// 调用前提（由 pull_target_branch 保证）：工作区已检查干净、两个 commit 已成功解析。
+// v2.57：分叉（ahead>0 且 behind>0）时把远端 tip 合并进本地 HEAD；v2.58 起允许脏工作区。
+// 调用前提（由 pull_target_branch 保证）：两个 commit 已成功解析。v2.58 起工作区不要求干净。
 // 安全边界：
 //   1. git_merge_commits 只写入一个新建的内存 index，不触碰仓库 index 与工作区；
 //      冲突在该阶段就被 git_index_has_conflicts 检出并中止，工作区保持拉取前状态。
 //   2. 无冲突才写 tree、建 merge commit；签名身份与 create_commit 同源（work 字段），
 //      身份缺失在写 tree 之前中止，绝不产生半截合并。
-//   3. 仅在 merge commit 建成后才 GIT_CHECKOUT_SAFE 切树并前移本地分支引用。
+//   3. v2.58：建 merge commit 前先对合并结果树做 GIT_CHECKOUT_DRY_RUN 预检——脏工作区里
+//      若有未提交文件会被合并结果覆盖，dry-run 即失败，在 commit 落库前中止，不留悬空
+//      提交、分支 ref 不前移、工作区零改动。预检通过才建 commit，最后 GIT_CHECKOUT_SAFE 切树。
 static int merge_diverged_branch(git_repository *repository,
                                  git_operation_work_t *work,
                                  git_commit *local_commit,
@@ -799,6 +805,19 @@ static int merge_diverged_branch(git_repository *repository,
   }
   if (git_commit_tree(&local_tree, local_commit) < 0 ||
       git_commit_tree(&remote_tree, remote_commit) < 0) {
+    goto cleanup;
+  }
+  // v2.58：脏工作区预检。在生成 merge commit 之前，对最终合并树做一次只检测不落盘的
+  // SAFE checkout；若工作区有未提交文件会被合并结果覆盖，dry-run 即失败，此时 commit
+  // 尚未创建、分支 ref 与工作区均零改动，直接中止，避免留下悬空 merge commit。
+  git_checkout_options dryrun_options;
+  if (git_checkout_options_init(&dryrun_options, GIT_CHECKOUT_OPTIONS_VERSION) < 0) {
+    goto cleanup;
+  }
+  dryrun_options.checkout_strategy = GIT_CHECKOUT_SAFE | GIT_CHECKOUT_DRY_RUN;
+  if (git_checkout_tree(repository, (const git_object *)merged_tree, &dryrun_options) < 0) {
+    work->error_message = strdup("远端更新会覆盖本地未提交的改动，拉取已中止；"
+                                 "请先提交或丢弃这些改动后再拉取");
     goto cleanup;
   }
   if (git_signature_new(&author, work->author_name, work->author_email, time(NULL), 0) < 0 ||
