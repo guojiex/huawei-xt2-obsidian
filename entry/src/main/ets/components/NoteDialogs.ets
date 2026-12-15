@@ -123,6 +123,18 @@ export struct CreateNoteDialog {
     this.onConfirm(this.composed(), this.createType);
   }
 
+  /**
+   * 内联目录选择器高度（v2.62）：项少收缩到内容实际高度、消除固定 160vp 留白，
+   * 项多封顶 Size.dialogPickerMaxH 内部滚动。对齐 TrashView:272-273 的显式 height + maxHeight 双保险。
+   * 口径：根目录恒为第一项（+1），DirItem 行高 Size.touch，行间距 dialogPickerRowGap，
+   * Scroll 上下 padding 各 Space.s1。
+   */
+  private pickerHeight(): number {
+    const rowCount: number = this.dirs.length + 1;
+    const contentH: number = rowCount * Size.touch + (rowCount - 1) * Size.dialogPickerRowGap + Space.s1 * 2;
+    return Math.min(contentH, Size.dialogPickerMaxH);
+  }
+
   /** 目录选择的一行（根目录或某个目录）；选中态用主色 + 实底，不引入新图标 */
   @Builder
   DirItem(rel: string, label: string) {
@@ -251,10 +263,10 @@ export struct CreateNoteDialog {
       .accessibilityText('保存位置：' + (this.selectedDir.length > 0 ? this.selectedDir : '根目录') +
         (this.pickerOpen ? '，已展开' : '，已收起'))
 
-      // 内联目录列表：根目录恒为第一项，其余按扫描顺序；固定高度内部滚
+      // 内联目录列表：根目录恒为第一项，其余按扫描顺序；高度随项数自适应，超上限内部滚（v2.62）
       if (this.pickerOpen) {
         Scroll() {
-          Column({ space: 2 }) {
+          Column({ space: Size.dialogPickerRowGap }) {
             this.DirItem('', '根目录')
             ForEach(this.dirs, (d: string) => {
               this.DirItem(d, d)
@@ -262,7 +274,8 @@ export struct CreateNoteDialog {
           }
         }
         .width('100%')
-        .constraintSize({ maxHeight: 160 })
+        .height(this.pickerHeight())
+        .constraintSize({ maxHeight: Size.dialogPickerMaxH })
         .backgroundColor($r('app.color.bg_secondary'))
         .borderRadius(Radius.control)
         .padding(Space.s1)
@@ -734,6 +747,16 @@ export struct MovePathDialog {
     this.selectedDir = this.initialDir;
   }
 
+  /**
+   * 内联目录选择器高度（v2.62）：项少收缩到内容实际高度、消除固定 160vp 留白，
+   * 项多封顶 Size.dialogPickerMaxH 内部滚动。口径与 CreateNoteDialog.pickerHeight 逐字一致。
+   */
+  private pickerHeight(): number {
+    const rowCount: number = this.dirs.length + 1;
+    const contentH: number = rowCount * Size.touch + (rowCount - 1) * Size.dialogPickerRowGap + Space.s1 * 2;
+    return Math.min(contentH, Size.dialogPickerMaxH);
+  }
+
   /** 目标选择的一行（根目录或某个目录）；选中态用主色 + 实底（同 CreateNoteDialog.DirItem） */
   @Builder
   DirItem(rel: string, label: string) {
@@ -808,7 +831,7 @@ export struct MovePathDialog {
 
       if (this.pickerOpen) {
         Scroll() {
-          Column({ space: 2 }) {
+          Column({ space: Size.dialogPickerRowGap }) {
             this.DirItem('', '根目录（库顶层）')
             ForEach(this.dirs, (d: string) => {
               this.DirItem(d, d)
@@ -816,7 +839,8 @@ export struct MovePathDialog {
           }
         }
         .width('100%')
-        .constraintSize({ maxHeight: 160 })
+        .height(this.pickerHeight())
+        .constraintSize({ maxHeight: Size.dialogPickerMaxH })
         .backgroundColor($r('app.color.bg_secondary'))
         .borderRadius(Radius.control)
         .padding(Space.s1)

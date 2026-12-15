@@ -108,6 +108,14 @@ export class Size {
   static readonly touch: number = 48;
   /** 浮层最大高度：映射 v2 `--window-min`，用于 vault-menu 这类可滚动下拉（超出即内部滚动） */
   static readonly menuMaxH: number = 620;
+  /**
+   * 新建/移动对话框内联目录选择器框体高度上限（v2.62）：替代 NoteDialogs 两处历史裸 160。
+   * 值保持 160 不变（backlog 行 52「maxHeight 上限不变」）；项少时由显式 content 高度收缩，
+   * 项多超过该值时内部滚动。原型无对应内联组件，无 `:root` 映射变量。
+   */
+  static readonly dialogPickerMaxH: number = 160;
+  /** 目录选择器内联 Column 行间距（v2.62）：替代 NoteDialogs `Column({ space: 2 })` 的裸 2。 */
+  static readonly dialogPickerRowGap: number = 2;
   /** 目录树每级缩进（1.5）—— 原实现 32/48/64/80 级差 16 太窄 */
   static readonly treeIndent: number = 24;
   /**
