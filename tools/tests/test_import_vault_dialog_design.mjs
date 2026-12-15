@@ -191,7 +191,8 @@ test('Git source collects provider credentials inside the dialog and documents s
   // v1.68 起导入不再经 SyncPage 交接：表单提交直接走同窗导入服务。
   assert.doesNotMatch(indexSource, /onContinueGit|clearImportDraft|pages\/SyncPage/);
   assert.match(indexSource, /onImportGit: \(draft: GitImportDraft, onProgress: \(stage: string\) => void\): Promise<GitImportOutcome> =>\s*this\.importGitAndSwitch\(draft, onProgress\)/);
-  assert.match(indexSource, /onPreviewGitVaultId: \(remote: string\): string => this\.previewGitImportVaultId\(remote\)/);
+  // 2026-12-15 起薄包装删除，装配层直调 GitImportService.previewVaultId。
+  assert.match(indexSource, /onPreviewGitVaultId: \(remote: string\): string => GitImportService\.previewVaultId\(remote\)/);
   assert.match(indexSource, /onBusyChange: \(busy: boolean\): void => \{ this\.importVaultDialogBusy = busy; \}/);
   assert.match(indexSource, /onWillDismiss: \(action: DismissDialogAction\): void => \{\s*if \(!this\.importVaultDialogBusy\) \{\s*action\.dismiss\(\);/);
 });
@@ -311,8 +312,9 @@ test('Git import cancellation is wired end to end (69.1–69.4 source wiring)', 
   assert.match(dialogSource, /UIUtils\.makeBinding<boolean>\(\(\) => !this\.working \|\| \(this\.source === 'git' && !this\.gitCancelling\)\)/);
   assert.match(dialogSource, /this\.cancelGitImport\(\);/);
   assert.match(dialogSource, /this\.onCancelGitImport\(\);/);
-  assert.match(indexSource, /onCancelGitImport: \(\): void => \{ void this\.cancelGitImportClone\(\); \}/);
-  assert.match(indexSource, /await GitNativeService\.cancelClone\(\)/);
+  // 2026-12-15 起薄包装删除，装配层直调服务并就地 catch（so 缺失静默失败语义不变）。
+  assert.match(indexSource, /onCancelGitImport: \(\): void => \{ void GitNativeService\.cancelClone\(\)\.catch/);
+  assert.match(gitNativeServiceSource, /static async cancelClone\(\): Promise<void>/);
   assert.match(gitNativeServiceSource, /static async cancelClone\(\): Promise<void>/);
   assert.match(gitImportServiceSource, /clone cancelled by user/);
   assert.match(gitImportServiceSource, /status: 'cancelled', vaultId: '', category: '', detail: '', guidance: '',\s*focusTarget: '', warning: ''/);

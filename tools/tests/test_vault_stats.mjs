@@ -30,7 +30,8 @@ assert.ok(start >= 0, '找不到 VaultStatsService 纯计算区起点');
 
 const code = transformSync(source.slice(start) +
   '\nmodule.exports = { countNonWhitespace, countsByDay, streakDaysOf, heatLevelOf,' +
-  ' heatWeeksOf, badgesOf, computeStatsModel, emptyStatsModel, VaultStatsService };',
+  ' heatWeeksOf, badgesOf, computeStatsModel, emptyStatsModel, todayDayIndexMondayZero,' +
+  ' VaultStatsService };',
 { loader: 'ts', format: 'cjs' }).code;
 const context = vm.createContext({
   module: { exports: {} },
@@ -40,7 +41,8 @@ const context = vm.createContext({
 vm.runInContext(code, context);
 const {
   countNonWhitespace, countsByDay, streakDaysOf, heatLevelOf,
-  heatWeeksOf, badgesOf, computeStatsModel, emptyStatsModel, VaultStatsService
+  heatWeeksOf, badgesOf, computeStatsModel, emptyStatsModel, todayDayIndexMondayZero,
+  VaultStatsService
 } = context.module.exports;
 
 /** 本地时区某天中午的 Date（避开日界附近的实现细节）。 */
@@ -75,6 +77,14 @@ test('countsByDay: 同日聚合、跨日分键、无效 mtime 跳过', () => {
   assert.equal(counts.size, 2); // 11-10 去重 + 11-08；NaN 不进集合
   const sum = [...counts.values()].reduce((a, b) => a + b, 0);
   assert.equal(sum, 3);
+});
+
+test('todayDayIndexMondayZero：周一 0 … 周日 6（getDay 口径平移）', () => {
+  // 2026-12-14 是周一、12-20 是周日，覆盖整周。
+  assert.equal(todayDayIndexMondayZero(day(2026, 11, 14)), 0);
+  assert.equal(todayDayIndexMondayZero(day(2026, 11, 15)), 1);
+  assert.equal(todayDayIndexMondayZero(day(2026, 11, 19)), 5);
+  assert.equal(todayDayIndexMondayZero(day(2026, 11, 20)), 6);
 });
 
 test('streakDaysOf: 今天有修改 → 从今天起算', () => {

@@ -21,9 +21,9 @@ function method(startMarker, endMarker) {
 const methodCode = transformSync(`
 class GitSyncBadgeHarness {
   ${method('  private async refreshGitAheadCommitCount(): Promise<void> {', '\n  private gitAheadBadgeLabel()')}
-  // 006d22e 拆出 ShareFlowPanel 后 Index 已无 openGitSyncPage，方法切片改用
-  // 后继方法 previewGitImportVaultId 作结束标记。
-  ${method('  private gitAheadBadgeLabel(): string {', '\n  private previewGitImportVaultId(')}
+  // 2026-12-15 起 previewGitImportVaultId 薄包装删除（直调 GitImportService），
+  // gitAheadBadgeLabel 切片的结束标记改为后继方法 importGitAndSwitch。
+  ${method('  private gitAheadBadgeLabel(): string {', '\n  private async importGitAndSwitch(')}
 }
 module.exports = GitSyncBadgeHarness;
 `, { loader: 'ts', format: 'cjs' }).code;
@@ -97,8 +97,9 @@ test('Git entry visibility does not gate remote-link sharing', () => {
   assert.doesNotMatch(source, /' 个待推送'/);
   assert.match(source, /this\.GitSyncButton\(\)/);
   assert.match(source, /const GIT_ENTRY_UI_ENABLED: boolean = true/);
-  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && this\.currentVaultIsGit\(\)\) \{\s*this\.GitAheadBadge\(\)/);
-  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && this\.currentVaultIsGit\(\)\) \{\s*this\.GitSyncButton\(\)/);
+  // 2026-12-15 起 currentVaultIsGit 薄包装下沉为 VaultRegistry.currentIsGitVault。
+  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitAheadBadge\(\)/);
+  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitSyncButton\(\)/);
   // openShareDialog（含分享范围与格式选项构建）已随分享域拆至 ShareFlowPanel
   const shareDialogStart = shareFlowSource.indexOf('  private async openShareDialog(scope: ShareLinkScope');
   const shareDialog = shareFlowSource.slice(shareDialogStart,

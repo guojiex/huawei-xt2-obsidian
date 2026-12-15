@@ -323,6 +323,11 @@ export function nextAchievementHint(badges: VaultStatsBadge[], streakDays: numbe
   return '下一个成就「' + badge.name + '」：' + badge.desc;
 }
 
+/** 今天的星期索引（周一 0 … 周日 6），用于圆点外圈与热力图 today 描边。 */
+export function todayDayIndexMondayZero(today: Date = new Date()): number {
+  return (today.getDay() + 6) % 7;
+}
+
 /**
  * v1.58 58.2 / 58.5：本周（最末一周）周一至周日是否有写作；未来日一律 false。
  * 热图 weeks 仍是 12 行 × 7 列（口径不变），这里只取最后一行给连写条 / 主视觉圆点。

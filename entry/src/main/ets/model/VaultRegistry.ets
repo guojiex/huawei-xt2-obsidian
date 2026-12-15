@@ -215,6 +215,12 @@ export class VaultRegistry implements SearchVaultRegistry {
     return this.findEntry(this.state.currentVaultId);
   }
 
+  /** 当前库是否为 Git 库（无当前库时返回 false）。 */
+  currentIsGitVault(): boolean {
+    const entry: VaultEntry | null = this.currentEntry();
+    return entry !== null && entry.type === 'git';
+  }
+
   /* ----------------------------------------------------------------------- */
   /* v1.5：库访问层（沙箱 / 外部授权目录的统一入口）                          */
   /* ----------------------------------------------------------------------- */

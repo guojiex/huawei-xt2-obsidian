@@ -519,3 +519,18 @@ test('v2.38 ensureVaultDirs：云库条目跳过沙箱补建，绝不在 filesDi
   assert.ok(mkdirs.some((p) => p === '/sandbox/vaults/sand'), '沙箱库仍正常补建');
   assert.ok(!mkdirs.some((p) => p.includes('cloudy')), '云库不得在沙箱根被补建');
 });
+
+test('currentIsGitVault：当前库是 git 才为 true，无当前库 / 本地库均 false', () => {
+  const { registry } = createRegistry();
+  registry.state.vaults.push({ id: 'local-1', vaultKey: 'k1', type: 'local', createdAt: 1 });
+  registry.state.vaults.push({ id: 'git-1', vaultKey: 'k2', type: 'git', createdAt: 2 });
+
+  registry.state.currentVaultId = 'local-1';
+  assert.equal(registry.currentIsGitVault(), false);
+
+  registry.state.currentVaultId = 'git-1';
+  assert.equal(registry.currentIsGitVault(), true);
+
+  registry.state.currentVaultId = 'missing';
+  assert.equal(registry.currentIsGitVault(), false);
+});
