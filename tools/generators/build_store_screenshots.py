@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 真机截图/ 排成带功能讲解的 AppGallery 当期横版上传集合。
+"""把 1.18.0 真机截图排成带功能讲解的 AppGallery 当期横版上传集合。
 
 用法（仓库根目录）：
     python tools/generators/build_store_screenshots.py            重新生成横版上传集合
@@ -18,12 +18,12 @@
 - 右侧视觉区：真机原图完整缩放居中，不裁画面；两侧同图模糊延展背景。
 - 三栏场景额外在截图上方加对位标注（文件树 / 编辑 / 预览等），
   让用户一眼看懂三折叠展开后的三栏分工；标注按栏宽比例对齐。
-- 11 张原图全部用上：51+52 并排、47+48 上下叠放，其余单图，共 10 张。
-- 第 10 张为六条功能要点收尾页，避免十张全是同一「截图 + 标签」版式。
+- 输入为 2026-12-16 的 XT2 API26 真机图：前 9 张各用一张完整横屏实拍，
+  第 10 张复用三栏工作区作模糊背景，以六条功能要点收尾。
 - 系统状态栏、底部提示与笔记正文按真机原样保留（用户确认无隐私顾虑）。
 
 边界：
-- 竖版海报可由 build_store_posters.py 生成；旧成品重跑时归档到 _中间素材/纯截图版/。
+- 竖版海报可由 build_store_posters.py 生成；旧成品重跑时归档到 _中间素材/上一版_2026-12-01/。
 - 仅用标准库 + 本机 Chrome（headless CDP），不引入 Pillow 等第三方依赖。
 - `--check` 只验规格不验画面；每次重跑后仍须目视确认文案无溢出、截图无遮挡。
 """
@@ -37,87 +37,85 @@ import time
 import build_store_posters as P
 
 OUT = P.OUT
-RAW = OUT / "真机截图"
+RAW = OUT / "真机截图_1.18.0"
 VERT_BACKUP = P.VERT_OUT
-PLAIN_BACKUP = OUT / "_中间素材" / "纯截图版"
+PLAIN_BACKUP = OUT / "_中间素材" / "上一版_2026-12-01"
 TMP = P.TMP
 W, H = P.LANDSCAPE_W, P.LANDSCAPE_H
 MAX_BYTES = P.MAX_BYTES[".jpg"]
 
 
 def raw(name):
-    """按序号后缀定位用户放入的真机截图，避免把完整微信文件名写死在配置里。"""
-    hits = sorted(RAW.glob("*_%s_130.jpg" % name))
-    if len(hits) != 1:
-        raise RuntimeError("真机截图 %s 匹配到 %d 个文件：%r" % (name, len(hits), hits))
-    return hits[0]
+    """按文件名定位从 `.local/real_marketing/sources/` 选入的真机截图。"""
+    hit = RAW / name
+    if not hit.is_file():
+        raise RuntimeError("真机截图不存在：%s" % hit)
+    return hit
 
 
 # columns = [(栏宽占比, 标注), ...]，与截图实际栏宽对齐；空列表 = 不标注
 ITEMS = [
-    dict(file="商店截图_01_折叠随手记.jpg", ids=["51", "52"], dark=False,
-         layout="pair-vertical", kicker="折叠态 · 单屏",
-         headline="折叠时<br><em>随手记下想法</em>",
-         sub="单屏专注当前笔记，浅色与深色按习惯切换；需要时再展开文件列表。",
-         tags=["单屏专注", "浅色 / 深色", "自动保存"], columns=[]),
-    dict(file="商店截图_02_三栏工作区.jpg", ids=["49"], dark=True,
+    dict(file="商店截图_01_三栏工作区.jpg", ids=["三栏工作区_真机.jpg"], dark=False,
          layout="single", kicker="展开态 · 三栏",
          headline="一屏三栏<br><em>各司其职</em>",
-         sub="左栏管目录，中栏写 Markdown，右栏实时看排版。查找、写作与校对不用来回切换。",
+         sub="左栏找笔记，中栏写 Markdown，右栏实时看排版。展开后，查找、写作与校对同屏完成，不必来回切换。",
          tags=["文件树", "Markdown 编辑", "实时预览"],
-         columns=[(25, "① 文件树 / 目录"), (37.5, "② Markdown 编辑"),
-                  (37.5, "③ 实时预览")]),
-    dict(file="商店截图_03_边写边看.jpg", ids=["54"], dark=True,
-         layout="single", kicker="展开态 · 编辑 / 预览",
-         headline="编辑与预览<br><em>左右随你换</em>",
-         sub="左栏目录常驻，中栏看反链与排版，右栏直接改正文；同一篇笔记也能一键切换编辑 / 预览。",
-         tags=["编辑 / 预览互换", "反链查看", "自动保存"],
-         columns=[(25, "① 文件树"), (37.5, "② 预览 / 反链"),
-                  (37.5, "③ Markdown 编辑")]),
-    dict(file="商店截图_04_双栏对照.jpg", ids=["50"], dark=False,
+         columns=[(26.5, "① 文件树 / 目录"), (32.5, "② Markdown 编辑"),
+                  (41, "③ 实时预览")]),
+    dict(file="商店截图_02_双栏对照.jpg", ids=["双栏两篇_真机.jpg"], dark=False,
          layout="single", kicker="展开态 · 双栏对照",
          headline="两篇并排<br><em>边读边写</em>",
-         sub="同时打开两篇笔记对照资料，左栏目录常驻，切换资料不用离开当前页。",
-         tags=["双栏对照", "目录常驻", "拖拽调栏"],
-         columns=[(25, "① 文件树"), (37.5, "② 笔记 A"),
-                  (37.5, "③ 笔记 B")]),
-    dict(file="商店截图_05_简单模式.jpg", ids=["53"], dark=False,
-         layout="single", kicker="写作模式",
-         headline="不熟悉语法<br><em>也能直接写</em>",
-         sub="简单模式直接在排版后的正文书写，工具栏点按插入格式；想掌控细节可切回专业模式。",
+         sub="一栏写《冬日散步》，一栏读《十二月手帖》。同时打开两篇不同笔记，边查资料边写，灵感不用等切换。",
+         tags=["双栏并排", "两篇笔记", "边读边写"],
+         columns=[(26.5, "① 文件树"), (32.5, "② 编辑《冬日散步》"),
+                  (41, "③ 预览《十二月手帖》")]),
+    dict(file="商店截图_03_专注模式.jpg", ids=["专注预览_真机.jpg"], dark=False,
+         layout="single", kicker="专注模式 · 阅读时刻",
+         headline="专注一屏<br><em>只读这一篇</em>",
+         sub="隐藏目录与参考栏，把整屏留给当前笔记。想回到双栏时，一点即可恢复原来的布局。",
+         tags=["专注模式", "全宽预览", "一键返回"], columns=[]),
+    dict(file="商店截图_04_简单模式.jpg", ids=["简单模式_双栏_真机.jpg"], dark=False,
+         layout="single", kicker="简单模式 · 排版所见即所得",
+         headline="不熟语法<br><em>也能直接写</em>",
+         sub="在排版后的正文里直接输入，标题、列表、待办和表格都能点按设置；想掌控细节时，再切到专业模式。",
          tags=["简单模式", "可视化编辑", "专业模式可切换"],
-         columns=[(25, "① 文件树"), (75, "② 编辑 / 预览")]),
-    dict(file="商店截图_06_快切与搜索.jpg", ids=["45"], dark=False,
-         layout="single", kicker="查找",
+         columns=[]),
+    dict(file="商店截图_05_快切与搜索.jpg", ids=["搜索_散步_真机.jpg"], dark=False,
+         layout="single", kicker="快切与搜索 · 查找",
          headline="找一篇笔记<br><em>不用记得在哪</em>",
-         sub="按文件名、路径或正文查找，当前库与全部库逐一切换，也能快切最近打开。",
-         tags=["当前库 / 全部库", "正文搜索", "快切"], columns=[]),
-    dict(file="商店截图_07_分享与导出.jpg", ids=["44"], dark=False,
-         layout="single", kicker="分享",
+         sub="按文件名、路径或正文查找，当前库与全部库随时切换；刚看过的笔记，也能从最近打开快速回到。",
+         tags=["文件名 / 正文", "当前库 / 全部库", "最近打开"], columns=[]),
+    dict(file="商店截图_06_分享与导出.jpg", ids=["分享与导出_真机.jpg"], dark=False,
+         layout="single", kicker="分享与导出 · 带走你的文字",
          headline="写完即分享<br><em>格式自己选</em>",
-         sub="把笔记生成排版长图、A4 竖版 PDF，或导出 Markdown / ZIP 与纯文本。",
+         sub="长图、A4 竖版 PDF、Markdown 或纯文本，按用途选格式；也能打包分享文件夹与整个知识库。",
          tags=["长图", "PDF", "Markdown / ZIP"], columns=[]),
-    dict(file="商店截图_08_写作统计.jpg", ids=["46"], dark=False,
-         layout="single", kicker="回顾",
+    dict(file="商店截图_07_写作统计.jpg", ids=["写作统计_真机.jpg"], dark=False,
+         layout="single", kicker="写作统计 · 回望积累",
          headline="看见自己<br><em>写下的积累</em>",
-         sub="按库汇总笔记数与总字数，用连续写作天数和近 12 周热力图回顾习惯，只在本机统计。",
+         sub="按库汇总笔记数与总字数，用连续写作天数和近 12 周热力图回顾习惯；数据只在本机统计。",
          tags=["写作统计", "热力图", "本机统计"], columns=[]),
-    dict(file="商店截图_09_笔记库管理.jpg", ids=["47", "48"], dark=False,
-         layout="pair-stack", kicker="整理",
+    dict(file="商店截图_08_笔记库管理.jpg", ids=["知识库管理_真机.jpg"], dark=False,
+         layout="single", kicker="笔记库管理 · 整理",
          headline="不同主题<br><em>各归各库</em>",
-         sub="新建空白知识库或关联已有目录，也能导入已有库；每个库在应用内独立管理。",
+         sub="新建空白知识库，或导入已有库与关联本地目录；每个库独立管理，按主题整理。",
          tags=["多知识库", "关联本地目录", "独立管理"], columns=[]),
-    dict(file="商店截图_10_功能总览.jpg", ids=["49"], dark=True,
-         layout="features", kicker="总览",
+    dict(file="商店截图_09_设置与关于.jpg", ids=["设置与关于_真机.jpg"], dark=False,
+         layout="single", kicker="设置与关于 · 个性化",
+         headline="顺手设置<br><em>按你的习惯</em>",
+         sub="显示主题、编辑模式、编辑器行号都在一处设置。简单模式轻松排版，专业模式掌控 Markdown 细节。",
+         tags=["浅色 / 深色", "简单 / 专业", "编辑器选项"], columns=[]),
+    dict(file="商店截图_10_功能总览.jpg", ids=["三栏工作区_真机.jpg"], dark=True,
+         layout="features", kicker="功能总览",
          headline="为三折叠<br><em>重新安排的笔记</em>",
-         sub="从随手记录到整理成库，一台设备完成。", tags=[], columns=[],
+         sub="从随手记录到整理成库，数据留在设备本地。", tags=[], columns=[],
          features=[
-             ("三栏工作区", "单屏记录，展开后目录、编辑与预览各占一栏"),
+             ("三栏工作区", "目录、Markdown 编辑与实时预览同屏"),
              ("双栏对照", "两篇笔记并排，或同一篇边写边预览"),
+             ("专注模式", "收起目录与参考栏，把屏幕留给当前笔记"),
              ("简单 / 专业双模式", "排版直写，或掌控 Markdown 细节"),
-             ("知识库整理", "多库、多级文件夹、双向链接、跨库搜索"),
+             ("知识库与搜索", "多库整理、双向链接，按文件名或正文查找"),
              ("多格式导出", "PDF、长图、Markdown 与 ZIP 打包"),
-             ("本地存储", "笔记留在设备，浅色深色按习惯调整"),
          ]),
 ]
 
@@ -145,7 +143,7 @@ body{width:1920px;height:1080px;overflow:hidden}
   letter-spacing:1px;position:relative;z-index:2}
 .headline em{font-style:normal;color:__ACCENT__}
 .sub{margin-top:30px;font-size:25px;line-height:1.75;color:__MUTED__;
-  position:relative;z-index:2}
+  position:relative;z-index:2;text-wrap:balance}
 .tags{margin-top:46px;display:flex;gap:14px;flex-wrap:wrap;position:relative;z-index:2}
 .tag{padding:14px 24px;border-radius:999px;font-size:21px;letter-spacing:.5px;
   background:__CHIP__;border:1px solid __CHIP_LINE__;color:__INK__}
@@ -274,11 +272,12 @@ def render(ws, html_path, out_path):
 
 
 def archive_old():
-    """根目录旧成品挪进 _中间素材/，保证上传集合只含本次生成的 10 张。"""
+    """首次换新素材时归档旧成品；之后的生成直接覆盖当前集合。
+
+    上传目录根只留当前 10 张；旧版归档保持第一次写入时的内容，不把中间重跑版本混进去。
+    """
     VERT_BACKUP.mkdir(parents=True, exist_ok=True)
-    PLAIN_BACKUP.mkdir(parents=True, exist_ok=True)
-    for pattern, target in (("商店海报_*.png", VERT_BACKUP),
-                            ("商店截图_*.jpg", PLAIN_BACKUP)):
+    for pattern, target in (("商店海报_*.png", VERT_BACKUP),):
         moved = 0
         for p in sorted(OUT.glob(pattern)):
             dst = target / p.name
@@ -288,6 +287,15 @@ def archive_old():
             moved += 1
         if moved:
             print("已归档 %d 张旧图到 %s" % (moved, target))
+    if any(PLAIN_BACKUP.glob("*.jpg")):
+        return
+    PLAIN_BACKUP.mkdir(parents=True, exist_ok=True)
+    moved = 0
+    for p in sorted(OUT.glob("商店截图_*.jpg")):
+        shutil.move(str(p), str(PLAIN_BACKUP / p.name))
+        moved += 1
+    if moved:
+        print("已归档 %d 张旧图到 %s" % (moved, PLAIN_BACKUP))
 
 
 def main():
@@ -306,7 +314,7 @@ def main():
     proc, ws = P.launch()
     try:
         for page, cfg in enumerate(ITEMS, 1):
-            paths = [raw(i) for i in cfg["ids"]]
+            paths = [raw(name) for name in cfg["ids"]]
             html = build_html(cfg, paths, icon_uri, page, len(ITEMS))
             tmp_html.write_text(html, encoding="utf-8")
             size = render(ws, tmp_html, OUT / cfg["file"])
