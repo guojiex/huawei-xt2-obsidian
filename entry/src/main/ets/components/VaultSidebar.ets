@@ -20,7 +20,7 @@ import { VaultStatsStreakChip } from './VaultStatsStreakChip';
 import { Icon } from '../common/Icons';
 import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { FocusRequest } from '../common/FocusRequest';
-import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
+import { Space, Radius, Shadow, FontSize, Size, Weight } from '../common/Tokens';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { ChapterEntry } from '../model/ChapterOutline';
 
@@ -189,13 +189,6 @@ export struct VaultSidebar {
 
   private chapterFocusId(chapter: ChapterEntry): string {
     return 'vault-chapter-' + this.chapterKey(chapter);
-  }
-
-  private chapterTitleText(): string {
-    if (this.currentFilePath.length === 0) {
-      return '未选择笔记 · 0 个章节';
-    }
-    return noteDisplayNameOfPath(this.currentFilePath) + ' · ' + this.chapters.length.toString() + ' 个章节';
   }
 
   /** 章节行字号（原型 .chapter-jump[data-level]）：1→--large、2→--body、3/4→--small、5/6→--caption。 */
@@ -645,127 +638,163 @@ export struct VaultSidebar {
           .accessibilityTextHint(this.currentVaultId.length > 0
             ? '打开当前知识库快切与全文搜索' : '暂无知识库')
 
-          // 文件 / 章节与当前文件视图操作共用一行；目录栏最窄时每个入口仍保留 48vp 热区。
-          Row() {
-            Column() {
-              Column() {
-                Text('文件')
-                  .fontSize(FontSize.body2)
-                  .fontWeight(this.sidebarTab === 'files' ? 600 : FontWeight.Normal)
-                  .fontColor(this.sidebarTab === 'files' ? $r('app.color.brand') : $r('app.color.text_secondary'))
-                  .textAlign(TextAlign.Center)
-                  .maxLines(1)
-              }
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-              Row()
-                .width(Space.s5)
-                .height(Space.s1 / 2)
+          // v2.64：三页签改为与「新建笔记 / 文件夹」同源的整宽胶囊分段。
+          // 外层 48vp 可点热区 + 内层 40vp 视觉胶囊；文件操作独立成行，页签宽度不随 tab 跳动。
+          Column() {
+            Row({ space: Space.s1 }) {
+              Row() {
+                Row() {
+                  Text('文件')
+                    .fontSize(FontSize.body2)
+                    .fontWeight(this.sidebarTab === 'files' ? Weight.semibold : Weight.medium)
+                    .fontColor(this.sidebarTab === 'files'
+                      ? $r('app.color.brand') : $r('app.color.text_secondary'))
+                    .textAlign(TextAlign.Center)
+                    .maxLines(1)
+                }
+                .width('100%')
+                .height(Space.s10)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
                 .borderRadius(Radius.full)
                 .backgroundColor(this.sidebarTab === 'files'
-                  ? $r('app.color.brand') : Color.Transparent)
-            }
-            .layoutWeight(1)
-            .height(Size.touch)
-            .alignItems(HorizontalAlign.Center)
-            .padding({ left: Space.s1, right: Space.s1 })
-            .focusable(true)
-            .onClick((): void => { this.onSidebarTabChange('files'); })
-
-            // v2.11 改稿二（211.3）：标签独立页签，与文件 / 章节同款选中视觉。
-            Column() {
-              Column() {
-                Text('标签')
-                  .fontSize(FontSize.body2)
-                  .fontWeight(this.sidebarTab === 'tags' ? 600 : FontWeight.Normal)
-                  .fontColor(this.sidebarTab === 'tags' ? $r('app.color.brand') : $r('app.color.text_secondary'))
-                  .textAlign(TextAlign.Center)
-                  .maxLines(1)
+                  ? $r('app.color.bg_card') : Color.Transparent)
+                .shadow({
+                  radius: this.sidebarTab === 'files' ? Shadow.floatBlur : 0,
+                  color: $r('app.color.float_shadow'),
+                  offsetX: 0,
+                  offsetY: this.sidebarTab === 'files' ? Space.s2 : 0
+                })
               }
               .layoutWeight(1)
+              .height(Size.touch)
               .justifyContent(FlexAlign.Center)
-              Row()
-                .width(Space.s5)
-                .height(Space.s1 / 2)
+              .alignItems(VerticalAlign.Center)
+              .focusable(true)
+              .onClick((): void => { this.onSidebarTabChange('files'); })
+              .accessibilityText('文件' + (this.sidebarTab === 'files' ? '，已选中' : ''))
+
+              // v2.11 改稿二（211.3）：标签独立页签，与文件 / 章节同款选中视觉。
+              Row() {
+                Row() {
+                  Text('标签')
+                    .fontSize(FontSize.body2)
+                    .fontWeight(this.sidebarTab === 'tags' ? Weight.semibold : Weight.medium)
+                    .fontColor(this.sidebarTab === 'tags'
+                      ? $r('app.color.brand') : $r('app.color.text_secondary'))
+                    .textAlign(TextAlign.Center)
+                    .maxLines(1)
+                }
+                .width('100%')
+                .height(Space.s10)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
                 .borderRadius(Radius.full)
                 .backgroundColor(this.sidebarTab === 'tags'
-                  ? $r('app.color.brand') : Color.Transparent)
-            }
-            .layoutWeight(1)
-            .height(Size.touch)
-            .alignItems(HorizontalAlign.Center)
-            .padding({ left: Space.s1, right: Space.s1 })
-            .focusable(true)
-            .onClick((): void => { this.onSidebarTabChange('tags'); })
-
-            Column() {
-              Column() {
-                Text('章节')
-                  .fontSize(FontSize.body2)
-                  .fontWeight(this.sidebarTab === 'chapters' ? 600 : FontWeight.Normal)
-                  .fontColor(this.sidebarTab === 'chapters' ? $r('app.color.brand') : $r('app.color.text_secondary'))
-                  .textAlign(TextAlign.Center)
-                  .maxLines(1)
+                  ? $r('app.color.bg_card') : Color.Transparent)
+                .shadow({
+                  radius: this.sidebarTab === 'tags' ? Shadow.floatBlur : 0,
+                  color: $r('app.color.float_shadow'),
+                  offsetX: 0,
+                  offsetY: this.sidebarTab === 'tags' ? Space.s2 : 0
+                })
               }
               .layoutWeight(1)
+              .height(Size.touch)
               .justifyContent(FlexAlign.Center)
-              Row()
-                .width(Space.s5)
-                .height(Space.s1 / 2)
+              .alignItems(VerticalAlign.Center)
+              .focusable(true)
+              .onClick((): void => { this.onSidebarTabChange('tags'); })
+              .accessibilityText('标签' + (this.sidebarTab === 'tags' ? '，已选中' : ''))
+
+              Row() {
+                Row() {
+                  Text('章节')
+                    .fontSize(FontSize.body2)
+                    .fontWeight(this.sidebarTab === 'chapters' ? Weight.semibold : Weight.medium)
+                    .fontColor(this.sidebarTab === 'chapters'
+                      ? $r('app.color.brand') : $r('app.color.text_secondary'))
+                    .textAlign(TextAlign.Center)
+                    .maxLines(1)
+                }
+                .width('100%')
+                .height(Space.s10)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
                 .borderRadius(Radius.full)
                 .backgroundColor(this.sidebarTab === 'chapters'
-                  ? $r('app.color.brand') : Color.Transparent)
+                  ? $r('app.color.bg_card') : Color.Transparent)
+                .shadow({
+                  radius: this.sidebarTab === 'chapters' ? Shadow.floatBlur : 0,
+                  color: $r('app.color.float_shadow'),
+                  offsetX: 0,
+                  offsetY: this.sidebarTab === 'chapters' ? Space.s2 : 0
+                })
+              }
+              .layoutWeight(1)
+              .height(Size.touch)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .focusable(true)
+              .onClick((): void => { this.onSidebarTabChange('chapters'); })
+              .accessibilityText('章节' + (this.sidebarTab === 'chapters' ? '，已选中' : ''))
             }
-            .layoutWeight(1)
-            .height(Size.touch)
-            .alignItems(HorizontalAlign.Center)
-            .padding({ left: Space.s1, right: Space.s1 })
-            .focusable(true)
-            .onClick((): void => { this.onSidebarTabChange('chapters'); })
+            .width('100%')
+            .padding(Space.s1)
+            .borderRadius(Radius.full)
+            .backgroundColor($r('app.color.bg_page'))
 
             if (this.sidebarTab === 'files') {
-              // v1.49：排序切换入口保留在文件操作区。
-              Row() {
-                Icon('sort', Size.treeIcon, $r('app.color.text_secondary'))
-              }
-              .height(Size.touch)
-              .width(Size.touch)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(VerticalAlign.Center)
-              .borderRadius(Radius.icon)
-              .id('vault-sidebar-sort')
-              .onClick((): void => { this.sortMenuOpen = !this.sortMenuOpen; })
-              .accessibilityText('排序方式，当前' + this.sortModeLabel())
-              .bindPopup(this.sortMenuOpen, {
-                builder: this.SortMenu(),
-                placement: Placement.BottomLeft,
-                enableArrow: false,
-                offset: { x: 0, y: Space.s1 },
-                mask: false,
-                autoCancel: true,
-                popupColor: Color.Transparent,
-                onWillDismiss: (action: DismissPopupAction): void => {
-                  action.dismiss();
-                  this.sortMenuOpen = false;
+              // 文件操作独立成行：页签永远等分整宽，不因当前页签有无操作按钮而跳宽。
+              Row({ space: Space.s1 }) {
+                // v1.49：排序切换入口保留在文件操作区。
+                Row() {
+                  Icon('sort', Size.treeIcon, $r('app.color.text_secondary'))
                 }
-              })
-              Row() {
-                Icon('plus', Size.treeIcon, $r('app.color.text_secondary'))
+                .height(Size.touch)
+                .width(Size.touch)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .borderRadius(Radius.icon)
+                .id('vault-sidebar-sort')
+                .onClick((): void => { this.sortMenuOpen = !this.sortMenuOpen; })
+                .accessibilityText('排序方式，当前' + this.sortModeLabel())
+                .bindPopup(this.sortMenuOpen, {
+                  builder: this.SortMenu(),
+                  placement: Placement.BottomLeft,
+                  enableArrow: false,
+                  offset: { x: 0, y: Space.s1 },
+                  mask: false,
+                  autoCancel: true,
+                  popupColor: Color.Transparent,
+                  onWillDismiss: (action: DismissPopupAction): void => {
+                    action.dismiss();
+                    this.sortMenuOpen = false;
+                  }
+                })
+                Row() {
+                  Icon('plus', Size.treeIcon, $r('app.color.text_secondary'))
+                }
+                .height(Size.touch)
+                .width(Size.touch)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .borderRadius(Radius.icon)
+                .id('vault-sidebar-new-note')
+                .onClick(() => {
+                  this.onCreateNote();
+                })
+                .accessibilityText('新建笔记')
               }
+              .width('100%')
               .height(Size.touch)
-              .width(Size.touch)
-              .justifyContent(FlexAlign.Center)
+              .justifyContent(FlexAlign.End)
               .alignItems(VerticalAlign.Center)
-              .borderRadius(Radius.icon)
-              .id('vault-sidebar-new-note')
-              .onClick(() => {
-                this.onCreateNote();
-              })
-              .accessibilityText('新建笔记')
+              .padding({ right: Space.s1 })
             }
           }
           .width('100%')
-          .padding({ left: Space.s1, right: Space.s1 })
+          .padding({ bottom: Space.s2 })
           .border({ width: { bottom: 1 }, color: $r('app.color.line') })
         }
         }
@@ -833,12 +862,36 @@ export struct VaultSidebar {
             }
           })
 
+          // v2.64：章节面板重排 —— 笔记名 + 计数胶囊 → 留白内的层级列表 → 居中空态。
           Column() {
-            Text(this.chapterTitleText())
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.text_primary'))
-              .width('100%')
-              .padding({ left: Space.s3, right: Space.s3, top: Space.s4, bottom: Space.s2 })
+            Row({ space: Space.s2 }) {
+              Text(this.currentFilePath.length > 0
+                ? noteDisplayNameOfPath(this.currentFilePath) : '未选择笔记')
+                .fontSize(FontSize.body1)
+                .fontWeight(Weight.semibold)
+                .fontColor($r('app.color.text_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1)
+              Row() {
+                Text(this.chapters.length.toString() + ' 个章节')
+                  .fontSize(FontSize.caption)
+                  .fontWeight(Weight.medium)
+                  .fontColor(this.chapters.length > 0
+                    ? $r('app.color.brand') : $r('app.color.text_tertiary'))
+                  .maxLines(1)
+              }
+              .height(Space.s5)
+              .padding({ left: Space.s2, right: Space.s2 })
+              .justifyContent(FlexAlign.Center)
+              .alignItems(VerticalAlign.Center)
+              .borderRadius(Radius.full)
+              .backgroundColor(this.chapters.length > 0
+                ? $r('app.color.brand_bg') : $r('app.color.bg_secondary'))
+            }
+            .width('100%')
+            .padding({ left: Space.s2, right: Space.s2, top: Space.s4, bottom: Space.s3 })
+            .alignItems(VerticalAlign.Center)
             if (this.chapters.length > 0) {
               List() {
                 ForEach(this.visibleChapterEntries(), (chapter: ChapterEntry) => {
@@ -858,8 +911,17 @@ export struct VaultSidebar {
                         .accessibilityText((this.isChapterCollapsed(chapter) ? '展开' : '折叠') +
                           '章节：' + chapter.title)
                       } else {
-                        Column()
-                          .width(Space.s8)
+                        Row() {
+                          Row()
+                            .width(Space.s1)
+                            .height(Space.s1)
+                            .borderRadius(Radius.full)
+                            .backgroundColor($r('app.color.line_strong'))
+                        }
+                        .width(Space.s8)
+                        .alignSelf(ItemAlign.Stretch)
+                        .justifyContent(FlexAlign.Center)
+                        .alignItems(VerticalAlign.Center)
                       }
                       Text(chapter.title)
                         .fontSize(this.chapterFontSize(chapter.level))
@@ -879,12 +941,13 @@ export struct VaultSidebar {
                         .onClick((): void => { this.onSelectChapter(chapter.index); })
                     }
                     .width('100%')
-                    .padding({ left: this.chapterDepth(chapter.index) * Space.s4 })
+                    .padding({ left: this.chapterDepth(chapter.index) * Space.s3 })
                     .backgroundColor(chapter.index === this.selectedChapterIndex
                       ? $r('app.color.brand_bg') : Color.Transparent)
                     .borderRadius(Radius.control)
                   }
                   .width('100%')
+                  .margin({ top: chapter.index > 0 && chapter.level === 1 ? Space.s2 : 0 })
                 }, (chapter: ChapterEntry): string => {
                   const foldState: string = this.hasChapterChildren(chapter.index)
                     ? (this.isChapterCollapsed(chapter) ? 'collapsed' : 'expanded') : 'leaf';
@@ -898,22 +961,40 @@ export struct VaultSidebar {
               .padding({ bottom: this.chaptersBottomClearanceVp() })
               .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
             } else {
-              Column() {
+              Column({ space: Space.s3 }) {
+                Row() {
+                  Icon('note', Space.s6, $r('app.color.brand'))
+                }
+                .width(Space.s12)
+                .height(Space.s12)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .borderRadius(Radius.full)
+                .backgroundColor($r('app.color.brand_bg'))
+
+                Text(this.currentFilePath.length > 0 ? '还没有章节' : '先打开一篇笔记')
+                  .fontSize(FontSize.body2)
+                  .fontWeight(Weight.semibold)
+                  .fontColor($r('app.color.text_primary'))
+                  .textAlign(TextAlign.Center)
                 Text(this.currentFilePath.length > 0
-                  ? '这篇笔记还没有标题。编辑时插入标题，即可在这里导航。'
-                  : '先打开一篇笔记')
+                  ? '在正文中添加标题，就能在这里快速跳转。'
+                  : '打开后，这里会列出笔记的章节目录。')
                   .fontSize(FontSize.body2)
                   .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding(Space.s3)
+                  .textAlign(TextAlign.Center)
+                  .lineHeight(FontSize.body2 * 1.6)
               }
-                .width('100%')
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
+              .width('100%')
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.Center)
+              .alignItems(HorizontalAlign.Center)
+              .padding({ bottom: Space.s16 })
             }
           }
           .width('100%')
           .height('100%')
+          .padding({ left: Space.s4, right: Space.s4 })
           .visibility(!this.referenceOnly && this.sidebarTab === 'chapters' ? Visibility.Visible : Visibility.Hidden)
         }
         .layoutWeight(1)

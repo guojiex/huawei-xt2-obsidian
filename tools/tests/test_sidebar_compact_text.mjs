@@ -29,21 +29,31 @@ test('tree help shows one compact line with the complete hover and screen-reader
   assert.match(prototype, /<div class="tree-help" id="treeHelp" title="左滑文件可操作；长按拖动笔记或文件夹移动，拖笔记到任一栏打开">左滑操作 · 拖动移动或打开<\/div>/);
 });
 
-test('sidebar toolbar centers tab labels and sizes nav icons per the v2 prototype', () => {
-  // 文件 / 章节 tab：标签在 48vp（--touch）行内垂直居中，20x2 指示条钉在行底（v2 .sidebar-tabs button + ::after）。
-  for (const label of ['文件', '章节']) {
+test('sidebar tabs use the v2.64 full-width capsule segmented control; file actions own a second row', () => {
+  // v2.64：三段都是「外层 48vp 热区 + 内层 40vp 视觉胶囊」，文字态由 semibold/medium 与 brand/text_secondary 区分。
+  for (const label of ['文件', '标签', '章节']) {
     assert.match(vaultSidebar, new RegExp(
-      `Text\\('${label}'\\)[\\s\\S]*?\\.maxLines\\(1\\)\\s*\\}\\s*\\.layoutWeight\\(1\\)\\s*\\.justifyContent\\(FlexAlign\\.Center\\)`));
+      `Text\\('${label}'\\)[\\s\\S]*?Weight\\.semibold[\\s\\S]*?Weight\\.medium[\\s\\S]*?app\\.color\\.text_secondary[\\s\\S]*?textAlign\\(TextAlign\\.Center\\)`));
   }
-  assert.doesNotMatch(vaultSidebar, /justifyContent\(FlexAlign\.End\)/);
-  assert.match(vaultSidebar, /\.width\(Space\.s5\)\s*\.height\(Space\.s1 \/ 2\)\s*\.borderRadius\(Radius\.full\)/);
-  // 排序 / 新建按钮：与 .nav-icon svg 的 --tree-icon(18) 同档同色（--muted → text_secondary），不再一个 16 一个 18。
+  for (const token of ['bg_card', 'float_shadow', 'bg_page', 'text_secondary', 'Radius.full', 'Shadow.floatBlur', 'Space.s10']) {
+    assert.ok(vaultSidebar.includes(token), `v2.64 页签缺 ${token}`);
+  }
+  assert.doesNotMatch(vaultSidebar, /\.width\(Space\.s5\)\s*\.height\(Space\.s1 \/ 2\)/, '旧 20x2 下划线指示条必须移除');
+  assert.match(vaultSidebar, /\.padding\(Space\.s1\)\s*\.borderRadius\(Radius\.full\)\s*\.backgroundColor\(\$r\('app\.color\.bg_page'\)\)/);
+  // 排序 / 新建按钮：与 .nav-icon svg 的 --tree-icon(18) 同档同色（--muted → text_secondary），移到页签下方独立操作行。
   assert.match(vaultSidebar, /Icon\('sort', Size\.treeIcon, \$r\('app\.color\.text_secondary'\)\)/);
   assert.match(vaultSidebar, /Icon\('plus', Size\.treeIcon, \$r\('app\.color\.text_secondary'\)\)/);
   assert.doesNotMatch(vaultSidebar, /Icon\('plus', 16,/);
-  // 设计真源：.nav-icon svg 尺寸取 --tree-icon；tab 指示条 20x2 钉底居中。
+  assert.match(vaultSidebar, /\.justifyContent\(FlexAlign\.End\)\s*\.alignItems\(VerticalAlign\.Center\)\s*\.padding\(\{ right: Space\.s1 \}\)/);
+  // 原型同步：整宽轨道 + ::before 内胶囊取代旧 ::after 下划线，文件操作行在轨道下靠右。
+  assert.match(prototype, /\.sidebar-tabs\{display:flex;align-items:stretch;gap:var\(--s1\);flex:none;padding:var\(--s1\);border-radius:var\(--pill\);background:var\(--outer\)\}/);
+  assert.doesNotMatch(prototype, /\.sidebar-tabs button::after\{/);
+  assert.match(prototype, /\.sidebar-tabs button::before\{[^}]*height:var\(--s10\)[^}]*background:var\(--paper\);box-shadow:var\(--float-shadow\)/);
+  assert.match(prototype, /\.sidebar-tabs button\[aria-pressed=true\]::before\{opacity:1\}/);
+  assert.match(prototype, /\.sidebar-toolbar\{display:flex;flex-direction:column;align-items:stretch;flex:none;padding-bottom:var\(--s2\);border-bottom:var\(--stroke\) solid var\(--line\);margin-bottom:var\(--s2\)\}/);
+  assert.match(prototype, /\.sidebar-file-actions\{display:flex;align-items:center;justify-content:flex-end;gap:var\(--s1\);flex:none;min-height:var\(--touch\);padding-right:var\(--s1\)\}/);
+  // 设计真源：.nav-icon svg 尺寸取 --tree-icon。
   assert.match(prototype, /\.nav-icon svg\{width:var\(--tree-icon\);height:var\(--tree-icon\)/);
-  assert.match(prototype, /\.sidebar-tabs button::after\{[^}]*bottom:calc\(-1 \* var\(--stroke\)\);left:50%;width:var\(--s5\);height:var\(--focus\)/);
 });
 
 test('v1.67 67.4（v2.27 撤销模板/今日笔记后）：文件/章节页签操作行——排序、新建只在文件页签内，章节视图全隐藏', () => {
@@ -65,7 +75,8 @@ test('v1.67 67.4（v2.27 撤销模板/今日笔记后）：文件/章节页签�
     assert.equal(second, -1, `${id} 只允许出现一次（文件页签门控内），章节视图不得渲染`);
   }
   // 触控热区不缩水：两个操作都保持 Size.touch 见方热区（67.4 验收点）。
-  const actionBlock = vaultSidebar.slice(gateStart, plusPos + 200);
+  const actionBlock = vaultSidebar.slice(gateStart, plusPos + 600);
   const touchHeights = actionBlock.match(/\.height\(Size\.touch\)/g) ?? [];
   assert.ok(touchHeights.length >= 2, `文件操作行至少 2 个 Size.touch 热区，实际 ${touchHeights.length}`);
+  assert.ok(actionBlock.includes('justifyContent(FlexAlign.End)'), '文件操作行在页签下方独立成行并靠右');
 });
