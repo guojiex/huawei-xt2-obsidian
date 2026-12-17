@@ -66,6 +66,8 @@ import {
 } from '../components/NoteDialogs';
 import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
 import { NoteHistoryEntry, NoteHistorySaveResult, NoteHistoryService } from '../model/NoteHistoryService';
+import { NoteLintDialog } from '../components/NoteLintDialog';
+import { NoteLint, NoteLintReport } from '../model/NoteLint';
 import { QuickSwitcher } from '../components/QuickSwitcher';
 import { TrashService, UndoSnap, TrashItem, PurgeAllOutcome } from '../model/TrashService';
 import { RecentOpenStore } from '../model/RecentOpenStore';
@@ -913,6 +915,11 @@ struct Index {
   private noteHistoryCompareBase: string = '';
   /** 快照正文缓存（避免「与当前一致」逐行渲染反复读同一文件）。 */
   private noteHistorySnapshotCache: Map<string, string> = new Map();
+  /** 格式检查弹窗 controller（v2.65 65.3）：打开时锁定库 / 路径 / 所在栏。 */
+  private noteLintCtl: CustomDialogController | null = null;
+  private noteLintVaultId: string = '';
+  private noteLintRelPath: string = '';
+  private noteLintPane: string = '';
   /** 重命名 / 移动对话框 controller（1.6 左滑操作条） */
   private renamePathCtl: CustomDialogController | null = null;
   private movePathCtl: CustomDialogController | null = null;
@@ -9126,6 +9133,62 @@ struct Index {
     this.noteHistoryCtl.open();
   }
 
+  // ===== v2.65 格式检查（lint，按需）：弹窗接线 =====
+
+  /**
+   * 打开格式检查弹窗（v2.65 65.3）：入口在「⋯」菜单，目标 = 指定栏当前笔记。
+   * 打开时锁定库 / 路径 / 所在栏（弹窗存活期间切换笔记不影响已打开的检查目标）。
+   */
+  private openNoteLintDialog(pane: string): void {
+    const vaultId: string = this.currentVaultId;
+    const relPath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return;
+    }
+    this.noteLintVaultId = vaultId;
+    this.noteLintRelPath = relPath;
+    this.noteLintPane = pane;
+    this.noteLintCtl = new CustomDialogController({
+      builder: NoteLintDialog({
+        noteName: noteDisplayNameOfPath(relPath),
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        loadReport: (): Promise<NoteLintReport> => this.buildNoteLintReport(),
+        notifyFailure: (message: string): void => {
+          promptAction.showToast({ message: message });
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
+    });
+    this.noteLintCtl.open();
+  }
+
+  /**
+   * 格式检查内容源：所在栏仍显示锁定笔记且编辑器 bridge 就绪 → 取编辑器当前内容（含未保存修改）；
+   * 否则读盘兜底。只读扫描，不写任何文件（硬约束 15 只读不涉及写入）。
+   */
+  private async buildNoteLintReport(): Promise<NoteLintReport> {
+    const vaultId: string = this.noteLintVaultId;
+    const relPath: string = this.noteLintRelPath;
+    const pane: string = this.noteLintPane;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      throw new Error('note lint target missing');
+    }
+    const bridge: EditorBridge = this.editorBridgeForPane(pane);
+    const panePath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    let content: string = '';
+    if (bridge.ready && panePath === relPath && this.currentVaultId === vaultId) {
+      content = await bridge.getContent();
+    } else {
+      content = NoteService.readNote(VaultRegistry.get(), vaultId, relPath);
+    }
+    const access: VaultAccess = VaultRegistry.get().accessFor(vaultId);
+    return NoteLint.scan(content, relPath, (vaultPath: string): boolean => access.exists(vaultPath));
+  }
+
   /** 弹窗列表数据源：刷新「与当前一致」比对基线后读历史列表（倒序）。 */
   private reloadNoteHistoryEntries(): NoteHistoryEntry[] {
     if (this.noteHistoryVaultId.length === 0 || this.noteHistoryRelPath.length === 0) {
@@ -10392,6 +10455,10 @@ struct Index {
       this.PaneMoreMenuItem(pane, 'noteHistory', 'archive', '版本历史', (): void => {
         this.openNoteHistoryDialog(pane);
       })
+      // v2.65 65.3：Markdown 格式检查（按需只读，位于「版本历史」之后）。
+      this.PaneMoreMenuItem(pane, 'noteLint', 'task', '格式检查', (): void => {
+        this.openNoteLintDialog(pane);
+      })
     }
     .width(Space.s16 * 4.25)
     .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
@@ -11294,6 +11361,11 @@ struct Index {
       this.MobileMoreMenuItem('noteHistory', 'archive', '版本历史',
         this.activeFilePath().length > 0, (): void => {
           this.openNoteHistoryDialog(this.activeNotePane());
+        })
+      // v2.65 65.3：Markdown 格式检查（按需只读，位于「版本历史」之后）。
+      this.MobileMoreMenuItem('noteLint', 'task', '格式检查',
+        this.activeFilePath().length > 0, (): void => {
+          this.openNoteLintDialog(this.activeNotePane());
         })
       if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.activeFilePath().length > 0) {
@@ -12808,4 +12880,3 @@ struct Index {
     }
   }
 }
-
