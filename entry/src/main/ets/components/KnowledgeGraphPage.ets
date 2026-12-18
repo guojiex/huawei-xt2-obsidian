@@ -80,6 +80,8 @@ export struct KnowledgeGraphPage {
   @State private allLabels: boolean = false;
   /** v2.13 验收反馈（2026-12-05）：默认外观跟随系统主题——深色→星图，浅色→简洁；「星图」开关仍可手动切换。 */
   @State private cosmos: boolean = AppStorage.get<string>('appTheme') === 'dark';
+  /** v2.67：系统明暗或用户显示主题变化时，已挂载的图谱即时重算配色。 */
+  @StorageProp('appTheme') @Watch('onAppThemeChanged') private appTheme: string = 'light';
   @State private hiddenFolders: string[] = [];
   @State private searchQuery: string = '';
   @State private selectedPath: string = '';
@@ -1032,6 +1034,16 @@ export struct KnowledgeGraphPage {
       this.bgDirty = true;
       this.applyFilters(false);
     }
+  }
+
+  private onAppThemeChanged(): void {
+    const nextCosmos: boolean = this.appTheme === 'dark';
+    if (nextCosmos === this.cosmos) {
+      return;
+    }
+    this.cosmos = nextCosmos;
+    this.bgDirty = true;
+    this.applyFilters(false);
   }
 
   private toggleFolder(folder: string): void {

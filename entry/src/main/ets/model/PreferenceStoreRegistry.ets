@@ -18,6 +18,7 @@
  * 绝不进备份，见 ApplicationBackupService 的 LEGACY_GIT_PREFERENCES）。
  */
 import { AgentConfigStore } from './AgentConfigStore';
+import { AppThemePreferenceStore } from './AppThemePreferenceStore';
 import { AppUpdateCheckStore } from './AppUpdateCheck';
 import { CloudFeaturePreferenceStore } from './CloudFeaturePreferenceStore';
 import { EditorPreferenceStore } from './EditorPreferenceStore';
@@ -41,6 +42,7 @@ export const PREFERENCE_STORE_NAMES: string[] = [
   RecentOpenStore.PREF_NAME,
   WorkspaceSessionStore.PREF_NAME,
   ScreenSaverPreferenceStore.PREF_NAME,
+  AppThemePreferenceStore.PREF_NAME,
   ShareImagePreferenceStore.PREF_NAME,
   VaultStatsPreferenceStore.PREF_NAME,
   CloudFeaturePreferenceStore.PREF_NAME,

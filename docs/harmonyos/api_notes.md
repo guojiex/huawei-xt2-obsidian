@@ -3741,3 +3741,12 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 | 跨端接续 | `@ohos.app.ability.UIAbility.d.ts` `onContinue` | ≤26 | ❓ 未核 | ❓ 后置 |
 | 右键 / 长按上下文菜单 | `common.d.ts:14953` `bindContextMenu` | 26.0.0 | 无 | ✅ 可用于鼠标右键菜单（AY1 已核语义） |
 | UI Design Kit 组件 | `@hms.hds.HdsSnackBar` / `HdsActionBar`（@since 6.0.0(20)）、`hdsMaterial`（@since 6.1.0(23)） | ≤26 | 无 | ✅ 存在；本仓仍自绘（J-1 风格结论不变） |
+
+## BA 组：外观主题三态的真实系统明暗源（2026-12-18，v2.67 实现中核实）
+
+### BA1 ✅ `uiAppearance.getDarkMode()`：独立的系统深浅色查询（@since 20，无权限）
+
+- 本机 API 26 SDK 的 `ets/api/@ohos.uiAppearance.d.ts:28-71` 声明 `uiAppearance.DarkMode`（`ALWAYS_DARK = 0`、`ALWAYS_LIGHT = 1`）与 `getDarkMode(): DarkMode`，均为 `@since 20`；文件内无 `@permission` 标注（API 19 及以前的系统接口限制已不适用于当前 API 26 下限）。`@kit.ArkUI.d.ts` 确实导出 `uiAppearance`，导入方式 `import { uiAppearance } from '@kit.ArkUI';`。
+- 本机 d.ts 注释为「Obtains the current system dark mode configuration」；官方 API 参考（2026-12 版）标注 Phone 20+ / Tablet 20+ / PC 2in1 20+，返回值是「系统当前的深色模式配置」，错误码 500001 为内部错误。来源：[`@ohos.uiAppearance`](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-uiappearance)、[OpenHarmony API 声明](https://github.com/openharmony-rs/openharmony-docs/blob/e42bd18a89ff75e48e3effdf3d58748376c2caec/zh-cn/application-dev/reference/apis-arkui/js-apis-uiappearance.md)。
+- ✅ 工程结论：`AppTheme.readSystemAppTheme(fallback)` 统一从该接口读取真实系统明暗；`setColorMode` 会带应用级覆盖，不能把 `context.config.colorMode` / 回调参数当作唯一真源。首帧前、回前台、系统回调、设置切换与只读 Markdown 入口都用该接口；异常时退回已有系统追踪值（再退 `context.config.colorMode`，最后回 `light`），读取失败不阻断启动。
+- ⚠️ SDK 声明 / 官方文档核对，不等于 API 26 设备实测：XT2 上 `setColorMode` 固定浅/深色后 `getDarkMode()` 是否仍返回真实系统配置、以及 `onSystemConfigurationUpdated` 在该状态下的回调行为，待真机主题切换回归回填。P1 的 API 24 下限记述保留作历史；本工程现行下限为 API 26。

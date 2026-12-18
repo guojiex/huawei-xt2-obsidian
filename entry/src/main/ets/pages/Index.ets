@@ -128,6 +128,17 @@ import {
 } from '../model/FormatDockPolicy';
 import { VaultStatsPreferenceStore } from '../model/VaultStatsPreferenceStore';
 import { ScreenSaverPreferenceStore } from '../model/ScreenSaverPreferenceStore';
+import { AppThemePreferenceStore } from '../model/AppThemePreferenceStore';
+import {
+  APP_SYSTEM_THEME_STORAGE_KEY,
+  APP_THEME_MODE_STORAGE_KEY,
+  AppTheme,
+  AppThemeMode,
+  colorModeForAppThemeMode,
+  normalizeAppThemeMode,
+  readSystemAppTheme,
+  resolveAppThemeForMode
+} from '../common/AppTheme';
 import { XiaoyiEntryPreferenceStore } from '../model/XiaoyiEntryPreferenceStore';
 import { DEFAULT_EDITOR_EXPERIENCE, EditorExperienceMode } from '../model/EditorExperiencePolicy';
 import { EditorExperienceStore } from '../model/EditorExperienceStore';
@@ -599,6 +610,7 @@ struct Index {
   private editorPreferenceStore: EditorPreferenceStore | null = null;
   private vaultStatsPreferenceStore: VaultStatsPreferenceStore | null = null;
   private screenSaverPreferenceStore: ScreenSaverPreferenceStore | null = null;
+  private appThemePreferenceStore: AppThemePreferenceStore | null = null;
   private xiaoyiEntryPreferenceStore: XiaoyiEntryPreferenceStore | null = null;
   /** P5：三家非关键 preferences 的空闲加载定时器，-1 表示无在途任务。 */
   private deferredPreferenceTimer: number = -1;
@@ -662,6 +674,8 @@ struct Index {
   @State statsEnabled: boolean = false;
   /** v1.65 65.5：名言轮换间隔（应用级偏好，0 = 不轮换）。 */
   @State screenSaverIntervalMs: number = ScreenSaver.defaultIntervalMs;
+  /** v2.67：显示主题三态（跟随系统 / 浅色 / 深色），默认跟随系统。 */
+  @State appThemeMode: AppThemeMode = 'system';
   @State followPreviewEnabled: boolean = true;
   @State experienceMode: EditorExperienceMode = DEFAULT_EDITOR_EXPERIENCE;
   /**
@@ -990,6 +1004,10 @@ struct Index {
     // P5：vaultStats / screenSaver 两家的打开 + 读取已并入 scheduleDeferredPreferenceLoad()。
     this.ensureEditorExperienceStore();
     this.experienceMode = (this.editorExperienceStore as EditorExperienceStore).load();
+    // v2.67：显示主题需在首帧前就位（不等延迟偏好）；EntryAbility 已负责发布有效主题与 setColorMode。
+    this.ensureAppThemePreferenceStore();
+    this.appThemeMode = (this.appThemePreferenceStore as AppThemePreferenceStore).load();
+    AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, this.appThemeMode);
     this.synchronizePreviewFollowContext();
     this.ensureRecentOpenStore();
     this.refreshRecentOpenPaths();
@@ -1426,6 +1444,62 @@ struct Index {
   private ensureScreenSaverPreferenceStore(): void {
     if (this.screenSaverPreferenceStore === null) {
       this.screenSaverPreferenceStore = new ScreenSaverPreferenceStore(VaultRegistry.get().abilityContext());
+    }
+  }
+
+  private ensureAppThemePreferenceStore(): void {
+    if (this.appThemePreferenceStore === null) {
+      this.appThemePreferenceStore = new AppThemePreferenceStore(VaultRegistry.get().abilityContext());
+    }
+  }
+
+  /** 读取系统真实明暗（api_notes BA1）；外观服务异常时用最近一次已记录值兜底。 */
+  private currentSystemTheme(): AppTheme {
+    const tracked: AppTheme | undefined = AppStorage.get<AppTheme>(APP_SYSTEM_THEME_STORAGE_KEY);
+    if (tracked === 'light' || tracked === 'dark') {
+      return readSystemAppTheme(tracked);
+    }
+    return readSystemAppTheme('light');
+  }
+
+  /** 把三态偏好应用到应用级颜色模式；失败返回 false，由调用方给出可恢复提示。 */
+  private applyAppThemeColorMode(mode: AppThemeMode): boolean {
+    try {
+      VaultRegistry.get().abilityContext().getApplicationContext().setColorMode(colorModeForAppThemeMode(mode));
+      return true;
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(DOMAIN, TAG, '应用显示主题失败 code=%{public}d', err.code);
+      return false;
+    }
+  }
+
+  /**
+   * v2.67：设置页选择显示主题。先更新有效主题（Web 主题 / 资源限定词即时跟随），
+   * 再调用 setColorMode；持久化失败不回滚当前会话，但明确提示重启后的不确定性。
+   */
+  private setAppThemeMode(mode: AppThemeMode): void {
+    if (normalizeAppThemeMode(mode) !== mode || mode === this.appThemeMode) {
+      return;
+    }
+    this.ensureAppThemePreferenceStore();
+    const saved: boolean = (this.appThemePreferenceStore as AppThemePreferenceStore).save(mode);
+    this.appThemeMode = mode;
+    const systemTheme: AppTheme = this.currentSystemTheme();
+    AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, mode);
+    AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, systemTheme);
+    AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(mode, systemTheme));
+    const applied: boolean = this.applyAppThemeColorMode(mode);
+    let message: string = '';
+    if (!saved && !applied) {
+      message = '显示主题已切换，但偏好保存和系统主题应用失败；重启后可能无法保留本次选择。';
+    } else if (!saved) {
+      message = '显示主题已切换，但偏好保存失败；重启后无法保证保留本次选择。';
+    } else if (!applied) {
+      message = '显示主题已切换，但系统主题应用失败；如界面未变化，请重试或重启应用。';
+    }
+    if (message.length > 0) {
+      promptAction.showToast({ message });
     }
   }
 
@@ -3826,6 +3900,7 @@ struct Index {
     this.screenSaverPreferenceStore = null;
     this.xiaoyiEntryPreferenceStore = null;
     this.editorExperienceStore = null;
+    this.appThemePreferenceStore = null;
     this.recentOpenStore = null;
     this.recentErrorStore = null;
     this.workspaceSessionStore = null;
@@ -3853,6 +3928,16 @@ struct Index {
     const experienceStore: EditorExperienceStore = new EditorExperienceStore(appContext);
     this.editorExperienceStore = experienceStore;
     this.experienceMode = experienceStore.load();
+    // v2.67：恢复的备份里也包含外观主题；重建偏好并立即重新应用，避免停留在备份前的模式。
+    const themeStore: AppThemePreferenceStore = new AppThemePreferenceStore(appContext);
+    this.appThemePreferenceStore = themeStore;
+    const restoredThemeMode: AppThemeMode = themeStore.load();
+    this.appThemeMode = restoredThemeMode;
+    AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, restoredThemeMode);
+    const restoredSystemTheme: AppTheme = this.currentSystemTheme();
+    AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, restoredSystemTheme);
+    AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(restoredThemeMode, restoredSystemTheme));
+    this.applyAppThemeColorMode(restoredThemeMode);
     const splitStore: SplitLayoutStore = new SplitLayoutStore(appContext);
     this.splitLayoutStore = splitStore;
     const splitState = splitStore.load();
@@ -12895,6 +12980,7 @@ struct Index {
       showXiaoyiDialogEntry: this.showXiaoyiDialogEntry,
       statsEnabled: this.statsEnabled,
       screenSaverIntervalMs: this.screenSaverIntervalMs,
+      appThemeMode: this.appThemeMode,
       experienceMode: this.experienceMode,
       selectedCategory: this.settingsCategory,
       showCategoryList: this.isSingleScreenLayout() && !this.settingsDetail,
@@ -12934,6 +13020,7 @@ struct Index {
       cloudSyncFeatureEnabled: this.cloudFeatureOn,
       onCloudSyncFeatureChange: (enabled: boolean): void => { this.setCloudSyncFeatureEnabled(enabled); },
       onScreenSaverIntervalChange: (ms: number): void => { this.setScreenSaverInterval(ms); },
+      onAppThemeModeChange: (mode: AppThemeMode): void => { this.setAppThemeMode(mode); },
       onExperienceModeChange: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); },
       // v2.39 格式栏按钮自定义：完整七行显隐 / 拖拽重排 / 恢复默认，动作 id 由 Policy 约束。
       formatDockActions: this.formatDockActions,

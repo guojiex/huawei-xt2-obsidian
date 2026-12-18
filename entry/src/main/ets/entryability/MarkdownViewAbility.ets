@@ -11,18 +11,41 @@
 import { AbilityConstant, UIAbility, Want, ConfigurationConstant } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { appThemeForColorMode } from '../common/AppTheme';
+import {
+  APP_SYSTEM_THEME_STORAGE_KEY,
+  APP_THEME_MODE_STORAGE_KEY,
+  AppTheme,
+  AppThemeMode,
+  appThemeForColorMode,
+  colorModeForAppThemeMode,
+  normalizeAppThemeMode,
+  readSystemAppTheme,
+  resolveAppThemeForMode
+} from '../common/AppTheme';
+import { AppThemePreferenceStore } from '../model/AppThemePreferenceStore';
 import { breakpointFromWidthVp } from '../model/Breakpoint';
 import { MarkdownOpenService, MarkdownOpenPayload } from '../model/MarkdownOpenService';
 
 const DOMAIN = 0x0000;
 const TAG = 'MarkdownViewAbility';
 
+interface ColorModeObserver {
+  onColorModeUpdated: (colorMode: ConfigurationConstant.ColorMode) => void;
+}
+
 export default class MarkdownViewAbility extends UIAbility {
   /** 缓存拉起 want（冷启动 onCreate 早于 onWindowStageCreate）。 */
   private openWant: Want | null = null;
   /** 主窗口：用于断点监听，使只读页顶栏高度 / gutter 与主应用同款（观感一致，仍免库）。 */
   private mainWindow: window.Window | null = null;
+  /** 页面 loadContent 完成后才允许调用 setColorMode（SDK 前置条件）。 */
+  private pageLoaded: boolean = false;
+  private colorModeObserverRegistered: boolean = false;
+  private readonly colorModeObserver: ColorModeObserver = {
+    onColorModeUpdated: (_colorMode: ConfigurationConstant.ColorMode): void => {
+      this.publishTheme();
+    }
+  };
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'Ability onCreate');
@@ -33,12 +56,37 @@ export default class MarkdownViewAbility extends UIAbility {
     AppStorage.setOrCreate('fontSizeScale', this.context.config?.fontSizeScale ?? 1);
   }
 
-  /** 主题跟随系统（appThemeForColorMode 为无副作用的纯函数）。 */
+  /** v2.67：与主应用同口径读取三态偏好；只读页不接库服务。 */
   private publishTheme(): void {
+    let fallback: AppTheme = 'light';
     try {
-      AppStorage.setOrCreate('appTheme', appThemeForColorMode(this.context.config?.colorMode));
+      fallback = appThemeForColorMode(this.context.config?.colorMode);
     } catch (_error) {
-      AppStorage.setOrCreate('appTheme', 'light');
+      fallback = 'light';
+    }
+    const trackedSystemTheme: string | undefined = AppStorage.get<string>(APP_SYSTEM_THEME_STORAGE_KEY);
+    if (trackedSystemTheme === 'light' || trackedSystemTheme === 'dark') {
+      fallback = trackedSystemTheme;
+    }
+    const systemTheme: AppTheme = readSystemAppTheme(fallback);
+    let mode: AppThemeMode = 'system';
+    try {
+      mode = new AppThemePreferenceStore(this.context).load();
+    } catch (_error) {
+      mode = 'system';
+    }
+    AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, mode);
+    AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, systemTheme);
+    AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(mode, systemTheme));
+  }
+
+  /** 页面加载完成后应用用户选择的颜色模式；只影响外观，不初始化任何库服务。 */
+  private applyThemeColorMode(): void {
+    const mode: AppThemeMode = normalizeAppThemeMode(AppStorage.get<string>(APP_THEME_MODE_STORAGE_KEY));
+    try {
+      this.context.getApplicationContext().setColorMode(colorModeForAppThemeMode(mode));
+    } catch (error) {
+      hilog.error(DOMAIN, TAG, '应用显示主题失败 code=%{public}d', (error as BusinessError).code);
     }
   }
 
@@ -63,6 +111,12 @@ export default class MarkdownViewAbility extends UIAbility {
     } catch (error) {
       hilog.error(DOMAIN, TAG, '断点监听注册失败 code=%{public}d', (error as BusinessError).code);
     }
+    try {
+      this.context.getApplicationContext().onSystemConfigurationUpdated(this.colorModeObserver);
+      this.colorModeObserverRegistered = true;
+    } catch (error) {
+      hilog.error(DOMAIN, TAG, '系统主题监听注册失败 code=%{public}d', (error as BusinessError).code);
+    }
     const want: Want | null = this.openWant;
     // 先写载荷（异步读文件），完成后再 loadContent；页面 aboutToAppear 兜早到、@Watch 兜晚到。
     void this.publishPayload(want).finally((): void => {
@@ -71,6 +125,8 @@ export default class MarkdownViewAbility extends UIAbility {
           hilog.error(DOMAIN, TAG, 'loadContent 失败 code=%{public}d', err.code);
           return;
         }
+        this.pageLoaded = true;
+        this.applyThemeColorMode();
         hilog.info(DOMAIN, TAG, 'loadContent 成功');
       });
     });
@@ -94,6 +150,15 @@ export default class MarkdownViewAbility extends UIAbility {
       }
       this.mainWindow = null;
     }
+    if (this.colorModeObserverRegistered) {
+      try {
+        this.context.getApplicationContext().offSystemConfigurationUpdated(this.colorModeObserver);
+        this.colorModeObserverRegistered = false;
+      } catch (error) {
+        hilog.error(DOMAIN, TAG, '系统主题监听注销失败 code=%{public}d', (error as BusinessError).code);
+      }
+    }
+    this.pageLoaded = false;
   }
 
   /** 解析 want → 读文件 → 写 AppStorage 载荷；任何异常都落成可读错误载荷，不崩溃。 */
@@ -126,8 +191,11 @@ export default class MarkdownViewAbility extends UIAbility {
   }
 
   onForeground(): void {
-    // 前台重算主题 / 字号（系统主题可能在后台切换），与主应用行为一致。
+    // 前台重算主题 / 字号（系统主题可能在后台切换）；页面已加载时才应用颜色模式。
     this.publishTheme();
     AppStorage.setOrCreate('fontSizeScale', this.context.config?.fontSizeScale ?? 1);
+    if (this.pageLoaded) {
+      this.applyThemeColorMode();
+    }
   }
 }

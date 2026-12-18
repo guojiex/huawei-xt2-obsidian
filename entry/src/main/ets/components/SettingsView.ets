@@ -62,6 +62,7 @@ import {
 } from '../model/AppUpdateCheck';
 import { ApplicationBackupOutcome } from '../model/ApplicationBackupService';
 import { ApplicationBackupDialog } from './ApplicationBackupDialog';
+import { AppThemeMode, normalizeAppThemeMode } from '../common/AppTheme';
 
 @Component
 export struct SettingsView {
@@ -85,6 +86,8 @@ export struct SettingsView {
   @Prop cloudSyncFeatureEnabled: boolean = false;
   /** v1.65 65.5：屏保名言轮换间隔（ms），0 = 不轮换。 */
   @Prop screenSaverIntervalMs: number = ScreenSaver.defaultIntervalMs;
+  /** v2.67：外观主题三态（跟随系统 / 浅色 / 深色），由 Index 持久化并下发。 */
+  @Prop appThemeMode: AppThemeMode = 'system';
   @Prop experienceMode: EditorExperienceMode = 'simple';
   /**
    * v2.36：格式栏「可见且有序」的动作 id（Aa 固定首位不参与）。
@@ -125,6 +128,7 @@ export struct SettingsView {
   /** v2.38 云空间特性开关翻转（Index 负责持久化 preferences + 注入 CloudFeature 模块态）。 */
   onCloudSyncFeatureChange: (enabled: boolean) => void = (_enabled: boolean) => {};
   onScreenSaverIntervalChange: (ms: number) => void = (_ms: number) => {};
+  onAppThemeModeChange: (mode: AppThemeMode) => void = (_mode: AppThemeMode) => {};
   onExperienceModeChange: (mode: EditorExperienceMode) => void = (_mode: EditorExperienceMode) => {};
   /** v2.39 格式栏自定义：显隐 / 拖拽重排（ForEach.onMove 的原始/目标索引）/ 恢复出厂。 */
   onFormatDockActionVisibleChange: (id: FormatDockActionId, visible: boolean) => void =
@@ -897,6 +901,77 @@ export struct SettingsView {
   }
 
   /**
+   * v2.67：外观主题三态。沿用屏保档位的「说明列 + 右侧下拉」行，标签与当前态同源。
+   */
+  @Builder
+  AppearanceModeRow() {
+    Row({ space: Space.s3 }) {
+      Column({ space: Space.s1 }) {
+        Text('显示主题')
+          .fontSize(FontSize.body1)
+          .fontColor($r('app.color.text_primary'))
+        Text(this.appThemeModeHint())
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      Select(this.appThemeModeOptions())
+        .selected(this.appThemeModeIndex())
+        .value(this.appThemeModeLabel())
+        .fontColor($r('app.color.text_secondary'))
+        .font({ size: FontSize.body2 })
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('显示主题')
+        .onSelect((index: number, _text: string): void => {
+          if (index >= 0 && index < 3) {
+            this.onAppThemeModeChange(this.appThemeModeAt(index));
+          }
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .constraintSize({ minHeight: Size.hsRowMinH })
+    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+  }
+
+  private appThemeModeOptions(): SelectOption[] {
+    return [{ value: '跟随系统' }, { value: '浅色' }, { value: '深色' }];
+  }
+
+  private appThemeModeAt(index: number): AppThemeMode {
+    if (index === 1) {
+      return 'light';
+    }
+    if (index === 2) {
+      return 'dark';
+    }
+    return 'system';
+  }
+
+  private appThemeModeIndex(): number {
+    const mode: AppThemeMode = normalizeAppThemeMode(this.appThemeMode);
+    return mode === 'light' ? 1 : mode === 'dark' ? 2 : 0;
+  }
+
+  private appThemeModeLabel(): string {
+    const index: number = this.appThemeModeIndex();
+    return index === 1 ? '浅色' : index === 2 ? '深色' : '跟随系统';
+  }
+
+  private appThemeModeHint(): string {
+    const mode: AppThemeMode = normalizeAppThemeMode(this.appThemeMode);
+    if (mode === 'light') {
+      return '固定为浅色，不随系统变化';
+    }
+    if (mode === 'dark') {
+      return '固定为深色，不随系统变化';
+    }
+    return this.appTheme === 'dark' ? '跟随系统：当前为深色，系统切换时自动跟随' :
+      '跟随系统：当前为浅色，系统切换时自动跟随';
+  }
+
+  /**
    * v1.65 65.5（2026-12-05 重设计）：轮换档位改为「行 + 右侧下拉」，
    * 与原型 v2「显示主题」同款 .hs-select；档位与标签真源在 ScreenSaver token。
    */
@@ -1130,8 +1205,8 @@ export struct SettingsView {
         .onAppear((): void => { this.focusCategoryHeading('general'); })
       this.GroupTitle('外观')
       Column() {
-        // v2 外观行是 .hs-row（56 行框），不是 .hs-facts（12px 行距）
-        this.SettingValueRow('显示主题', this.appTheme === 'dark' ? '深色（跟随系统）' : '浅色（跟随系统）')
+        // v2.67：外观主题三态（替代只读「跟随系统」行）。
+        this.AppearanceModeRow()
       }
       .width('100%')
       // v2 .hs-group：卡片 padding 0，行内自带 padding s2 s4（行内容距卡片缘 16）

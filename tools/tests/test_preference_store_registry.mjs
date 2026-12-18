@@ -81,10 +81,11 @@ test('注册表店名无重复且与全部 PREF_NAME 声明一致（新增 Store
   }
 });
 
-test('注册表店名清单与既定备份范围一致（14 家，增删须有意为之）', () => {
+test('注册表店名清单与既定备份范围一致（15 家，增删须有意为之）', () => {
   assert.deepEqual([...registryNames].sort(), [
     'agent_settings',
     'app_update_check',
+    'appearance_preferences',
     'cloud_feature_preferences',
     'editor_preferences',
     'file_tree_state',

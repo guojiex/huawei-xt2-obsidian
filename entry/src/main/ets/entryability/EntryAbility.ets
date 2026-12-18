@@ -4,7 +4,18 @@ import { display, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { breakpointFromWidthVp } from '../model/Breakpoint';
-import { appThemeForColorMode } from '../common/AppTheme';
+import {
+  APP_SYSTEM_THEME_STORAGE_KEY,
+  APP_THEME_MODE_STORAGE_KEY,
+  AppTheme,
+  AppThemeMode,
+  appThemeForColorMode,
+  colorModeForAppThemeMode,
+  normalizeAppThemeMode,
+  readSystemAppTheme,
+  resolveAppThemeForMode
+} from '../common/AppTheme';
+import { AppThemePreferenceStore } from '../model/AppThemePreferenceStore';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentConfigStore } from '../model/AgentConfigStore';
@@ -184,6 +195,8 @@ export default class EntryAbility extends UIAbility {
   onWindowStageCreate(windowStage: window.WindowStage): void {
     // Main window is created, set main page for this ability
     hilog.info(DOMAIN, TAG, '%{public}s', 'Ability onWindowStageCreate');
+    // v2.67：在首帧 / 备份恢复页加载前发布持久化主题，避免先按系统主题渲染再跳变。
+    this.prepareAppTheme();
 
     // Interrupted whole-app restore must be rolled back before registry initialization can inspect or repair roots.
     try {
@@ -195,7 +208,9 @@ export default class EntryAbility extends UIAbility {
       windowStage.loadContent('pages/ApplicationBackupRecoveryPage', (loadError) => {
         if (loadError.code) {
           hilog.error(DOMAIN, TAG, '恢复说明页面加载失败 code=%{public}d', loadError.code);
+          return;
         }
+        this.applyPersistedAppThemeMode();
       });
       return;
     }
@@ -218,19 +233,12 @@ export default class EntryAbility extends UIAbility {
     // 不用 getFoldDisplayMode() 做形态分支：该接口不返回全部形态值（api_notes.md A3）。
     const appContext = this.context.getApplicationContext();
     try {
-      appContext.setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.error(DOMAIN, TAG, '设置跟随系统主题失败 code=%{public}d', err.code);
-    }
-    try {
       appContext.onSystemConfigurationUpdated(this.colorModeObserver);
       this.colorModeObserverRegistered = true;
     } catch (error) {
       const err = error as BusinessError;
       hilog.error(DOMAIN, TAG, '系统主题监听注册失败 code=%{public}d', err.code);
     }
-    this.publishAppTheme(this.context.config?.colorMode);
     // v1.10 系统字号：启动时打一次当前缩放系数，供模拟器/真机核对 followSystem 生效（AA1/AA2）。
     const startFontSizeScale: number = this.context.config?.fontSizeScale ?? 1;
     hilog.info(DOMAIN, TAG, '启动系统字号缩放 fontSizeScale=%{public}s', startFontSizeScale.toString());
@@ -283,6 +291,8 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'Succeeded in loading the content.');
+      // v2.67：SDK 要求 window 创建且页面加载完成后才能调用 setColorMode（api_notes AZ1）。
+      this.applyPersistedAppThemeMode();
     });
 
     // 冷启动优化 §8：首帧路径已交出去，把 ArkWeb 内核 DLL 预加载安排到下一个主线程任务，
@@ -369,6 +379,8 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('appInForeground', true);
     // v2.34 34.6：回前台后系统栏可能被系统重置，按控制器账本重新断言当前沉浸诉求。
     SystemBarController.get().reassert();
+    // v2.67：后台期间系统明暗可能已变化；回前台按真实系统明暗重算，固定模式仍保持不变。
+    this.refreshAppThemeFromSystem();
     void this.restoreExternalVaultPermissions();
   }
 
@@ -435,7 +447,59 @@ export default class EntryAbility extends UIAbility {
   }
 
   private publishAppTheme(colorMode: ConfigurationConstant.ColorMode | undefined): void {
-    AppStorage.setOrCreate('appTheme', appThemeForColorMode(colorMode));
+    // 观察者给的是系统明暗；再读独立外观服务交叉确认，用户固定模式时不改写已保存的模式选择。
+    const mode: AppThemeMode = normalizeAppThemeMode(AppStorage.get<string>(APP_THEME_MODE_STORAGE_KEY));
+    this.publishAppThemeState(mode, readSystemAppTheme(appThemeForColorMode(colorMode)));
+  }
+
+  /** 回前台补算：外观服务优先；不可用时沿用已知系统明暗，再退回应用配置。 */
+  private refreshAppThemeFromSystem(): void {
+    const mode: AppThemeMode = normalizeAppThemeMode(AppStorage.get<string>(APP_THEME_MODE_STORAGE_KEY));
+    const trackedSystemTheme: string | undefined = AppStorage.get<string>(APP_SYSTEM_THEME_STORAGE_KEY);
+    let fallback: AppTheme = appThemeForColorMode(this.context.config?.colorMode);
+    if (trackedSystemTheme === 'light' || trackedSystemTheme === 'dark') {
+      fallback = trackedSystemTheme;
+    }
+    this.publishAppThemeState(mode, readSystemAppTheme(fallback));
+  }
+
+  /** 首帧前读取外观偏好并发布主题三键（模式 / 上次系统明暗 / 有效明暗）。 */
+  private prepareAppTheme(): void {
+    let fallback: AppTheme = appThemeForColorMode(this.context.config?.colorMode);
+    const trackedSystemTheme: string | undefined = AppStorage.get<string>(APP_SYSTEM_THEME_STORAGE_KEY);
+    if (trackedSystemTheme === 'light' || trackedSystemTheme === 'dark') {
+      // 同进程重建 Ability 时 config 可能带应用级覆盖，以对外观服务的失败兜底为准。
+      fallback = trackedSystemTheme;
+    }
+    const systemTheme: AppTheme = readSystemAppTheme(fallback);
+    let mode: AppThemeMode = 'system';
+    try {
+      mode = new AppThemePreferenceStore(this.context).load();
+      this.publishAppThemeState(mode, systemTheme);
+    } catch (error) {
+      // 偏好不可用时不能阻断启动，回退默认跟随系统。
+      this.publishAppThemeState('system', systemTheme);
+      const err = error as BusinessError;
+      hilog.error(DOMAIN, TAG, '读取外观主题偏好失败，回退跟随系统 code=%{public}d', err.code);
+    }
+  }
+
+  private publishAppThemeState(mode: AppThemeMode, systemTheme: AppTheme): void {
+    const normalizedMode: AppThemeMode = normalizeAppThemeMode(mode);
+    AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, normalizedMode);
+    AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, systemTheme);
+    AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(normalizedMode, systemTheme));
+  }
+
+  /** 页面加载完成后把当前用户模式应用到系统颜色模式（system → NOT_SET）。 */
+  private applyPersistedAppThemeMode(): void {
+    const mode: AppThemeMode = normalizeAppThemeMode(AppStorage.get<string>(APP_THEME_MODE_STORAGE_KEY));
+    try {
+      this.context.getApplicationContext().setColorMode(colorModeForAppThemeMode(mode));
+    } catch (error) {
+      const err = error as BusinessError;
+      hilog.error(DOMAIN, TAG, '应用外观主题失败 code=%{public}d', err.code);
+    }
   }
 
   /** 同一窗口尺寸事件同时更新宽高，布局依据当前窗口，不假设设备折痕坐标。 */
