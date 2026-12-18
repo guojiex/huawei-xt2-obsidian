@@ -3693,3 +3693,51 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - 鸿蒙「跟手」在本场景的正确落法 = 图片点击几何（viewport 坐标经 webAreaVp 换算）驱动锚位 + popup 自动翻转夹取 + 键盘 inset 避让，而不是菜单组件；删除确认仍用 `promptAction.showDialog`（中心对话框，破坏性动作不强求贴手，保证取消焦点安全）。
 - 全仓 grep 确认 `onContextMenuShow` 在 SDK d.ts 中无声明（无此公开事件，不可凭记忆使用，硬约束 18）。
 - ❓ 待真机：popup 锚点在三折叠单屏 / 双屏 / 三屏各形态与软键盘弹起时的夹取表现，随 v2.49 XT2 目视验收回填。
+
+## AZ 组：v2.66 鸿蒙原生能力进化前置核实（2026-12-18，本机 DevEco SDK d.ts 声明核对）
+
+> 来源：`/Applications/DevEco-Studio.app/Contents/sdk/default/{openharmony,hms}/ets` 的 d.ts 声明逐条 grep（`@since` 取声明上方最近一条 JSDoc）。**只核对了接口存在、起始版本与 `@permission` 标注**；运行时行为、XT2 表现一律 ❓，随对应原生版本实测回填。服务 [v2.66 需求文档](../releases/v2.66/需求文档.md)（设计稿版）。
+
+### AZ1 ✅ 外观主题三态：`ApplicationContext.setColorMode`（@since 11，无权限）
+
+- `application/ApplicationContext.d.ts:326` `setColorMode(colorMode: ConfigurationConstant.ColorMode): void`，@since 11，无 `@permission` 标注。
+- 「跟随系统」= 传 `COLOR_MODE_NOT_SET`（❓ 枚举值名以 `@ohos.app.ability.ConfigurationConstant` 为准，落码时再核）；现有深浅回调见 本文件 P1。
+- ❓ 设置后 Web 预览 / 编辑器的 `prefers-color-scheme` 是否同步翻转未记载，原生版本须实测；现有 `appThemeForColorMode` 只读系统值，需改为「用户选择优先」。
+
+### AZ2 ✅ 外接键盘快捷键：`keyboardShortcut`（@since 10）+ `onKeyEvent`
+
+- `component/common.d.ts:21908` `keyboardShortcut(value: string | FunctionKey, keys: Array<ModifierKey>, action?: () => void)`，@since 10，组件通用属性。
+- 编辑器 / 预览在 ArkWeb 内，Web 获得焦点时按键先进 Web；Web 内 CodeMirror 自身绑定（Ctrl+B / I / Z）与 ArkUI `keyboardShortcut` 的优先级 ❓ 未记载，原生须实测，冲突时以 Web 内处理为准、ArkUI 侧只绑全局导航类快捷键。
+- 现有仓内 `onKeyEvent` 仅用于弹层 / 分隔条局部键盘操作（L-12 / L-13 / L-14），无全局快捷键先例。
+
+### AZ3 ✅ 选区菜单扩展：Web `editMenuOptions`（@since 12）/ `selectionMenuOptions`（@since 12）/ `bindSelectionMenu`（@since 13）
+
+- `component/web.d.ts:7662` `editMenuOptions(editMenu: EditMenuOptions)` @since 12；`EditMenuOptions.onCreateMenu(menuItems: Array<TextMenuItem>): Array<TextMenuItem>`（`text_common.d.ts:1413`，@since 12）可在系统默认菜单项后追加自定义项。
+- `web.d.ts:7586` `selectionMenuOptions` @since 12；`web.d.ts:7688` `bindSelectionMenu` @since 13。
+- 设计取舍：**优先 `editMenuOptions` 扩展系统选区菜单**（视觉、手柄、翻转与无障碍跟系统一致），而不是自绘浮条；自绘只作 ❓ 降级（若扩展项在 XT2 上不显示或数量受限）。与 v1.18 块浮条互斥规则见 v2.66 §66.3。
+
+### AZ4 ✅ 朗读：CoreSpeechKit `textToSpeech.createEngine`（@since 4.1.0(11)，无权限）；SpeechKit `TextReader` ❌ 本工程不用
+
+- `hms/ets/api/@hms.ai.textToSpeech.d.ts:40` `createEngine` @since 4.1.0(11)，文件内无 `@permission` 标注 → 前台朗读可零新增权限。
+- `@hms.ai.textReader.d.ets:38` `TextReader.init` 标注 `@permission ohos.permission.KEEP_BACKGROUND_RUNNING`（@since 5.0.0(12)）——**新增权限违反硬约束 13**，且系统听筐面板形态不可控，本工程不采用。
+- 推论：朗读只在前台进行，切后台即暂停（与 本文件 N1 「不开假后台」一致）；❓ 中文音色、离线可用性、单次文本长度上限未核，原生版本实测。
+
+### AZ5 ✅ 桌面服务卡片：Form Kit `FormExtensionAbility` + `formBindingData`（@since 9，无权限）
+
+- `@ohos.app.form.FormExtensionAbility.d.ts:48` `declare class FormExtensionAbility`；`@ohos.app.form.formBindingData.d.ts:48` `createFormBindingData` @since 9；`formProvider` 文件无 `@permission` 标注。
+- 卡片跳转沿用静态快捷方式的 want 参数语义（本文件 AO1 `yaoshi_shortcut`），dev 双包的 bundleName 问题同 本文件 AO2。
+- 隐私：卡片显示笔记标题属于本机桌面展示，不涉及埋点（硬约束 16 不受影响）；v1.60 库门禁锁开启时卡片不得显示标题。❓ 卡片刷新频率上限、ArkTS 卡片可用组件子集、三折叠展开态桌面网格列数均未核。
+
+### AZ6 ✅ 候选能力声明核对（未进 v2.66，供需求池引用）
+
+| 能力 | 接口（d.ts 位置） | 起始 | 权限 | 结论 |
+| --- | --- | --- | --- | --- |
+| 附件系统预览（PDF / Office / 音视频） | `@hms.filemanagement.filepreview.d.ts:63` `openPreview` | 4.1.0(11) | 无标注 | ✅ 可零权限接入，待立项 |
+| 语音输入转文字 | `@hms.ai.speechRecognizer.d.ts:35` `createEngine` | 4.1.0(11) | ❓ 需麦克风权限（未在 d.ts 标注，平台规则要求） | ⚠️ 新增权限需用户拍板（硬约束 13） |
+| 生物识别解锁库门禁 | `@ohos.userIAM.userAuth.d.ts:1889` `getUserAuthInstance` | 10 | `ACCESS_BIOMETRIC` | ⚠️ 新增权限需用户拍板 |
+| 手写批注 | `@hms.stylus.HandwriteComponent.d.ets:45` `HandwriteComponent` | 5.0.0(12) | 无标注 | ❓ 产物格式与 Markdown 关系未定 |
+| 实体识别 / 分词（自动标签候选） | `@hms.ai.nlp.textProcessing.d.ts:147` `getEntity` / `:129` `getWordSegment` | 5.0.0(12) | 无标注 | ❓ 端侧、内容不出设备，价值待评估 |
+| 碰一碰分享 | `@hms.collaboration.harmonyShare.d.ts:456` `on` | 5.0.0(12) | ❓ 未核 | ❓ |
+| 跨端接续 | `@ohos.app.ability.UIAbility.d.ts` `onContinue` | ≤26 | ❓ 未核 | ❓ 后置 |
+| 右键 / 长按上下文菜单 | `common.d.ts:14953` `bindContextMenu` | 26.0.0 | 无 | ✅ 可用于鼠标右键菜单（AY1 已核语义） |
+| UI Design Kit 组件 | `@hms.hds.HdsSnackBar` / `HdsActionBar`（@since 6.0.0(20)）、`hdsMaterial`（@since 6.1.0(23)） | ≤26 | 无 | ✅ 存在；本仓仍自绘（J-1 风格结论不变） |
