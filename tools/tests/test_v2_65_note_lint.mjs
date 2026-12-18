@@ -186,15 +186,29 @@ test('v2.65 whitespace: CRLF input is normalized for scanning', () => {
   assert.ok(!report.issues[0].excerpt.includes('\r'));
 });
 
-test('v2.65 contract: the dialog is wired to both desktop and mobile menus and stays read-only', () => {
+test('v2.65 contract: lint runs automatically while editing and stays read-only', () => {
   const index = readText('../../entry/src/main/ets/pages/Index.ets');
-  assert.ok(index.includes('openNoteLintDialog(pane)'));
-  assert.ok(index.includes('openNoteLintDialog(this.activeNotePane())'));
+  // 实时：编辑器 onChange 触发左右两栏的防抖扫描；加载 / 预览回写 / 双栏镜像也直接刷新计数。
+  assert.ok(index.includes("this.scheduleNoteLint('left')"));
+  assert.ok(index.includes("this.scheduleNoteLint('right')"));
+  assert.ok(index.includes("this.applyNoteLintContent('left', targetVaultId, relPath, displayText)"));
+  assert.ok(index.includes("this.applyNoteLintContent('right', targetVaultId, relPath, displayText)"));
+  assert.ok(index.includes('this.applyNoteLintContent(pane, vaultId, notePath, content)'));
+  assert.ok(index.includes('this.applyNoteLintContent(\'left\', vaultId, targetPath, text)'));
+  assert.ok(index.includes('this.applyNoteLintContent(\'right\', vaultId, targetPath, text)'));
+  // 状态栏是唯一入口：有计数才显示，问题数 > 0 时点击打开激活栏的明细。
+  assert.ok(index.includes('this.NoteLintStatus()'));
+  assert.ok(index.includes('处格式问题'));
+  assert.ok(index.includes('格式正常'));
+  assert.ok(index.includes("this.openNoteLintDialog(this.activePane === 'right' ? 'right' : 'left')"));
+  // 不再有「⋯」菜单里的按需格式检查入口。
+  assert.ok(!index.includes("'noteLint'"));
   assert.ok(index.includes('buildNoteLintReport'));
   const dialog = readText('../../entry/src/main/ets/components/NoteLintDialog.ets');
-  assert.ok(dialog.includes("Text('只读检查，不会修改笔记')"));
-  assert.ok(dialog.includes("'重新检查'"));
-  assert.ok(dialog.includes("notifyFailure('读取笔记内容失败，请重试')"));
+  assert.ok(dialog.includes('编辑时自动检查，不会修改笔记'));
+  assert.ok(!dialog.includes("'重新检查'"));
+  assert.ok(dialog.includes('关闭'));
+  assert.ok(dialog.includes('notifyFailure(\'读取笔记内容失败\')'));
   assert.ok(dialog.includes('UtilityDialogShell'));
   assert.ok(dialog.includes('UtilityDialogAction'));
   assert.ok(dialog.includes('没有发现格式问题'));

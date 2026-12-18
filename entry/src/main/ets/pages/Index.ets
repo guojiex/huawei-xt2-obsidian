@@ -731,6 +731,18 @@ struct Index {
   private rightSimpleFocusHideTimer: number = -1;
   @State rightEditorDirty: boolean = false;
   @State rightEditorLen: number = 0;
+  /**
+   * v2.65 实时格式检查：各栏当前正文的问题数（-1 = 尚无结果 / 空栏，0 = 干净）
+   * 与结果归属键（库 + 相对路径）。结果只覆盖正文，不持久化、不进埋点。
+   */
+  @State leftLintCount: number = -1;
+  @State rightLintCount: number = -1;
+  private leftLintKey: string = '';
+  private rightLintKey: string = '';
+  private leftLintTimer: number = -1;
+  private rightLintTimer: number = -1;
+  private leftLintSeq: number = 0;
+  private rightLintSeq: number = 0;
   @State leftCodeBlockActive: boolean = false;
   @State rightCodeBlockActive: boolean = false;
   @State leftBlockAnchor: PreviewBlockAnchor | null = null;
@@ -1044,6 +1056,11 @@ struct Index {
       clearTimeout(this.deferredPreferenceTimer);
       this.deferredPreferenceTimer = -1;
     }
+    this.clearNoteLintTimer('left');
+    this.clearNoteLintTimer('right');
+    // 让销毁前已发出、尚未返回的正文读取作废（返回后校验请求代次会拒绝回填）。
+    this.leftLintSeq += 1;
+    this.rightLintSeq += 1;
     // v2.34 34.3/34.6 护栏：页面销毁无条件回收沉浸票，避免系统栏被遗留隐藏。
     this.releaseImmersiveSystemBars();
     this.releaseGraphSystemBars();
@@ -1207,6 +1224,7 @@ struct Index {
     this.setSimplePreviewDirty(pane, false);
     this.resetSaveFeedback();
     WorkspaceEditGuard.mark(pane, vaultId, notePath);
+    this.applyNoteLintContent(pane, vaultId, notePath, content);
     if (pane === 'right') {
       this.rightEditorDirty = true;
       this.rightEditorLen = content.length;
@@ -6379,6 +6397,7 @@ struct Index {
     if (!this.isCurrentLeftOpenTarget(relPath, targetVaultId, effectiveRequestId)) {
       return false;
     }
+    this.applyNoteLintContent('left', targetVaultId, relPath, displayText);
     this.editorDirty = draftRecovered;
     if (relPath.length > 0 && relPath === this.rightFilePath) {
       // 同一篇笔记双栏打开：左栏加载后右栏的磁盘基线同步更新（仅当右会话仍属于该笔记）。
@@ -6486,6 +6505,7 @@ struct Index {
     if (!this.isCurrentRightOpenTarget(relPath, targetVaultId, effectiveRequestId)) {
       return false;
     }
+    this.applyNoteLintContent('right', targetVaultId, relPath, displayText);
     this.rightEditorDirty = draftRecovered;
     this.rightPreviewBridge.resetDocument();
     this.rightPreviewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
@@ -6765,6 +6785,7 @@ struct Index {
         }
         WorkspaceEditGuard.clear('right', vaultId, targetPath);
         this.rightEditorDirty = false;
+        this.applyNoteLintContent('right', vaultId, targetPath, text);
       }
     } catch (error) {
       hilog.warn(DOMAIN, TAG, '双栏同步右栏失败');
@@ -6810,6 +6831,7 @@ struct Index {
         }
         WorkspaceEditGuard.mark('left', vaultId, targetPath);
         this.editorDirty = true;
+        this.applyNoteLintContent('left', vaultId, targetPath, text);
       }
       if (!isCurrentMirrorTarget()) {
         return;
@@ -9133,11 +9155,144 @@ struct Index {
     this.noteHistoryCtl.open();
   }
 
-  // ===== v2.65 格式检查（lint，按需）：弹窗接线 =====
+  // ===== v2.65 格式检查（lint，实时）：编辑时自动扫描，状态栏轻量提示 =====
+
+  /** 结果归属键：库 + 笔记相对路径；库或路径变化即视为旧结果，不参与展示。 */
+  private noteLintKeyOf(vaultId: string, relPath: string): string {
+    return vaultId + '\n' + relPath;
+  }
+
+  private clearNoteLintTimer(pane: string): void {
+    if (pane === 'right') {
+      if (this.rightLintTimer !== -1) {
+        clearTimeout(this.rightLintTimer);
+        this.rightLintTimer = -1;
+      }
+      return;
+    }
+    if (this.leftLintTimer !== -1) {
+      clearTimeout(this.leftLintTimer);
+      this.leftLintTimer = -1;
+    }
+  }
+
+  /** 该栏正在显示的笔记的问题数；-1 = 尚无结果 / 空栏 / 结果属于其他笔记。 */
+  private noteLintCountForPane(pane: string): number {
+    const vaultId: string = this.currentVaultId;
+    const relPath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return -1;
+    }
+    const key: string = this.noteLintKeyOf(vaultId, relPath);
+    if (pane === 'right') {
+      return this.rightLintKey === key ? this.rightLintCount : -1;
+    }
+    return this.leftLintKey === key ? this.leftLintCount : -1;
+  }
+
+  private activeLintCount(): number {
+    return this.noteLintCountForPane(this.activePane === 'right' ? 'right' : 'left');
+  }
+
+  private activeLintLabel(): string {
+    const count: number = this.activeLintCount();
+    return count > 0 ? count.toString() + ' 处格式问题' : '格式正常';
+  }
+
+  private activeLintA11y(): string {
+    const count: number = this.activeLintCount();
+    return count > 0 ? '格式检查发现 ' + count.toString() + ' 处问题，点击查看明细' : '格式正常';
+  }
 
   /**
-   * 打开格式检查弹窗（v2.65 65.3）：入口在「⋯」菜单，目标 = 指定栏当前笔记。
-   * 打开时锁定库 / 路径 / 所在栏（弹窗存活期间切换笔记不影响已打开的检查目标）。
+   * 记下一份正文的扫描结果（加载 / 预览回写 / 双栏镜像已有正文时调用，免去再向编辑器取一次）。
+   * 只保存问题数量，明细留给弹窗现算；扫描异常静默置为「无结果」，不打扰编辑。
+   */
+  private applyNoteLintContent(pane: string, vaultId: string, relPath: string, content: string): void {
+    this.clearNoteLintTimer(pane);
+    let count: number = -1;
+    try {
+      const access: VaultAccess = VaultRegistry.get().accessFor(vaultId);
+      const report: NoteLintReport = NoteLint.scan(content, relPath,
+        (vaultPath: string): boolean => access.exists(vaultPath));
+      count = report.issues.length;
+    } catch (error) {
+      count = -1;
+    }
+    const key: string = this.noteLintKeyOf(vaultId, relPath);
+    if (pane === 'right') {
+      this.rightLintSeq += 1;
+      this.rightLintKey = key;
+      this.rightLintCount = count;
+    } else {
+      this.leftLintSeq += 1;
+      this.leftLintKey = key;
+      this.leftLintCount = count;
+    }
+  }
+
+  /**
+   * 编辑器 onChange 后调用：本次自动保存 / 预览更新已各自防抖，这里等它们排队后再取最新正文重扫。
+   * 计时器只保留最后一个；真正扫描时再校验库 / 路径 / 请求代次，过期结果直接丢弃。
+   */
+  private scheduleNoteLint(pane: string): void {
+    this.clearNoteLintTimer(pane);
+    const vaultId: string = this.currentVaultId;
+    const relPath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return;
+    }
+    const bridge: EditorBridge = this.editorBridgeForPane(pane);
+    if (!bridge.ready) {
+      return;
+    }
+    if (pane === 'right') {
+      this.rightLintTimer = setTimeout((): void => {
+        this.rightLintTimer = -1;
+        void this.runNoteLint('right');
+      }, 200);
+      return;
+    }
+    this.leftLintTimer = setTimeout((): void => {
+      this.leftLintTimer = -1;
+      void this.runNoteLint('left');
+    }, 200);
+  }
+
+  private async runNoteLint(pane: string): Promise<void> {
+    const vaultId: string = this.currentVaultId;
+    const relPath: string = pane === 'right' ? this.rightFilePath : this.currentFilePath;
+    if (vaultId.length === 0 || relPath.length === 0) {
+      return;
+    }
+    if (pane === 'right') {
+      this.rightLintSeq += 1;
+    } else {
+      this.leftLintSeq += 1;
+    }
+    const seq: number = pane === 'right' ? this.rightLintSeq : this.leftLintSeq;
+    const bridge: EditorBridge = this.editorBridgeForPane(pane);
+    if (!bridge.ready) {
+      return;
+    }
+    let content: string = '';
+    try {
+      content = await bridge.getContent();
+    } catch (error) {
+      return;
+    }
+    if (this.currentVaultId !== vaultId || this.paneFilePath(pane) !== relPath) {
+      return;
+    }
+    if ((pane === 'right' ? this.rightLintSeq : this.leftLintSeq) !== seq) {
+      return;
+    }
+    this.applyNoteLintContent(pane, vaultId, relPath, content);
+  }
+
+  /**
+   * 打开格式问题明细弹窗（v2.65 65.2）：入口是状态栏的「N 处格式问题」，目标 = 激活栏当前笔记。
+   * 打开时锁定库 / 路径 / 所在栏（弹窗存活期间切换笔记不影响已打开的明细目标）。
    */
   private openNoteLintDialog(pane: string): void {
     const vaultId: string = this.currentVaultId;
@@ -9616,12 +9771,14 @@ struct Index {
       if (this.currentFilePath === oldRel) {
         this.resetSaveFeedback();
         this.currentFilePath = newRel;
+        this.scheduleNoteLint('left');
       }
       return;
     }
     if (this.currentFilePath === oldRel || this.currentFilePath.startsWith(oldRel + '/')) {
       this.resetSaveFeedback();
       this.currentFilePath = newRel + this.currentFilePath.substring(oldRel.length);
+      this.scheduleNoteLint('left');
     }
   }
 
@@ -9633,12 +9790,14 @@ struct Index {
       if (this.rightFilePath === oldRel) {
         this.resetSaveFeedback();
         this.rightFilePath = newRel;
+        this.scheduleNoteLint('right');
       }
       return;
     }
     if (this.rightFilePath === oldRel || this.rightFilePath.startsWith(oldRel + '/')) {
       this.resetSaveFeedback();
       this.rightFilePath = newRel + this.rightFilePath.substring(oldRel.length);
+      this.scheduleNoteLint('right');
     }
   }
 
@@ -10454,10 +10613,6 @@ struct Index {
       })
       this.PaneMoreMenuItem(pane, 'noteHistory', 'archive', '版本历史', (): void => {
         this.openNoteHistoryDialog(pane);
-      })
-      // v2.65 65.3：Markdown 格式检查（按需只读，位于「版本历史」之后）。
-      this.PaneMoreMenuItem(pane, 'noteLint', 'task', '格式检查', (): void => {
-        this.openNoteLintDialog(pane);
       })
     }
     .width(Space.s16 * 4.25)
@@ -11362,11 +11517,6 @@ struct Index {
         this.activeFilePath().length > 0, (): void => {
           this.openNoteHistoryDialog(this.activeNotePane());
         })
-      // v2.65 65.3：Markdown 格式检查（按需只读，位于「版本历史」之后）。
-      this.MobileMoreMenuItem('noteLint', 'task', '格式检查',
-        this.activeFilePath().length > 0, (): void => {
-          this.openNoteLintDialog(this.activeNotePane());
-        })
       if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.activeFilePath().length > 0) {
         this.MobileMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {
@@ -12080,6 +12230,7 @@ struct Index {
               this.rightEditorDirty = true;
               this.rightEditorLen = len;
               this.scheduleRightSave();
+              this.scheduleNoteLint('right');
               void this.syncRightContentToLeft();
               if (this.activePane === 'right') {
                 void this.refreshActiveChaptersFromBridge();
@@ -12321,6 +12472,7 @@ struct Index {
               this.editorLen = len;
             }
             this.scheduleSave();
+            this.scheduleNoteLint('left');
             if (!this.leftCodePreviewEditing && !this.leftCodeEditPending) {
               this.schedulePreviewUpdate();
             }
@@ -12839,6 +12991,7 @@ struct Index {
     Row() {
       this.SaveFeedback()
       Blank()
+      this.NoteLintStatus()
       Text((this.activePane === 'right' ? this.rightEditorLen : Math.max(0, this.editorLen)).toString() + ' 字')
         .fontSize(FontSize.caption)
         .fontColor($r('app.color.text_tertiary'))
@@ -12855,6 +13008,34 @@ struct Index {
     // 57.7：整条 offset 压进底部手势条条带——边界线到 2152、条底贴物理下沿（2232）。
     // 键盘弹出时导航条避让高度动态归零（EntryAbility avoidAreaChange），offset 同步收回。
     .offset({ y: this.navClearanceVp() })
+  }
+
+  /**
+   * v2.65 实时格式检查：状态栏轻量提示。
+   * 无结果不显示；干净时低对比「格式正常」；有问题时 warning 色「N 处格式问题」，点击看明细。
+   */
+  @Builder
+  NoteLintStatus() {
+    if (this.activeLintCount() >= 0) {
+      Row() {
+        Text(this.activeLintLabel())
+          .fontSize(FontSize.caption)
+          .fontColor(this.activeLintCount() === 0 ? $r('app.color.text_tertiary') : $r('app.color.warning'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .height(Size.statusbarH)
+      .padding({ left: Space.s2, right: Space.s2 })
+      .alignItems(VerticalAlign.Center)
+      .margin({ right: Space.s2 })
+      .accessibilityGroup(true)
+      .accessibilityText(this.activeLintA11y())
+      .onClick((): void => {
+        if (this.activeLintCount() > 0) {
+          this.openNoteLintDialog(this.activePane === 'right' ? 'right' : 'left');
+        }
+      })
+    }
   }
 
   @Builder

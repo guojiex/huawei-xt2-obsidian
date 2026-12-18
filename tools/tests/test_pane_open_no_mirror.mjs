@@ -84,7 +84,9 @@ function createContext() {
     refreshActiveChaptersFromBridge: async () => {},
     applyRestoredChapterSelection() {},
     scheduleWorkspaceSessionSave() {},
-    refreshBacklinks() {}
+    refreshBacklinks() {},
+    // v2.65 实时格式检查：加载正文后刷新状态栏计数；本用例只关心打开/镜像行为，给无副作用桩。
+    applyNoteLintContent() {}
   });
   return { app, calls };
 }

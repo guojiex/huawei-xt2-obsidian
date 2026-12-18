@@ -95,7 +95,9 @@ function createHarness(options = {}) {
     scheduleWorkspaceSessionSave() {},
     refreshBacklinks() {},
     scheduleSave() { calls.push('schedule-left-save'); },
-    scheduleRightSave() { calls.push('schedule-right-save'); }
+    scheduleRightSave() { calls.push('schedule-right-save'); },
+    // v2.65 实时格式检查：加载正文后刷新状态栏计数；本用例只关心草稿恢复，给无副作用桩。
+    applyNoteLintContent() {}
   });
   return { app, calls, leftContent, rightContent };
 }

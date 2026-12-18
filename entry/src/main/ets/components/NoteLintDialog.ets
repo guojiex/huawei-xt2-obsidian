@@ -1,9 +1,9 @@
 /**
- * NoteLintDialog.ets —— Markdown 格式检查弹窗（v2.65 · 65.2）
+ * NoteLintDialog.ets —— Markdown 格式问题明细弹窗（v2.65 · 65.2）
  *
- * 按需只读检查：打开即对目标笔记当前正文做一次扫描（数据来源由 Index 注入
- * loadReport，取编辑器当前内容或读盘兜底）。列表行 = 行号 chip + 类别 badge +
- * 说明 + 原文单行节选；零问题给通过空态；读取失败给失败态 + 可重试。
+ * 实时检查的明细入口：编辑时由后台自动扫描，状态栏的「N 处格式问题」打开本弹窗；
+ * 打开即取一次当前正文生成明细（数据来源由 Index 注入 loadReport）。列表行 =
+ * 行号 chip + 类别 badge + 说明 + 原文单行节选；零问题给通过空态；读取失败给失败态。
  * 本组件不碰 IO、不写任何文件、不进埋点（硬约束 16：笔记内容 / 路径不入埋点）。
  */
 import { UIUtils } from '@kit.ArkUI';
@@ -30,7 +30,7 @@ export struct NoteLintDialog {
   /** 读取失败时的统一提示（toast）。 */
   notifyFailure: (message: string) => void = (message: string): void => {};
 
-  /** idle（首次检查前）/ loading / ready / failed。 */
+  /** idle（取明细前）/ loading / ready / failed。 */
   @State phase: string = 'idle';
   @State issues: NoteLintIssue[] = [];
 
@@ -38,7 +38,7 @@ export struct NoteLintDialog {
     this.runCheck();
   }
 
-  /** 重新检查：只在非 loading 时允许（按钮同条件禁用）。 */
+  /** 打开弹窗时取一次当前正文的明细（实时计数已由状态栏展示；这里不做写操作）。 */
   private runCheck(): void {
     if (this.phase === 'loading') {
       return;
@@ -62,7 +62,7 @@ export struct NoteLintDialog {
 
   private failCheck(): void {
     this.phase = 'failed';
-    this.notifyFailure('读取笔记内容失败，请重试');
+    this.notifyFailure('读取笔记内容失败');
   }
 
   private summaryLine(): string {
@@ -145,7 +145,7 @@ export struct NoteLintDialog {
         .fontWeight(Weight.medium)
         .fontColor($r('app.color.text_primary'))
         .textAlign(TextAlign.Center)
-      Text('《' + this.noteName + '》可能已被移动或删除，请点「重新检查」重试。')
+      Text('《' + this.noteName + '》可能已被移动或删除。')
         .fontSize(FontSize.caption)
         .fontColor($r('app.color.text_secondary'))
         .textAlign(TextAlign.Center)
@@ -190,20 +190,16 @@ export struct NoteLintDialog {
   @Builder
   DialogFooter() {
     Column({ space: Space.s2 }) {
-      Row({ space: Space.s2 }) {
-        UtilityDialogAction(UIUtils.makeBinding<string>(() => '重新检查'), 'secondary',
-          this.singleScreen, UIUtils.makeBinding<boolean>(() => this.phase !== 'loading'), (): void => {
-            this.runCheck();
-          })
+      Row() {
         UtilityDialogAction(UIUtils.makeBinding<string>(() => '关闭'), 'brand',
           this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
             this.controller?.close();
           })
       }
       .width('100%')
-      .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
+      .justifyContent(FlexAlign.Center)
 
-      Text('只读检查，不会修改笔记')
+      Text('编辑时自动检查，不会修改笔记')
         .fontSize(FontSize.caption)
         .fontColor($r('app.color.text_tertiary'))
         .width('100%')

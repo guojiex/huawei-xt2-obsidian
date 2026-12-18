@@ -26,6 +26,8 @@ const methods = [
 ];
 const code = transformSync(`class IndexHarness {
   pushNoteNav() {}
+  // v2.65 实时格式检查：加载正文后刷新状态栏计数；本用例只关心请求代次守卫，给无副作用桩。
+  applyNoteLintContent() {}
   ${methods.join('\n\n  ')}
 }; module.exports = IndexHarness;`, { loader: 'ts', format: 'cjs' }).code;
 

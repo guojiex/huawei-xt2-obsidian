@@ -96,6 +96,8 @@ function createHarness() {
     editorExperienceStore: { save: (mode) => { calls.push('save:' + mode); return true; } },
     flushWorkspaceSaves: async () => { calls.push('flush'); return true; },
     refreshSharedEditability: async () => { calls.push('refresh'); },
+    // v2.65 实时格式检查：提交预览正文后会刷新状态栏计数；本用例不关心 lint，给无副作用桩。
+    applyNoteLintContent: () => {},
     resetSaveFeedback: () => {},
     scheduleSave: () => {},
     scheduleRightSave: () => {},

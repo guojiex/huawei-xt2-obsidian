@@ -23,8 +23,10 @@ const code = transformSync(`class IndexHarness {
   ${methods.join('\n\n  ')}
   refreshSharedEditability() {}
   pushPreview(text) { this.calls.push('left-preview:' + text); }
-  pushRightPreview(text) { this.calls.push('right-preview:' + text); }
-  updateChapterEntries() {}
+    pushRightPreview(text) { this.calls.push('right-preview:' + text); }
+    updateChapterEntries() {}
+    // v2.65 实时格式检查：双栏镜像后刷新状态栏计数（与生产代码同调用点；内容扫描另由 v2.65 用例覆盖）。
+    applyNoteLintContent() {}
 }; module.exports = IndexHarness;`, {
   loader: 'ts',
   format: 'cjs'
