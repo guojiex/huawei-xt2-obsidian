@@ -53,6 +53,7 @@ import { toggleMarkdownFormat, toggleTaskStatus } from './markdownFormat'
 import { createChangeNotificationTimer } from './changeNotification'
 import { blockSourceEditRange, prepareBlockSourceEdit } from './blockModel'
 import { historySnapshotMatches } from './historyGuard'
+import { createMarkdownShortcutExtension } from './keyboardShortcuts'
 
 declare global {
   interface Window {
@@ -773,6 +774,11 @@ function applyCodeBlockFormat(): void {
 function extensionsFor(theme: string) {
   return [
     basicSetup,
+    createMarkdownShortcutExtension({
+      isEditable: (): boolean => isEditable && view !== null,
+      format: (kind: string): void => { applyMarkdownFormat(kind) },
+      requestSave: (): void => { postToArkts({ type: 'event', name: 'saveShortcut' }) }
+    }),
     markdown(),
     syntaxHighlighting(defaultHighlightStyle),
     theme === 'dark' ? [DARK_THEME, oneDark] : [LIGHT_THEME],

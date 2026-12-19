@@ -106,6 +106,8 @@ export struct SettingsView {
   onOpenPrivacyPolicy: () => void = () => {};
   onClosePrivacyPolicy: () => void = () => {};
   onOpenHistory: () => void = () => {};
+  /** v2.68 BB-02：打开与外接键盘 Ctrl + / 相同的快捷键速查覆盖层。 */
+  onOpenKeyboardShortcuts: () => void = () => {};
   /** 数据页「导出当前知识库」：复用 25.18 库级分享（37.2）；focusId 为分享面板关闭后的焦点返还目标 */
   onExportCurrentVault: (focusId: string) => void = (_focusId: string) => {};
   onExportApplicationBackup: () => Promise<ApplicationBackupOutcome> = async (): Promise<ApplicationBackupOutcome> => {
@@ -1213,6 +1215,34 @@ export struct SettingsView {
       .borderRadius(Radius.card)
       .border({ width: 1, color: $r('app.color.line') })
       .backgroundColor($r('app.color.bg_card'))
+      this.GroupTitle('键盘')
+      Row({ space: Space.s3 }) {
+        Column({ space: Space.s1 }) {
+          Text('键盘快捷键')
+            .fontSize(FontSize.body1)
+            .fontColor($r('app.color.text_primary'))
+          Text('连接外接键盘时可用；任意界面按 Ctrl + / 查看')
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        Text('›')
+          .fontSize(FontSize.s3)
+          .fontColor($r('app.color.text_secondary'))
+      }
+      .width('100%')
+      .constraintSize({ minHeight: Size.hsRowMinH })
+      .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+      .borderRadius(Radius.card)
+      .border({ width: 1, color: $r('app.color.line') })
+      .backgroundColor($r('app.color.bg_card'))
+      .focusable(true)
+      .tabStop(true)
+      .accessibilityText('键盘快捷键，连接外接键盘时可用；任意界面按 Ctrl + / 查看')
+      .onClick(() => {
+        this.onOpenKeyboardShortcuts();
+      })
       this.GroupTitle('小艺入口')
       Column() {
         Row({ space: Space.s3 }) {

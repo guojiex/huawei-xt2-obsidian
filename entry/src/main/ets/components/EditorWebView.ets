@@ -571,6 +571,8 @@ export struct EditorWebView {
   onCodeBlockStateChange: (active: boolean) => void = (active: boolean) => {};
   /** Web 编辑器视口滚动位置；只上报数字，不传递笔记内容。 */
   onScrollPositionChange: (top: number) => void = (top: number) => {};
+  /** v2.68 BB-02：编辑器内 Ctrl+S 只发控制信号，由页面按当前栏既有保存流程落盘。 */
+  onSaveShortcut: () => void = () => {};
   /** 编辑器主动滚动时上报源码位置锚点，不传递正文。 */
   onSourceScrollChange: (anchor: PreviewFollowAnchor) => void = (_anchor: PreviewFollowAnchor) => {};
   /** 页面就绪（首帧可交互） */
@@ -727,6 +729,8 @@ export struct EditorWebView {
       this.onCodeBlockStateChange((msg['active'] as boolean) ?? false);
     } else if (name === 'scroll') {
       this.onScrollPositionChange((msg['top'] as number) ?? 0);
+    } else if (name === 'saveShortcut') {
+      this.onSaveShortcut();
     } else if (name === 'sourceScroll') {
       const line: number = msg['line'] as number;
       const lineProgress: number = msg['lineProgress'] as number;

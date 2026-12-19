@@ -69,6 +69,7 @@ import { NoteHistoryEntry, NoteHistorySaveResult, NoteHistoryService } from '../
 import { NoteLintDialog } from '../components/NoteLintDialog';
 import { NoteLint, NoteLintReport } from '../model/NoteLint';
 import { QuickSwitcher } from '../components/QuickSwitcher';
+import { KeyboardShortcutsSheet } from '../components/KeyboardShortcutsSheet';
 import { TrashService, UndoSnap, TrashItem, PurgeAllOutcome } from '../model/TrashService';
 import { RecentOpenStore } from '../model/RecentOpenStore';
 import {
@@ -698,6 +699,8 @@ struct Index {
   @State @Watch('onFormatContextChanged') focused: boolean = false;
   /** 专注模式下临时展开的文件导航（汉堡切换）；退出专注即重置，不进会话快照 */
   @State focusNavigationOpen: boolean = false;
+  /** v2.68 BB-02：快捷键速查面板。纯界面状态，不持久化，也不写入日志。 */
+  @State keyboardShortcutsOpen: boolean = false;
   /**
    * v2.34 34.2/34.3 沉浸阅读：沉浸栏（'left' | 'right'），空串 = 未进入。
    * 不持久化、不进会话快照（需求文档 §4）；进入前布局（导航 / 分栏 / 专注）一律不改，
@@ -3166,12 +3169,138 @@ struct Index {
     await this.flushSave(path, vaultId);
   }
 
+  /** v2.68 BB-02：所有全局键先经过同一入口，避免面板或既有浮层打开时从背后触发动作。 */
+  private hasKeyboardShortcutBlocker(includeImmersive: boolean): boolean {
+    return this.keyboardShortcutsOpen || this.quickSwitchOpen || this.drawerOpen || this.moreMenuOpen ||
+      this.paneMoreMenuPane.length > 0 || this.formatMenuOpen || this.tableGridOpen || this.blockToolbarOpen ||
+      this.imageToolbarOpen || this.leftBlockPanelOpen || this.rightBlockPanelOpen || this.focusNavigationOpen ||
+      this.screenSaverOpen || this.settingsPrivacyPolicyOpen || this.editorMismatchDialogOpen ||
+      (includeImmersive && this.immersivePane.length > 0);
+  }
+
+  /** Ctrl+1 / Ctrl+2：复用双栏显隐逻辑，保证屏幕变窄或专注模式下目标栏真实可见。 */
+  private focusPaneByKeyboardShortcut(pane: string): void {
+    if (pane === 'right' && !this.isReferenceShown()) {
+      this.toggleReference();
+    }
+    this.setActivePane(pane);
+  }
+
+  /** Ctrl+E：只切专业模式的当前栏；简单模式始终保持所见即所得，不新增第三套模式状态。 */
+  private toggleEditingByKeyboardShortcut(): void {
+    if (this.experienceMode !== 'professional') {
+      return;
+    }
+    const pane: string = this.activePane;
+    const editing: boolean = pane === 'right' ? !this.rightEditing : this.smMode !== 'edit';
+    if (pane === 'right') {
+      if (this.rightFilePath.length === 0) {
+        return;
+      }
+      this.rightEditing = editing;
+      if (editing) {
+        void this.syncLeftContentToRight();
+      } else {
+        void this.syncRightContentToLeft();
+      }
+    } else {
+      if (this.currentFilePath.length === 0) {
+        return;
+      }
+      this.smMode = editing ? 'edit' : 'preview';
+      if (!editing) {
+        void this.updatePreviewFromEditor();
+      }
+    }
+    this.scheduleWorkspaceSessionSave();
+    void this.refreshSharedEditability();
+  }
+
+  /** Ctrl+= / Ctrl+- / Ctrl+0：普通模式写当前预览桥；沉浸中复用既有缩放状态与计时器。 */
+  private adjustReadingZoomByKeyboardShortcut(action: string): void {
+    const immersive: boolean = this.immersivePane.length > 0;
+    const pane: string = immersive ? this.immersivePane : this.activePane;
+    const current: number = immersive ? this.immersiveZoomPercent :
+      this.previewBridgeForPane(pane).currentPreviewZoomPercent();
+    let delta: number = ImmersiveReading.zoomStep;
+    if (action === 'zoom-out') {
+      delta = -ImmersiveReading.zoomStep;
+    } else if (action === 'zoom-reset') {
+      delta = 100 - current;
+    }
+    if (immersive) {
+      this.stepImmersiveZoom(delta);
+      return;
+    }
+    const next: number = Math.max(ImmersiveReading.zoomMin, Math.min(ImmersiveReading.zoomMax, current + delta));
+    if (next !== current) {
+      this.previewBridgeForPane(pane).setPreviewZoomPercent(next);
+    }
+  }
+
+  /** v2.68 68.3：根组件 keyboardShortcut 回调；Ctrl+/ 始终可切换，其他键不得穿透浮层或跨界执行。 */
+  private handleGlobalKeyboardShortcut(action: string): void {
+    if (action === 'shortcuts') {
+      this.keyboardShortcutsOpen = !this.keyboardShortcutsOpen;
+      return;
+    }
+    const zoomAction: boolean = action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset';
+    if (this.hasKeyboardShortcutBlocker(!zoomAction)) {
+      return;
+    }
+    if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
+      if (this.topView === 'note') {
+        this.adjustReadingZoomByKeyboardShortcut(action);
+      }
+      return;
+    }
+    if (this.topView !== 'note') {
+      return;
+    }
+    switch (action) {
+      case 'new-note':
+        this.openCreateNoteDialog();
+        break;
+      case 'quick-switch':
+        this.openQuickSwitcher();
+        break;
+      case 'toggle-reference':
+        this.toggleReference();
+        break;
+      case 'toggle-sidebar':
+        this.onHamburger();
+        break;
+      case 'focus-left':
+        this.focusPaneByKeyboardShortcut('left');
+        break;
+      case 'focus-right':
+        this.focusPaneByKeyboardShortcut('right');
+        break;
+      case 'open-settings':
+        this.openSettings('note', 'general');
+        break;
+      case 'toggle-editing':
+        this.toggleEditingByKeyboardShortcut();
+        break;
+      case 'immersive':
+        this.enterImmersiveReading(this.activePane);
+        break;
+      default:
+        break;
+    }
+  }
+
   /**
    * 系统返回键/侧滑返回拦截（需求 2.7b；api_notes I-1 / I3.1 已真机核实：侧滑同样触发）。
    * 按优先级依次消费：① 快切/抽屉；② 工作区导航；③ 次级视图；④ 图片查看器；⑤ sm 预览态；
    * ⑥ 链接跳转返回历史（v2.9）；都不是则返 false 走系统默认（退出应用）。
    */
   onBackPress(): boolean {
+    // v2.68 BB-02：速查面板最优先消费 Esc，关闭后原界面与焦点留在原位。
+    if (this.keyboardShortcutsOpen) {
+      this.keyboardShortcutsOpen = false;
+      return true;
+    }
     // v2.34 34.2：沉浸阅读消费系统返回键，置于消费链最前置。
     // 设计 §3.1 两级：浮动工具可见时先收工具，再按才退出沉浸。
     if (this.immersivePane.length > 0) {
@@ -3222,6 +3351,30 @@ struct Index {
       return true;
     }
     if (this.goBackNoteNav()) {
+      return true;
+    }
+    return false;
+  }
+
+  /** Ctrl+Shift+Enter 无对应 FunctionKey，走根 onKeyEvent；Esc 也只在此兜底到统一返回链。 */
+  private handleRootKeyEvent(event: KeyEvent): boolean {
+    if (event.type !== KeyType.Down) {
+      return false;
+    }
+    if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
+      if (this.keyboardShortcutsOpen) {
+        this.keyboardShortcutsOpen = false;
+        return true;
+      }
+      return this.onBackPress();
+    }
+    if (this.keyboardShortcutsOpen) {
+      return false;
+    }
+    const ctrlPressed: boolean = event.getModifierKeyState !== undefined && event.getModifierKeyState(['Ctrl']);
+    const shiftPressed: boolean = event.getModifierKeyState !== undefined && event.getModifierKeyState(['Shift']);
+    if (event.keyCode === KeyCode.KEYCODE_ENTER && ctrlPressed && shiftPressed) {
+      this.handleGlobalKeyboardShortcut('immersive');
       return true;
     }
     return false;
@@ -10057,6 +10210,15 @@ struct Index {
           onExit: (): void => { this.closeScreenSaver(); }
         })
       }
+      // v2.68 BB-02：有条件挂载，关闭即销毁；在任意视图与屏保之上查看，不拥有持久化状态。
+      if (this.keyboardShortcutsOpen) {
+        KeyboardShortcutsSheet({
+          singleScreenLayout: this.isSingleScreenLayout(),
+          onClose: (): void => { this.keyboardShortcutsOpen = false; }
+        })
+          .width('100%')
+          .height('100%')
+      }
     }
     .width('100%')
     .height('100%')
@@ -10066,6 +10228,46 @@ struct Index {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
     .onAreaChange((oldArea: Area, newArea: Area) => {
       this.recordFormatWindowArea(newArea);
+    })
+    // v2.68 BB-02：全局导航键只走原生挂载链，编辑与历史键留在各 Web 编辑器内部。
+    .keyboardShortcut('/', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('shortcuts');
+    })
+    .keyboardShortcut('n', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('new-note');
+    })
+    .keyboardShortcut('p', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('quick-switch');
+    })
+    .keyboardShortcut('\\', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('toggle-reference');
+    })
+    .keyboardShortcut('l', [ModifierKey.CTRL, ModifierKey.SHIFT], (): void => {
+      this.handleGlobalKeyboardShortcut('toggle-sidebar');
+    })
+    .keyboardShortcut('1', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('focus-left');
+    })
+    .keyboardShortcut('2', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('focus-right');
+    })
+    .keyboardShortcut(',', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('open-settings');
+    })
+    .keyboardShortcut('e', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('toggle-editing');
+    })
+    .keyboardShortcut('=', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('zoom-in');
+    })
+    .keyboardShortcut('-', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('zoom-out');
+    })
+    .keyboardShortcut('0', [ModifierKey.CTRL], (): void => {
+      this.handleGlobalKeyboardShortcut('zoom-reset');
+    })
+    .onKeyEvent((event: KeyEvent): boolean => {
+      return this.handleRootKeyEvent(event);
     })
   }
 
@@ -12302,6 +12504,7 @@ struct Index {
             bridge: this.rightEditorBridge,
             showLineNumbers: this.showLineNumbers,
             experienceMode: this.experienceMode,
+            onSaveShortcut: (): void => { void this.flushRightSave(); },
             onReadAsset: (vaultId: string, relPath: string): string => {
               return this.readVaultAssetFor(vaultId, relPath);
             },
@@ -12541,6 +12744,7 @@ struct Index {
           bridge: this.editorBridge,
           showLineNumbers: this.showLineNumbers,
           experienceMode: this.experienceMode,
+          onSaveShortcut: (): void => { void this.flushSave(); },
           onReadAsset: (vaultId: string, relPath: string): string => {
             return this.readVaultAssetFor(vaultId, relPath);
           },
@@ -12997,6 +13201,7 @@ struct Index {
       onOpenPrivacyPolicy: (): void => { this.settingsPrivacyPolicyOpen = true; },
       onClosePrivacyPolicy: (): void => { this.settingsPrivacyPolicyOpen = false; },
       onOpenHistory: (): void => { this.topView = 'history'; },
+      onOpenKeyboardShortcuts: (): void => { this.keyboardShortcutsOpen = true; },
       onExportCurrentVault: (focusId: string): void => {
         this.shareFlowApi?.openShareVaultFromManager(this.currentVaultId, focusId);
       },

@@ -63,6 +63,16 @@ export class Weight {
   static readonly medium: number = 500;
 }
 
+/** v2.68 66.2 键盘快捷键速查面板：映射原型 :root 的 --kbd-*。 */
+export class KeyboardShortcutTokens {
+  static readonly width: number = 760;           // --kbd-width
+  static readonly column: number = 300;          // --kbd-col
+  static readonly cap: number = 26;              // --kbd-cap
+  static readonly singleMaxHeightRatio: number = 0.85;
+  static readonly singleRadius: number = Radius.dialog * 2; // 单屏半模态顶部圆角
+  static readonly capBorderBottom: number = 2;   // 原型 border-bottom-width: calc(var(--stroke) * 2)
+}
+
 /** 尺寸 */
 export class Size {
   static readonly appbarH: number = 56;    // 顶栏（4.5）

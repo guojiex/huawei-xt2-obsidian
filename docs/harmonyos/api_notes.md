@@ -3709,6 +3709,7 @@ dumpLayout 里 Appbar / 笔记路径行 / 格式栏「集体消失」，root 报
 - `component/common.d.ts:21908` `keyboardShortcut(value: string | FunctionKey, keys: Array<ModifierKey>, action?: () => void)`，@since 10，组件通用属性。
 - 编辑器 / 预览在 ArkWeb 内，Web 获得焦点时按键先进 Web；Web 内 CodeMirror 自身绑定（Ctrl+B / I / Z）与 ArkUI `keyboardShortcut` 的优先级 ❓ 未记载，原生须实测，冲突时以 Web 内处理为准、ArkUI 侧只绑全局导航类快捷键。
 - 现有仓内 `onKeyEvent` 仅用于弹层 / 分隔条局部键盘操作（L-12 / L-13 / L-14），无全局快捷键先例。
+- v2.68 落码补充（2026-12-19，本机 API 26 声明与官方指南核对）：同一组件支持链式注册多个 `keyboardShortcut`，键名字符串区分大小写；`FunctionKey` 无 Enter，故 `Ctrl+Shift+Enter` 走根 `onKeyEvent` 的 `KEYCODE_ENTER` + `getModifierKeyState(['Ctrl','Shift'])`。组件无需自身获焦、挂到获焦窗口树即可（文档口径）；全局快捷键优先于同组件 `onKeyEvent`，键盘事件按焦点沿组件树分发。Web 获焦时原生与 CodeMirror 的实际优先级仍 ❓，须在 XT2 上用外接键盘验收，不能从声明推断。v2.68 的 Node 源级测试 / 签名构建不证明按键已在设备触达。
 
 ### AZ3 ✅ 选区菜单扩展：Web `editMenuOptions`（@since 12）/ `selectionMenuOptions`（@since 12）/ `bindSelectionMenu`（@since 13）
 
