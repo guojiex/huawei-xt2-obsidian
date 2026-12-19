@@ -2068,6 +2068,26 @@ struct Index {
     return Math.max(0, this.windowWidthVp - navWidth);
   }
 
+  /**
+   * v2.71 71.1：小艺 Agent 槽位宽度预算（vp）。系统 FunctionComponent 不会按原型胶囊收紧，
+   * 三屏都会把 Git 同步等固定按钮挤出顶栏；这里只收缩 Agent 槽位，宽屏封顶 120vp，
+   * 并从顶栏实际内容宽度中为库名和全部固定按钮留位。
+   */
+  private agentEntrySlotWidth(): number {
+    const maxWidth: number = Size.touch * 2 + Space.s6;
+    const minWidth: number = Size.touch;
+    const minTitleWidth: number = Size.touch;
+    const sidePadding: number = Space.s1 * 2;
+    const slotMargins: number = Space.s1 * 2;
+    const titleMargins: number = (this.isSingleScreenLayout() ? Space.s1 : Space.s2) * 2;
+    const alwaysButtons: number = Size.touch * 3;
+    // 非单屏按最坏情况同时给 Git 同步和分享留位，不因当前库 / 当前笔记未显示而放宽 Agent。
+    const optionalButtons: number = this.isSingleScreenLayout() ? 0 : Size.touch * 2;
+    const available: number = this.noteContentWidth() - sidePadding - slotMargins - titleMargins
+      - alwaysButtons - optionalButtons - minTitleWidth;
+    return Math.max(minWidth, Math.min(maxWidth, available));
+  }
+
   private noteNavigationProgress(): number {
     if (this.navPulling) {
       return 1;
@@ -11646,6 +11666,8 @@ struct Index {
           Row() {
             this.agentKitSlotBuilder.builder(this.xiaoyiDialogClosed)
           }
+          .width(this.agentEntrySlotWidth())
+          .clip(true)
           .margin({ left: Space.s1, right: Space.s1 })
         }
         if (!this.isSingleScreenLayout()) {
