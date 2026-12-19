@@ -7,7 +7,9 @@
   "license": "MIT",
   "dependencies": {
     "libgit2_napi.so": "file:./src/main/cpp/types/libgit2_napi",
-    "libvaultdir_napi.so": "file:./src/main/cpp/types/vaultdir_napi"
-  }
+    "libvaultdir_napi.so": "file:./src/main/cpp/types/vaultdir_napi",
+    "@hw-agconnect/remote-config": "1.0.1"
+  },
+  "devDependencies": {},
+  "dynamicDependencies": {}
 }
-

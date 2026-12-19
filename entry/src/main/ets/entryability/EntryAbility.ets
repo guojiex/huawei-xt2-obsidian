@@ -33,6 +33,7 @@ import { LaunchShortcutPayload, LaunchShortcutService } from '../model/LaunchSho
 import { ApplicationBackupService } from '../model/ApplicationBackupService';
 import { SystemBarController } from '../model/SystemBarController';
 import { DeviceSystemBarPort } from '../model/SystemBarDevice';
+import { initializeRemoteConfigSdk } from '../model/RemoteConfigSdk';
 
 const DOMAIN = 0x0000;
 const TAG = 'EntryAbility';
@@ -101,6 +102,8 @@ export default class EntryAbility extends UIAbility {
     // v1.46：全局 JS_CRASH 兜底（api_notes L-20；setDefaultErrorHandler 仅主线程，
     // onCreate 即主线程）。调用侧 try-catch（FocusRequest.safely 等）仍是第一防线。
     CrashGuard.install();
+    // v2.69：只初始化 AGC 远程配置 SDK；本版不拉取、不读取、不应用配置，不影响任何业务行为。
+    initializeRemoteConfigSdk(this.context);
     this.debugLaunchWant = want;
     // v1.56 56.2：分享拉起的冷启动路径。getSharedData 必须在 onCreate / onNewWant
     // 里调（官方 FAQ：不能在 onForeground 取数）；解析是异步 IPC，载荷就绪后才写

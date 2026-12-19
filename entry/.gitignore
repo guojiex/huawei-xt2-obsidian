@@ -4,3 +4,5 @@
 /build
 /.cxx
 /.test
+# v2.69 AGC 远程配置客户端接入标识：仅由本机填入，不提交真实值。
+/src/main/resources/rawfile/agc_remote_config.json

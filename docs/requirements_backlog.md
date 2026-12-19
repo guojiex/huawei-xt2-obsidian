@@ -900,6 +900,14 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | BB-09 | 库门禁锁支持指纹 / 人脸解锁 | D 节「应用锁（生物识别）」 | ⚠️ 需 `ACCESS_BIOMETRIC`，**待用户拍板** |
 | BB-10 | 标题折叠（预览按章节收起 / 展开） | A 节「标题折叠与区块折叠」 | 未分配 |
 
+## BC. AGC 远程配置 SDK 接入（2026-12-19）
+
+用户确认运营侧要使用华为 AppGallery Connect 远程配置控制 App 行为，但先只接入 SDK，不同步设计或实现配置项、灰度与业务生效。官方文档：<https://developer.huawei.com/consumer/cn/doc/doccenter-operations/remoteconfig-hos-arkts12-integratesdk-0000002665043402>。
+
+| 编号 | 需求 | 来源条目 | 分配 |
+| --- | --- | --- | --- |
+| BC-01 | 接入官方 HarmonyOS 远程配置 SDK：声明并锁定客户端依赖；在应用启动路径预留初始化入口；缺少 AGC 客户端凭据时不初始化、不发起配置请求；不调用任何读取接口、不改变任何 App 行为或新增 UI / 权限；以定向测试和签名 HAP 构建验证本地接入 | 用户 2026-12-19 直接要求「先集成这个sdk，怎么用以后再说」 | 🟡 开发中 · [v2.69](releases/v2.69/需求文档.md) |
+
 ## 待分配：安全与上架缺口（2026-11-02）
 
 以下是需求池登记，不代表已分配版本、已实现或已验收。
