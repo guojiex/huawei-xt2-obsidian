@@ -572,3 +572,27 @@ test('v2.70: cancelled result is classified before network/auth failures and sta
   assert.equal(dialog.discardEntryVisible, false);
   assert.equal(dialog.requiresNewToken, false);
 });
+
+test('v2.72: network timeouts get a dedicated retryable pull card without auth or discard', () => {
+  const timeout = createHarness({ trackingBranch: 'main' }).dialog;
+  timeout.showPullFailure(new Error(
+    'libgit2 pull failed (code -1): failed to connect to host: Operation timed out'));
+  assert.equal(timeout.result, 'timeout');
+  assert.equal(timeout.resultTitle, '拉取超时');
+  assert.match(timeout.resultBody, /本地分支与工作区未被改动/);
+  assert.equal(timeout.progressText, '超时');
+  assert.equal(timeout.retryAction, 'pull');
+  assert.equal(timeout.retryActionLabel(), '重试拉取');
+  assert.equal(timeout.requiresNewToken, false);
+  assert.equal(timeout.discardEntryVisible, false);
+  assert.notEqual(timeout.credentialEditorOpen, true);
+
+  const uppercase = createHarness({ trackingBranch: 'main' }).dialog;
+  uppercase.showPullFailure(new Error('libgit2 pull failed: socket READ TIMEOUT'));
+  assert.equal(uppercase.result, 'timeout');
+
+  const cancelledDuringTimeout = createHarness({ trackingBranch: 'main' }).dialog;
+  cancelledDuringTimeout.showPullFailure(new Error(
+    'libgit2 pull failed: pull cancelled by user; read timed out'));
+  assert.equal(cancelledDuringTimeout.result, 'cancelled');
+});

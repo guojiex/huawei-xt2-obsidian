@@ -111,7 +111,7 @@ test('v2.70 bridge: both N-API declarations and the ArkTS service expose cancelP
 
 test('v2.70 dialog: the footer exposes cancel only while pulling and guards duplicate requests', () => {
   assert.match(dialogSrc,
-    /type GitSyncResult = 'none' \| 'success' \| 'cancelled' \| 'stale' \| 'auth' \| 'network' \| 'local' \| 'conflict';/);
+  /type GitSyncResult = 'none' \| 'success' \| 'cancelled' \| 'timeout' \| 'stale' \| 'auth' \| 'network' \| 'local' \| 'conflict';/);
   assert.match(dialogSrc, /@State pullCancelling: boolean = false;/);
 
   const pullOptions = section(dialogSrc, 'private makePullOptions(token: string): Git2ActionOptions {',

@@ -20,6 +20,9 @@
 
 #define MAX_ARGUMENT_BYTES 8192
 #define OPENHARMONY_SYSTEM_CA_FILE "/etc/ssl/certs/cacert.pem"
+// 所有 native Git 网络操作共用 libgit2 的进程级超时设置。
+#define GIT_NETWORK_CONNECT_TIMEOUT_MS 15000
+#define GIT_NETWORK_IO_TIMEOUT_MS 30000
 
 typedef enum {
   PROGRESS_PHASE_NONE = 0,
@@ -202,7 +205,21 @@ static int discard_local_to_remote(git_repository *repository,
                                    git_operation_work_t *work);
 static int reattach_repository(git_operation_work_t *work);
 
-static void initialize_libgit2(void) { g_init_result = git_libgit2_init(); }
+static void initialize_libgit2(void) {
+  if (git_libgit2_init() < 0) {
+    g_init_result = -1;
+    return;
+  }
+  if (git_libgit2_opts(GIT_OPT_SET_SERVER_CONNECT_TIMEOUT,
+                       GIT_NETWORK_CONNECT_TIMEOUT_MS) < 0 ||
+      git_libgit2_opts(GIT_OPT_SET_SERVER_TIMEOUT,
+                       GIT_NETWORK_IO_TIMEOUT_MS) < 0) {
+    // 没有有限超时就不让 native 网络操作继续，不能静默退回无限等待。
+    g_init_result = -1;
+    return;
+  }
+  g_init_result = 0;
+}
 
 static bool ensure_libgit2_initialized(void) {
   return pthread_once(&g_init_once, initialize_libgit2) == 0 && g_init_result >= 0;

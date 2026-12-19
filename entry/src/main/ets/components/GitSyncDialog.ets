@@ -14,7 +14,7 @@ import { Icon } from '../common/Icons';
 import { FocusRequest } from '../common/FocusRequest';
 import { UtilityDialogAction } from './UtilityDialogShell';
 
-type GitSyncResult = 'none' | 'success' | 'cancelled' | 'stale' | 'auth' | 'network' | 'local' | 'conflict';
+type GitSyncResult = 'none' | 'success' | 'cancelled' | 'timeout' | 'stale' | 'auth' | 'network' | 'local' | 'conflict';
 type GitSyncRetryAction = 'sync' | 'remoteStatus' | 'pull';
 
 /**
@@ -827,6 +827,17 @@ export struct GitSyncDialog {
       this.resultTitle = '已取消拉取';
       this.resultBody = '已取消接收远端数据，本地分支与工作区未被改动。';
       this.progressText = '已取消';
+      return;
+    }
+    if (lower.includes('timed out') || lower.includes('timeout')) {
+      // v2.72：native 给连接和远端收发设置了有限超时；超时发生在本地写阶段之前。
+      this.result = 'timeout';
+      this.retryAction = 'pull';
+      this.requiresNewToken = false;
+      this.discardEntryVisible = false;
+      this.resultTitle = '拉取超时';
+      this.resultBody = '连接或接收远端数据超时，拉取未完成；本地分支与工作区未被改动，检查网络后可重试拉取。';
+      this.progressText = '超时';
       return;
     }
     this.retryAction = 'pull';
