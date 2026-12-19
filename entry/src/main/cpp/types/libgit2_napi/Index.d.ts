@@ -94,6 +94,7 @@ declare const nativeGit2: {
   getFileDiffs(path: string, options?: Git2DiffOptions): Git2FileDiffs;
   clone(options: Git2CloneOptions): Promise<string>;
   cancelClone(): void;
+  cancelPull(): void;
   gitAction(options: Git2ActionOptions): Promise<string>;
 };
 

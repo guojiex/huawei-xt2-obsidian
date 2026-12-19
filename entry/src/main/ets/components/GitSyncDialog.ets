@@ -14,7 +14,7 @@ import { Icon } from '../common/Icons';
 import { FocusRequest } from '../common/FocusRequest';
 import { UtilityDialogAction } from './UtilityDialogShell';
 
-type GitSyncResult = 'none' | 'success' | 'stale' | 'auth' | 'network' | 'local' | 'conflict';
+type GitSyncResult = 'none' | 'success' | 'cancelled' | 'stale' | 'auth' | 'network' | 'local' | 'conflict';
 type GitSyncRetryAction = 'sync' | 'remoteStatus' | 'pull';
 
 /**
@@ -93,6 +93,8 @@ export struct GitSyncDialog {
   @State resultTitle: string = '';
   @State resultBody: string = '';
   @State pulling: boolean = false;
+  // v2.70：已请求取消拉取，native 返回前锁住取消按钮并压住进度更新。
+  @State pullCancelling: boolean = false;
   // v2.56：操作优先——就绪态选中的操作（push / pull / discard），详情区与页脚主按钮跟随它切换。
   @State selectedOp: string = 'push';
   // v2.10：恢复后缺 .git 的库进入「重新关联远端」卡片态（应用备份不含 Git 历史）。
@@ -586,6 +588,9 @@ export struct GitSyncDialog {
       repositoryPath: VaultRegistry.get().vaultDirOf(this.vaultId),
       targetBranch: this.trackingBranch,
       onProgress: (progress: Git2Progress): void => {
+        if (this.pullCancelling) {
+          return;
+        }
         this.progressText = GitNativeService.progressLabel(progress);
       }
     };
@@ -729,6 +734,7 @@ export struct GitSyncDialog {
       this.credentialEditorOpen = true;
       return;
     }
+    this.pullCancelling = false;
     this.pulling = true;
     this.startBusy();
     this.progressText = '正在拉取 ' + this.trackingBranch + '…';
@@ -765,13 +771,64 @@ export struct GitSyncDialog {
       await this.refreshLocalStatus();
     } finally {
       this.pulling = false;
+      this.pullCancelling = false;
       this.finishBusy();
+    }
+  }
+
+  private async cancelPull(): Promise<void> {
+    if (!this.busy || !this.pulling || this.pullCancelling) {
+      return;
+    }
+    this.pullCancelling = true;
+    this.progressText = '正在取消拉取…';
+    try {
+      await GitNativeService.cancelPull();
+    } catch (_error) {
+      // 模块加载失败时拉取仍未中止，允许用户再次尝试，不让按钮永久卡在“正在取消”。
+      this.pullCancelling = false;
+      this.progressText = '取消失败，拉取仍在继续…';
+    }
+  }
+
+  private footerSecondaryLabel(): string {
+    if (!this.busy) {
+      return '关闭';
+    }
+    return this.pullCancelling ? '正在取消…' : '取消';
+  }
+
+  private footerSecondaryEnabled(): boolean {
+    if (!this.busy) {
+      return true;
+    }
+    return this.pulling && !this.pullCancelling;
+  }
+
+  private onFooterSecondaryAction(): void {
+    if (!this.busy) {
+      this.dismiss();
+      return;
+    }
+    if (this.pulling) {
+      void this.cancelPull();
     }
   }
 
   private showPullFailure(error: Error | Object): void {
     const message: string = (error as BusinessError).message ?? String(error);
     const lower: string = message.toLowerCase();
+    if (lower.includes('pull cancelled by user')) {
+      // v2.70：拉取只在 native 网络获取阶段响应取消；本地分支/工作区未进入写入。
+      this.result = 'cancelled';
+      this.retryAction = 'pull';
+      this.requiresNewToken = false;
+      this.discardEntryVisible = false;
+      this.resultTitle = '已取消拉取';
+      this.resultBody = '已取消接收远端数据，本地分支与工作区未被改动。';
+      this.progressText = '已取消';
+      return;
+    }
     this.retryAction = 'pull';
     this.requiresNewToken = false;
     this.discardEntryVisible = false;
@@ -1875,7 +1932,8 @@ export struct GitSyncDialog {
       Column({ space: Space.s2 }) {
         Row({ space: Space.s2 }) {
           Icon(this.result === 'success' ? 'check' : 'doc', Space.s5,
-            this.result === 'success' ? $r('app.color.success') : $r('app.color.danger'))
+            this.result === 'success' ? $r('app.color.success')
+              : this.result === 'cancelled' ? $r('app.color.text_secondary') : $r('app.color.danger'))
           Text(this.resultTitle)
             .fontSize(FontSize.body2)
             .fontWeight(FontWeight.Medium)
@@ -1918,7 +1976,7 @@ export struct GitSyncDialog {
       .padding(Space.s4)
       .borderRadius(Radius.card)
       .backgroundColor(this.result === 'success' ? $r('app.color.success_bg')
-        : $r('app.color.danger_bg'))
+        : this.result === 'cancelled' ? $r('app.color.bg_secondary') : $r('app.color.danger_bg'))
       .accessibilityText(this.resultTitle + '。' + this.resultBody)
     }
   }
@@ -2330,8 +2388,9 @@ export struct GitSyncDialog {
           .width('100%')
       }
       Row({ space: Space.s2 }) {
-      UtilityDialogAction(UIUtils.makeBinding<string>(() => this.busy ? '取消' : '关闭'), 'secondary',
-        this.singleScreen, UIUtils.makeBinding<boolean>(() => !this.busy), (): void => { this.dismiss(); })
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => this.footerSecondaryLabel()), 'secondary',
+        this.singleScreen, UIUtils.makeBinding<boolean>(() => this.footerSecondaryEnabled()),
+        (): void => { this.onFooterSecondaryAction(); })
       if (this.result === 'success') {
         UtilityDialogAction(UIUtils.makeBinding<string>(() => '完成'), 'primary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
           this.dismiss();

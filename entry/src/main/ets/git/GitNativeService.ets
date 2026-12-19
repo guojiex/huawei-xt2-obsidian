@@ -29,6 +29,13 @@ export class GitNativeService {
     fn();
   }
 
+  // v2.70：推进 native 拉取取消代次。只影响已经排队/进行中的拉取，旧请求不会误伤下一次拉取。
+  static async cancelPull(): Promise<void> {
+    const native: ESObject = await GitNativeService.nativeModule();
+    const fn: () => void = native.cancelPull;
+    fn();
+  }
+
   static async repositoryState(path: string, targetBranch: string = 'xt2'): Promise<Git2RepositoryState> {
     const native: ESObject = await GitNativeService.nativeModule();
     const fn: (path: string, targetBranch: string) => Git2RepositoryState = native.getRepositoryState;

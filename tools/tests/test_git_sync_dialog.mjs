@@ -41,9 +41,11 @@ class GitSyncDialogHarness {
 module.exports = GitSyncDialogHarness;
 `, { loader: 'ts', format: 'cjs' }).code;
 
-function createHarness(state = {}, action = async () => 'pushed', storedToken = null) {
+function createHarness(state = {}, action = async () => 'pushed', storedToken = null,
+  cancelPull = async () => {}) {
   const calls = [];
   const actionOptions = [];
+  const cancelCalls = [];
   const registry = {
     currentId: () => 'repo',
     vaultDirOf: () => '/vaults/repo',
@@ -67,6 +69,10 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
         calls.push(options.operation);
         actionOptions.push(options);
         return action(options);
+      },
+      cancelPull: async () => {
+        cancelCalls.push('cancelPull');
+        return cancelPull();
       }
     }
   });
@@ -87,6 +93,7 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
     authorName: '',
     authorEmail: '',
     result: 'none',
+    pullCancelling: false,
     // 字段声明不在 harness 方法切片内，显式补初值（与组件 @State 默认一致）。
     statusMessage: '',
     onBusyChange: () => {},
@@ -99,11 +106,12 @@ function createHarness(state = {}, action = async () => 'pushed', storedToken = 
     saveCredentialsAfterRemoteSuccess: () => {},
     refreshLocalStatus: () => {},
     showOperationFailure: () => {},
+    dismiss: () => {},
     // v2.60：contentScroller 字段声明不在 harness 方法切片内，这里补等价实例并记录滚动。
     contentScroller: { scrollTargets: [], scrollTo(target) { this.scrollTargets.push(target); } },
     ...state
   });
-  return { dialog, calls, actionOptions };
+  return { dialog, calls, actionOptions, cancelCalls };
 }
 
 test('first push is available only after the remote branch is confirmed missing', () => {
@@ -423,4 +431,144 @@ test('token reveal does not backfill the stored token when a new token is requir
   dialog.toggleTokenVisible();
   assert.equal(dialog.tokenVisible, true);
   assert.equal(dialog.tokenInput, '', '换新令牌态不得回填被拒的旧令牌');
+});
+
+test('v2.70: only an active pull exposes an enabled cancel action', () => {
+  const idle = createHarness({ trackingBranch: 'main' }).dialog;
+  assert.equal(idle.footerSecondaryLabel(), '关闭');
+  assert.equal(idle.footerSecondaryEnabled(), true);
+
+  const pushing = createHarness({ busy: true, pulling: false, pullCancelling: false }).dialog;
+  assert.equal(pushing.footerSecondaryLabel(), '取消');
+  assert.equal(pushing.footerSecondaryEnabled(), false);
+
+  const pulling = createHarness({
+    busy: true, pulling: true, pullCancelling: false
+  }).dialog;
+  assert.equal(pulling.footerSecondaryLabel(), '取消');
+  assert.equal(pulling.footerSecondaryEnabled(), true);
+
+  const requested = createHarness({
+    busy: true, pulling: true, pullCancelling: true
+  }).dialog;
+  assert.equal(requested.footerSecondaryLabel(), '正在取消…');
+  assert.equal(requested.footerSecondaryEnabled(), false);
+});
+
+test('v2.70: active pull cancels native once, locks the button and shows a neutral retryable result', async () => {
+  let rejectPull;
+  let started;
+  const pullStarted = new Promise((resolve) => { started = resolve; });
+  const pulledEvents = [];
+  const refreshes = [];
+  const { dialog, actionOptions, cancelCalls } = createHarness({
+    trackingBranch: 'main',
+    onPulled: () => { pulledEvents.push('pulled'); },
+    refreshLocalStatus: () => { refreshes.push('refresh'); }
+  }, () => {
+    started();
+    return new Promise((_resolve, reject) => { rejectPull = reject; });
+  });
+
+  const running = dialog.runPullAction();
+  await pullStarted;
+  assert.equal(dialog.busy, true);
+  assert.equal(dialog.pulling, true);
+  assert.equal(dialog.footerSecondaryLabel(), '取消');
+  assert.equal(dialog.footerSecondaryEnabled(), true);
+
+  const first = dialog.cancelPull();
+  const second = dialog.cancelPull();
+  await Promise.all([first, second]);
+  assert.equal(cancelCalls.length, 1, '重复点击只能调用一次 native cancelPull');
+  assert.equal(dialog.pullCancelling, true);
+  assert.equal(dialog.footerSecondaryLabel(), '正在取消…');
+  assert.equal(dialog.footerSecondaryEnabled(), false);
+  assert.equal(dialog.progressText, '正在取消拉取…');
+
+  actionOptions[0].onProgress({ totalObjects: 5, receivedObjects: 1 });
+  assert.equal(dialog.progressText, '正在取消拉取…', '进度回调不能覆盖正在取消文案');
+
+  rejectPull(new Error('libgit2 pull failed (code -7): pull cancelled by user'));
+  await running;
+  assert.equal(dialog.result, 'cancelled');
+  assert.equal(dialog.resultTitle, '已取消拉取');
+  assert.match(dialog.resultBody, /本地分支与工作区未被改动/);
+  assert.equal(dialog.progressText, '已取消');
+  assert.equal(dialog.retryAction, 'pull');
+  assert.equal(dialog.requiresNewToken, false);
+  assert.equal(dialog.retryActionLabel(), '重试拉取');
+  assert.deepEqual(pulledEvents, [], '取消不是成功，不触发 onPulled');
+  assert.deepEqual(refreshes, ['refresh']);
+  assert.equal(dialog.pulling, false);
+  assert.equal(dialog.pullCancelling, false);
+  assert.equal(dialog.busy, false);
+});
+
+test('v2.70: a failed native cancel request unlocks retry and leaves the pull running', async () => {
+  const { dialog, cancelCalls } = createHarness({
+    busy: true,
+    pulling: true,
+    pullCancelling: false
+  }, async () => 'fast-forwarded', null, async () => {
+    throw new Error('native module unavailable');
+  });
+
+  await dialog.cancelPull();
+  assert.equal(cancelCalls.length, 1);
+  assert.equal(dialog.pullCancelling, false);
+  assert.equal(dialog.footerSecondaryEnabled(), true);
+  assert.match(dialog.progressText, /取消失败，拉取仍在继续/);
+  await dialog.cancelPull();
+  assert.equal(cancelCalls.length, 2, '取消失败后应允许用户再次请求取消');
+});
+
+test('v2.70: a completed pull is not relabelled cancelled when cancel arrived too late', async () => {
+  let resolvePull;
+  let started;
+  const pullStarted = new Promise((resolve) => { started = resolve; });
+  const pulledEvents = [];
+  const { dialog, actionOptions, cancelCalls } = createHarness({
+    trackingBranch: 'main',
+    onPulled: () => { pulledEvents.push('pulled'); }
+  }, () => {
+    started();
+    return new Promise((resolve) => { resolvePull = resolve; });
+  });
+
+  const running = dialog.runPullAction();
+  await pullStarted;
+  await dialog.cancelPull();
+  assert.equal(cancelCalls.length, 1);
+  // 模拟 native 开始写本地后取消才到：按成功返回，不能被 UI 改写成取消。
+  resolvePull('fast-forwarded');
+  await running;
+  assert.equal(dialog.result, 'success');
+  assert.equal(dialog.resultTitle, '已拉取远端更新');
+  assert.deepEqual(pulledEvents, ['pulled']);
+  assert.equal(dialog.pullCancelling, false);
+  assert.equal(actionOptions[0].operation, 'pull');
+});
+
+test('v2.70: non-pull busy work cannot call cancelPull', async () => {
+  const { dialog, cancelCalls } = createHarness({
+    busy: true,
+    pulling: false,
+    pullCancelling: false
+  });
+  await dialog.cancelPull();
+  dialog.onFooterSecondaryAction();
+  assert.deepEqual(cancelCalls, []);
+  assert.equal(dialog.pullCancelling, false);
+});
+
+test('v2.70: cancelled result is classified before network/auth failures and stays retryable', () => {
+  const dialog = createHarness({ trackingBranch: 'main' }).dialog;
+  dialog.showPullFailure(new Error('libgit2 pull failed (code -7): pull cancelled by user'));
+  assert.equal(dialog.result, 'cancelled');
+  assert.equal(dialog.resultTitle, '已取消拉取');
+  assert.equal(dialog.retryAction, 'pull');
+  assert.equal(dialog.retryActionLabel(), '重试拉取');
+  assert.equal(dialog.discardEntryVisible, false);
+  assert.equal(dialog.requiresNewToken, false);
 });

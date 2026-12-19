@@ -96,7 +96,7 @@ test('v2.57 native: pull_target_branch routes diverged pulls to merge and keeps 
 
 test('v2.57 dialog: conflict result type and merged branch exist', () => {
   assert.match(dialogSrc,
-    /type GitSyncResult = 'none' \| 'success' \| 'stale' \| 'auth' \| 'network' \| 'local' \| 'conflict';/);
+    /type GitSyncResult = 'none' \| 'success' \| 'cancelled' \| 'stale' \| 'auth' \| 'network' \| 'local' \| 'conflict';/);
   assert.match(dialogSrc, /else if \(pullResult === 'merged'\) \{/);
   assert.match(dialogSrc, /this\.resultTitle = '已合并远端更新';/);
 });

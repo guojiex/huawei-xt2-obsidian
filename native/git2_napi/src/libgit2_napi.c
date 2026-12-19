@@ -83,6 +83,8 @@ typedef struct {
   progress_phase_t progress_phase;
   napi_threadsafe_function progress_function;
   int result_code;
+  // 本任务排队时捕获的拉取取消代次；cancelPull 只推进全局代次，不碰工作线程锁。
+  unsigned long long pull_cancel_generation;
 } git_operation_work_t;
 
 typedef enum {
@@ -101,6 +103,8 @@ static int g_init_result = -1;
 static int g_clone_cancel_flag = 0;
 
 static const char *const CLONE_CANCELLED_DETAIL = "clone cancelled by user";
+static const char *const PULL_CANCELLED_DETAIL = "pull cancelled by user";
+static unsigned long long g_pull_cancel_generation = 0;
 
 static void request_clone_cancel(void) {
   __atomic_store_n(&g_clone_cancel_flag, 1, __ATOMIC_SEQ_CST);
@@ -112,6 +116,34 @@ static void clear_clone_cancel(void) {
 
 static bool clone_cancel_requested(void) {
   return __atomic_load_n(&g_clone_cancel_flag, __ATOMIC_SEQ_CST) != 0;
+}
+
+// v2.70：取消代次而非布尔标志。每个拉取任务在排队时捕获代次；取消只推进全局代次，
+// 因而尚未开始/回调中的旧拉取能观察到取消，而之后新建的拉取天然捕获新代次、不受残留请求影响。
+// 与 clone 取消一样用原子内建，不能在 JS 线程争用 g_clone_mutex（工作线程持锁时取消会死锁）。
+static unsigned long long current_pull_cancel_generation(void) {
+  return __atomic_load_n(&g_pull_cancel_generation, __ATOMIC_SEQ_CST);
+}
+
+static void request_pull_cancel(void) {
+  (void)__atomic_add_fetch(&g_pull_cancel_generation, 1, __ATOMIC_SEQ_CST);
+}
+
+static bool pull_cancel_requested(const git_operation_work_t *work) {
+  if (work == NULL || work->operation == NULL ||
+      strcmp(work->operation, "pull") != 0) {
+    return false;
+  }
+  return current_pull_cancel_generation() != work->pull_cancel_generation;
+}
+
+static void mark_pull_cancelled(git_operation_work_t *work, int result_code) {
+  char *detail = strdup(PULL_CANCELLED_DETAIL);
+  if (detail != NULL) {
+    free(work->error_message);
+    work->error_message = detail;
+  }
+  work->result_code = result_code;
 }
 
 // 统一写入「已取消」错误详情；strdup 失败时保留 capture_clone_error 的原始
@@ -255,6 +287,9 @@ static void call_operation_progress_on_js_thread(napi_env env, napi_value callba
 
 static int report_operation_progress(const git_indexer_progress *stats, void *payload) {
   git_operation_work_t *work = (git_operation_work_t *)payload;
+  if (pull_cancel_requested(work)) {
+    return GIT_EUSER;
+  }
   if (work == NULL || work->progress_function == NULL || stats == NULL) {
     return 0;
   }
@@ -274,6 +309,16 @@ static int report_operation_progress(const git_indexer_progress *stats, void *pa
   if (napi_call_threadsafe_function(work->progress_function, event,
                                     napi_tsfn_nonblocking) != napi_ok) {
     free(event);
+  }
+  return 0;
+}
+
+static int report_operation_sideband_progress(const char *str, int len, void *payload) {
+  (void)str;
+  (void)len;
+  git_operation_work_t *work = (git_operation_work_t *)payload;
+  if (pull_cancel_requested(work)) {
+    return GIT_EUSER;
   }
   return 0;
 }
@@ -299,6 +344,9 @@ static int acquire_operation_credentials(git_credential **out, const char *url,
   (void)url;
   (void)username_from_url;
   git_operation_work_t *work = (git_operation_work_t *)payload;
+  if (pull_cancel_requested(work)) {
+    return GIT_EUSER;
+  }
   if (work == NULL || work->username == NULL || work->password == NULL ||
       (allowed_types & GIT_CREDENTIAL_USERPASS_PLAINTEXT) == 0) {
     return GIT_PASSTHROUGH;
@@ -344,6 +392,7 @@ static int configure_remote_auth(git_operation_work_t *work, const char *url,
                                  git_strarray *headers, char **authorization_header) {
   callbacks->credentials = acquire_operation_credentials;
   callbacks->transfer_progress = report_operation_progress;
+  callbacks->sideband_progress = report_operation_sideband_progress;
   callbacks->push_update_reference = record_push_update;
   callbacks->payload = work;
   headers->strings = NULL;
@@ -1167,6 +1216,12 @@ static void execute_git_operation(napi_env env, void *data) {
     goto cleanup;
   }
 
+  // 排队期间已取消的拉取在打开仓库后、进入任何网络或本地操作前就结束。
+  if (pull_cancel_requested(work)) {
+    mark_pull_cancelled(work, GIT_EUSER);
+    result = GIT_EUSER;
+    goto operation_failed;
+  }
   if (strcmp(work->operation, "stage") == 0) {
     result = stage_all(repository);
   } else if (strcmp(work->operation, "commit") == 0) {
@@ -1206,6 +1261,12 @@ static void execute_git_operation(napi_env env, void *data) {
     work->progress_phase = PROGRESS_PHASE_FETCH;
     emit_operation_phase(work, PROGRESS_PHASE_FETCH);
     result = fetch_target_branch(remote, work, &callbacks, &headers);
+    // 回调触发或取消恰好在 fetch 返回之间到达，都由同一个取消代次识别；优先报告取消。
+    if (result != 0 && pull_cancel_requested(work)) {
+      mark_pull_cancelled(work, GIT_EUSER);
+      result = GIT_EUSER;
+      goto operation_failed;
+    }
     if (result == 0 && strcmp(work->operation, "push") == 0) {
       free(work->result_text);
       work->result_text = NULL;
@@ -1213,6 +1274,12 @@ static void execute_git_operation(napi_env env, void *data) {
       emit_operation_phase(work, PROGRESS_PHASE_PUSH);
       result = push_target_branch(repository, remote, work, &callbacks, &headers);
     } else if (result == 0 && strcmp(work->operation, "pull") == 0) {
+      // fetch 成功后的最后一个可取消点：马上进入本地 checkout/合并/引用更新后不再检查取消。
+      if (pull_cancel_requested(work)) {
+        mark_pull_cancelled(work, GIT_EUSER);
+        result = GIT_EUSER;
+        goto operation_failed;
+      }
       free(work->result_text);
       work->result_text = NULL;
       result = pull_target_branch(repository, work);
@@ -1383,6 +1450,7 @@ static napi_value git_action_async(napi_env env, napi_callback_info info) {
     free_git_operation(work);
     return throw_type_error(env, "caFile override must be an absolute readable path");
   }
+  work->pull_cancel_generation = current_pull_cancel_generation();
   if (napi_create_promise(env, &work->deferred, &promise) != napi_ok ||
       napi_create_string_utf8(env, "libgit2.operation", NAPI_AUTO_LENGTH,
                               &resource_name) != napi_ok) {
@@ -2649,6 +2717,16 @@ static napi_value cancel_clone(napi_env env, napi_callback_info info) {
   return undefined;
 }
 
+static napi_value cancel_pull(napi_env env, napi_callback_info info) {
+  (void)info;
+  request_pull_cancel();
+  napi_value undefined;
+  if (napi_get_undefined(env, &undefined) != napi_ok) {
+    return NULL;
+  }
+  return undefined;
+}
+
 static napi_value clone_async(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value argv[1];
@@ -2783,6 +2861,7 @@ static napi_value register_module(napi_env env, napi_value exports) {
       {"getFileDiffs", NULL, get_file_diffs, NULL, NULL, NULL, napi_default, NULL},
       {"clone", NULL, clone_async, NULL, NULL, NULL, napi_default, NULL},
       {"cancelClone", NULL, cancel_clone, NULL, NULL, NULL, napi_default, NULL},
+      {"cancelPull", NULL, cancel_pull, NULL, NULL, NULL, napi_default, NULL},
       {"gitAction", NULL, git_action_async, NULL, NULL, NULL, napi_default, NULL},
   };
   if (napi_define_properties(env, exports,
