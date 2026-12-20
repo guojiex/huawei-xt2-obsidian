@@ -134,7 +134,7 @@ test('the icon-only controls this version labelled are still wired', () => {
     ['components/FileTreeView.ets', '在参考栏打开'],
     ['pages/Index.ets', 'Git 同步'],
     // v1.44 统一双栏更多菜单入口：每栏「更多操作」按钮已整体移除，统一入口是顶栏「更多菜单」
-    ['pages/Index.ets', '更多菜单'],
+    ['components/WorkspaceMoreMenu.ets', '更多菜单'],
     // v1.30 插入图片按钮视图已从 Index 拆到 FormatDockPanel（Phase 3 重构），读屏名称随视图迁移
     ['components/FormatDockPanel.ets', '插入图片'],
     ['components/AgentWorkspace.ets', '归档对话']
@@ -151,8 +151,8 @@ test('state is announced, not just drawn: selected / expanded states reach the l
   const cases = [
     ['components/NoteDialogs.ets', '，已选中'],
     ['components/VaultSidebar.ets', '，当前知识库'],
-    ['pages/Index.ets', '收起菜单'],
-    ['pages/Index.ets', '展开菜单']
+    ['components/WorkspaceMoreMenu.ets', '收起菜单'],
+    ['components/WorkspaceMoreMenu.ets', '展开菜单']
   ];
   for (const [relativePath, needle] of cases) {
     const source = readFileSync(join(etsRoot, relativePath), 'utf8');

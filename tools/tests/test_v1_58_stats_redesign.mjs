@@ -35,6 +35,8 @@ const html = readSourceFile(
   new URL('../../docs/prototype/v2/index.html', import.meta.url));
 const index = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspaceMenu = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 // v1.81 81.7：VaultStatsDialog / VaultStatsView 已删除，原生形态断言指向独立页
 const page = readSourceFile(
   new URL('../../entry/src/main/ets/components/VaultStatsPage.ets', import.meta.url));
@@ -150,8 +152,8 @@ test('58.2 / 58.3 原生：连写条与单屏菜单入口', () => {
   assert.match(sidebar, /if \(this\.statsEnabled && !this\.referenceOnly && !this\.asDrawer\) \{/,
     '57.7 起工作区连写条移到覆盖位分支 offset 压底（referenceOnly 留流内、抽屉不挂载语义不变）；v1.58 总开关关闭时连写条不渲染');
   assert.match(sidebar, /showDots: this\.sidebarW <= 0 \|\| this\.sidebarW >= Size\.statsDotsMinSidebarW/);
-  assert.match(index, /MobileMoreStatsItem\(\)/);
-  assert.match(index, /'连写 '/);
+  assert.match(workspaceMenu, /MobileMoreStatsItem\(\)/);
+  assert.match(workspaceMenu, /'连写 '/);
 });
 
 test('58.7 / 58.8 原生：热力图按 7 行 × 12 列转置，圆环只在「下一个」', () => {
@@ -178,7 +180,8 @@ test('58.12 原生：总开关门控入口 / 连写条 / 后台重算 / 设置�
   // 空闲重算整体被开关短路，避免后台扫描。
   assert.match(index, /private scheduleIdleStatsRefresh\(\): void \{\s*if \(!this\.statsEnabled\) \{\s*return;\s*\}/);
   // 单屏「⋯」菜单项仅在开关开启时挂载。
-  assert.match(index, /if \(this\.statsEnabled\) \{\s*this\.MobileMoreStatsItem\(\)/);
+  assert.match(workspaceMenu, /if \(this\.statsEnabled\) \{\s*this\.MobileMoreStatsItem\(\)/);
+  assert.match(index, /statsEnabled: this\.statsEnabled,/);
   // 设置页提供开关（默认关）。
   assert.match(settings, /@Prop statsEnabled: boolean = false;/);
   assert.match(settings, /Toggle\(\{ type: ToggleType\.Switch, isOn: this\.statsEnabled \}\)/);

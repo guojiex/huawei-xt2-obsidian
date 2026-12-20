@@ -7,15 +7,17 @@ import { readSourceFile } from './lib/source.mjs';
 // 修复：菜单容器改显式定宽 s16×3.5（224）和 s16×4.25（272），不依赖 constraintSize
 
 const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspace = readSourceFile(new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
+const paneMenu = readSourceFile(new URL('../../entry/src/main/ets/components/PaneMoreMenu.ets', import.meta.url));
 
 // v2.34 34.2：双栏栏头重新引入「⋯」菜单（v1.32 的防回归前提已随需求变更取消）。
 // 新菜单必须沿用同一套定宽约束（faqs-arkui-95），并把「沉浸阅读」置于「在图谱中查看」之后。
 test('pane header more menu exists with fixed width and immersive entry order (v2.34 34.2)', () => {
   assert.match(index, /PaneMoreButton\(pane: string\)/);
-  const menuStart = index.indexOf('PaneMoreMenu(pane: string) {');
+  const menuStart = paneMenu.indexOf('PaneMoreMenu() {');
   assert.ok(menuStart > 0, 'could not find PaneMoreMenu');
-  const menuEnd = index.indexOf('}\n\n', menuStart);
-  const menu = index.substring(menuStart, menuEnd > 0 ? menuEnd : menuStart + 3000);
+  const menuEnd = paneMenu.indexOf('}\n\n', menuStart);
+  const menu = paneMenu.substring(menuStart, menuEnd > 0 ? menuEnd : menuStart + 3000);
   // 定宽 272，与单屏 MoreMenu 同源，规避 constraintSize 百分比子项撑屏。
   assert.match(menu, /\.width\(Space\.s16\s*\*\s*4\.25\)/);
   const noComments = menu.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -28,10 +30,10 @@ test('pane header more menu exists with fixed width and immersive entry order (v
 });
 
 test('single-screen more menu uses fixed width token (s16 × 4.25 = 272)', () => {
-  const moreMenuStart = index.indexOf('MoreMenu() {');
-  const moreMenuEnd = index.indexOf('}\n\n', moreMenuStart);
+  const moreMenuStart = workspace.indexOf('MoreMenu() {');
+  const moreMenuEnd = workspace.indexOf('}\n\n', moreMenuStart);
   assert.ok(moreMenuStart > 0, 'could not find MoreMenu');
-  const moreMenu = index.substring(moreMenuStart, moreMenuEnd > 0 ? moreMenuEnd : moreMenuStart + 2000);
+  const moreMenu = workspace.substring(moreMenuStart, moreMenuEnd > 0 ? moreMenuEnd : moreMenuStart + 3000);
   assert.match(moreMenu, /\.width\(Space\.s16\s*\*\s*4\.25\)|width.*272/);
   // 去掉注释后再检查 constraintSize
   const noComments = moreMenu.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');

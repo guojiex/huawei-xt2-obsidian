@@ -51,6 +51,8 @@ import { VaultStatsPage } from '../components/VaultStatsPage';
 import { KnowledgeGraphPage } from '../components/KnowledgeGraphPage';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
+import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
+import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -511,13 +513,9 @@ struct Index {
   @State moreMenuOpen: boolean = false;
   /** v2.34 34.2：左 / 右栏标题行「⋯」菜单当前打开的栏（'' = 全关）。 */
   @State paneMoreMenuPane: string = '';
-  /** v2.34 34.2：栏「⋯」菜单当前悬停项（菜单 id，用于 hover 高亮）。 */
-  @State paneMoreHoveredAction: string = '';
   /** v1.65 65.2：屏保 / 台历覆盖层开关；false 时不挂载，工作区状态完全不变。 */
   @State screenSaverOpen: boolean = false;
   @State focusMoreMenuOnAppear: boolean = false;
-  /** v1.31 31.2：单屏更多菜单当前悬停项（hover 高亮 --nav 底） */
-  @State mobileMoreHoveredAction: string = '';
   @State formatMenuOpen: boolean = false;
   @State formatMenuPane: string = 'left';
   @State tableGridOpen: boolean = false;
@@ -10850,121 +10848,29 @@ struct Index {
   }
 
   /**
-   * v2.34 34.2：栏标题行「⋯」按钮（双栏时对指定栏生效）。原型 #rightMore：
-   * docs/prototype/v2/index.html 1305 行 details.pane-more；单屏入口仍走顶栏 MoreMenu。
+   * v2.34 34.2 / v2.73：栏标题行「⋯」菜单——Index 只做接线，菜单实现在 PaneMoreMenu.ets。
    */
   @Builder
   PaneMoreButton(pane: string) {
-    Row() {
-      Icon('more', Space.s5, $r('app.color.text_secondary'))
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .focusable(true)
-    .id('pane-more-' + pane)
-    .onClick((): void => {
-      this.paneMoreMenuPane = this.paneMoreMenuPane === pane ? '' : pane;
+    PaneMoreMenuButton({
+      pane: pane,
+      menuOpen: this.paneMoreMenuPane === pane,
+      followToggleShown: this.shouldShowPreviewFollowToggle(pane),
+      followPreviewEnabled: this.followPreviewEnabled,
+      previewInOtherShown: this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
+        this.paneFilePath(pane).length > 0,
+      paneFavorite: this.isFavoriteNote(this.paneFilePath(pane)),
+      backlinksShown: this.backlinksExpanded && this.backlinksPane === pane,
+      hasWikiLinks: this.vaultHasWikiLinks,
+      onMenuOpenChange: (open: boolean): void => { this.paneMoreMenuPane = open ? pane : ''; },
+      onToggleFavorite: (): void => { this.toggleFavoriteNote(this.paneFilePath(pane)); },
+      onToggleBacklinks: (): void => { this.toggleBacklinks(pane); },
+      onOpenGraph: (): void => { void this.openKnowledgeGraph(this.paneFilePath(pane)); },
+      onEnterImmersive: (): void => { this.enterImmersiveReading(pane); },
+      onOpenNoteHistory: (): void => { this.openNoteHistoryDialog(pane); },
+      onPreviewInOtherPane: (): void => { this.previewActiveNoteInOtherPane(pane); },
+      onSetPreviewFollow: (enabled: boolean): void => { this.setPreviewFollowEnabled(enabled); }
     })
-    .accessibilityText((pane === 'right' ? '右栏' : '左栏') + '更多菜单')
-    .accessibilityTextHint(this.paneMoreMenuPane === pane ? '收起菜单' : '展开菜单')
-    .bindPopup(this.paneMoreMenuPane === pane, {
-      builder: this.PaneMoreMenu(pane),
-      placement: Placement.BottomRight,
-      enableArrow: false,
-      offset: { x: 0, y: Space.s1 },
-      mask: false,
-      autoCancel: true,
-      popupColor: Color.Transparent,
-      onWillDismiss: (action: DismissPopupAction): void => {
-        action.dismiss();
-        this.paneMoreMenuPane = '';
-        FocusRequest.safely(this.getUIContext(), 'pane-more-' + pane);
-      }
-    })
-  }
-
-  /** 34.2：栏「⋯」菜单内容——顺序对齐原型 pane-more-menu（沉浸阅读在「在图谱中查看」之后）。 */
-  @Builder
-  PaneMoreMenu(pane: string) {
-    Column() {
-      if (this.shouldShowPreviewFollowToggle(pane)) {
-        this.PaneMoreMenuItem(pane, 'follow', 'follow',
-          '跟随编辑：' + (this.followPreviewEnabled ? '开' : '关'), (): void => {
-            this.setPreviewFollowEnabled(!this.followPreviewEnabled);
-          })
-      }
-      if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
-        this.paneFilePath(pane).length > 0) {
-        this.PaneMoreMenuItem(pane, 'preview', 'fileReference', '在另一栏预览', (): void => {
-          this.previewActiveNoteInOtherPane(pane);
-        })
-      }
-      this.PaneMoreMenuItem(pane, 'favorite', 'star',
-        this.isFavoriteNote(this.paneFilePath(pane)) ? '取消收藏此笔记' : '收藏此笔记', (): void => {
-          this.toggleFavoriteNote(this.paneFilePath(pane));
-        })
-      this.PaneMoreMenuItem(pane, 'backlinks', 'link',
-        this.backlinksExpanded && this.backlinksPane === pane ? '隐藏反链' : '查看反链', (): void => {
-          this.toggleBacklinks(pane);
-        })
-      if (this.vaultHasWikiLinks) {
-        this.PaneMoreMenuItem(pane, 'graphFromNote', 'link', '在图谱中查看', (): void => {
-          void this.openKnowledgeGraph(this.paneFilePath(pane));
-        })
-      }
-      // v2.34 34.2：沉浸阅读对该栏生效（需求：位于「在图谱中查看」之后）。
-      this.PaneMoreMenuItem(pane, 'immersive', 'focus', '沉浸阅读', (): void => {
-        this.enterImmersiveReading(pane);
-      })
-      this.PaneMoreMenuItem(pane, 'noteHistory', 'archive', '版本历史', (): void => {
-        this.openNoteHistoryDialog(pane);
-      })
-    }
-    .width(Space.s16 * 4.25)
-    .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
-    .borderRadius(Radius.menu)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.line') })
-    .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 8 })
-    .onKeyEvent((event: KeyEvent): boolean => {
-      if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
-        this.paneMoreMenuPane = '';
-        FocusRequest.safely(this.getUIContext(), 'pane-more-' + pane);
-        return true;
-      }
-      return false;
-    })
-  }
-
-  /** 34.2：栏菜单项——视觉与 MobileMoreMenuItem 同源（48 行高、hover 底色、禁用 40% 沿用 token）。 */
-  @Builder
-  PaneMoreMenuItem(pane: string, action: string, icon: string, label: string, onTap: () => void) {
-    Row({ space: Space.s3 }) {
-      Icon(icon, Space.s5, $r('app.color.text_secondary'))
-      Text(label)
-        .fontSize(FontSize.body1)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .width('100%')
-    .height(Size.touch)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .borderRadius(Radius.control)
-    .backgroundColor(this.paneMoreHoveredAction === pane + '|' + action
-      ? $r('app.color.bg_secondary') : Color.Transparent)
-    .focusable(true)
-    .onHover((isHover: boolean): void => {
-      this.paneMoreHoveredAction = isHover ? pane + '|' + action : '';
-    })
-    .onClick((): void => {
-      this.paneMoreMenuPane = '';
-      onTap();
-    })
-    .accessibilityText(label)
   }
 
   @Builder
@@ -11705,337 +11611,54 @@ struct Index {
     .backgroundColor($r('app.color.bg_card'))
   }
 
+  /**
+   * v1.31 / v2.73：顶栏更多菜单——Index 只做接线，菜单实现在 WorkspaceMoreMenu.ets。
+   */
   @Builder
   MoreMenuButton() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row() {
-        Icon('more', Space.s5, $r('app.color.text_secondary'))
-      }
-      .width(Size.touch)
-      .height(Size.touch)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(Radius.icon)
-      if (GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
-        this.GitAheadBadge()
-      }
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .borderRadius(Radius.icon)
-    .focusable(true)
-    .id('workspace-more-button')
-    .onClick(() => {
-      // v2.13 验收反馈：开菜单时顺带复查双链存在性（索引已建时只是遍历一次 Map）。
-      this.scheduleWikiLinkPresenceRefresh();
-      this.moreMenuOpen = !this.moreMenuOpen;
+    WorkspaceMoreMenuButton({
+      menuOpen: this.moreMenuOpen,
+      focusOnAppear: this.focusMoreMenuOnAppear,
+      singleScreen: this.isSingleScreenLayout(),
+      experienceMode: this.experienceMode,
+      scopeLabel: this.activeNoteMenuScopeLabel(),
+      hasActiveNote: this.activeFilePath().length > 0,
+      activeFavorite: this.isFavoriteNote(this.activeFilePath()),
+      activeBacklinksShown: this.backlinksExpanded && this.backlinksPane === this.activeNotePane(),
+      hasWikiLinks: this.vaultHasWikiLinks,
+      followPreviewEnabled: this.followPreviewEnabled,
+      showFollowToggle: this.shouldShowPreviewFollowToggle(this.activeNotePane()),
+      canSwitchActiveNote: this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
+        this.rightFilePath.length > 0 && this.currentFilePath !== this.rightFilePath,
+      switchTargetName: this.activeNotePane() === 'left'
+        ? noteDisplayNameOfPath(this.rightFilePath) : noteDisplayNameOfPath(this.currentFilePath),
+      statsEnabled: this.statsEnabled,
+      statsScanning: this.vaultStatsScanning,
+      statsFailed: this.vaultStatsFailed,
+      statsStreakDays: this.vaultStatsModel.streakDays,
+      showGitEntry: GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault(),
+      gitAheadCommitCount: this.gitAheadCommitCount,
+      gitAheadLabel: this.gitAheadBadgeLabel(),
+      onMenuOpenChange: (open: boolean): void => { this.moreMenuOpen = open; },
+      onFocusHandled: (): void => { this.focusMoreMenuOnAppear = false; },
+      onWikiLinksRefresh: (): void => { this.scheduleWikiLinkPresenceRefresh(); },
+      onShareNote: (): void => { this.shareFlowApi?.openShareNoteDialog(); },
+      onToggleFavorite: (): void => { this.toggleFavoriteActiveNote(); },
+      onToggleBacklinks: (): void => { this.toggleBacklinks(this.activeNotePane()); },
+      onOpenGraphFromNote: (): void => { void this.openKnowledgeGraph(this.activeFilePath()); },
+      onOpenGraphGlobal: (): void => { void this.openKnowledgeGraph(''); },
+      onEnterImmersive: (): void => { this.enterImmersiveReading(this.activeNotePane()); },
+      onOpenNoteHistory: (): void => { this.openNoteHistoryDialog(this.activeNotePane()); },
+      onPreviewInOtherPane: (): void => { this.previewActiveNoteInOtherPane(this.activeNotePane()); },
+      onSetPreviewFollow: (enabled: boolean): void => { this.setPreviewFollowEnabled(enabled); },
+      onSwitchActivePane: (): void => { this.toggleActivePane(); },
+      onSelectExperience: (mode: EditorExperienceMode): void => { void this.selectEditorExperience(mode); },
+      onOpenStats: (): void => { void this.openVaultStats('note', 'workspace-more-button'); },
+      onOpenScreenSaver: (): void => { this.openScreenSaver(); },
+      onOpenSettings: (): void => { this.openSettings('note', 'general'); },
+      onOpenGitSync: (): void => { void this.openGitSyncDialog(); },
+      gitAheadBadge: (): void => { this.GitAheadBadge(); }
     })
-    .accessibilityText('更多菜单')
-    .accessibilityTextHint(this.moreMenuOpen ? '收起菜单' : '展开菜单')
-    .onAppear((): void => {
-      if (this.focusMoreMenuOnAppear) {
-        FocusRequest.safely(this.getUIContext(), 'workspace-more-button');
-        this.focusMoreMenuOnAppear = false;
-      }
-    })
-    .bindPopup(this.moreMenuOpen, {
-      builder: this.MoreMenu(),
-      placement: Placement.BottomRight,
-      enableArrow: false,
-      offset: { x: 0, y: Space.s1 },
-      mask: false,
-      autoCancel: true,
-      popupColor: Color.Transparent,
-      onWillDismiss: (action: DismissPopupAction): void => {
-        action.dismiss();
-        this.moreMenuOpen = false;
-        // v1.31 31.6：点外部关闭后把焦点还给「…」
-        FocusRequest.safely(this.getUIContext(), 'workspace-more-button');
-      }
-    })
-  }
-
-  @Builder
-  MoreMenu() {
-    Column() {
-      // 31.1 三组：当前笔记 / 编辑模式 / 应用
-      this.MobileMoreMenuNoteGroup()
-      this.MobileMoreMenuExperienceGroup()
-      this.MobileMoreMenuAppGroup()
-    }
-    // 31.6 外形：定宽 s16×4.25（272，border-box），上下内边距 s1，--r 圆角 + --float-shadow。
-    // 不用 constraintSize minWidth，根因与规避方式见本菜单定宽约束说明（faqs-arkui-95）。
-    .width(Space.s16 * 4.25)
-    .padding({ top: Space.s1, bottom: Space.s1 })
-    .borderRadius(Radius.menu)
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: 1, color: $r('app.color.line') })
-    .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 8 })
-    // 31.6：Escape 关闭并把焦点还给「…」
-    .onKeyEvent((event: KeyEvent): boolean => {
-      if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
-        this.moreMenuOpen = false;
-        FocusRequest.safely(this.getUIContext(), 'workspace-more-button');
-        return true;
-      }
-      return false;
-    })
-  }
-
-  /** 工作区更多菜单：笔记操作统一作用于当前激活栏，并在双栏时标明栏位。 */
-  @Builder
-  MobileMoreMenuNoteGroup() {
-    Column() {
-      Text(this.activeNoteMenuScopeLabel())
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_secondary'))
-        .padding({ left: Space.s3, right: Space.s3, top: Space.s1, bottom: Space.s1 })
-        .accessibilityText(this.activeNoteMenuScopeLabel())
-      // v2.6 2.6.7：单屏顶栏无分享按钮，菜单是唯一入口；双/三屏由顶栏按钮承载，菜单不重复。
-      if (this.isSingleScreenLayout()) {
-        this.MobileMoreMenuItem('share', 'share', '分享笔记',
-          this.activeFilePath().length > 0, (): void => {
-            this.shareFlowApi?.openShareNoteDialog();
-          })
-      }
-      // v1.97 97.2：收藏切换（54.2「⋯」菜单入口，动态 label 反映当前状态）。
-      this.MobileMoreMenuItem('favorite', 'star',
-        this.isFavoriteNote(this.activeFilePath()) ? '取消收藏此笔记' : '收藏此笔记',
-        this.activeFilePath().length > 0, (): void => {
-          this.toggleFavoriteActiveNote();
-        })
-      this.MobileMoreMenuItem('backlinks', 'link',
-        this.backlinksExpanded && this.backlinksPane === this.activeNotePane() ? '隐藏反链' : '查看反链',
-        this.activeFilePath().length > 0, (): void => {
-          this.toggleBacklinks(this.activeNotePane());
-        })
-      // v2.13 13.10：以当前笔记为中心打开知识图谱（本篇视角 + 预选中）。
-      // 验收反馈：库内一条双链都没有时隐藏入口（图谱只剩孤立点，无信息量）。
-      if (this.vaultHasWikiLinks) {
-        this.MobileMoreMenuItem('graphFromNote', 'link', '在图谱中查看',
-          this.activeFilePath().length > 0, (): void => {
-            void this.openKnowledgeGraph(this.activeFilePath());
-          })
-      }
-      // v2.34 34.2：沉浸阅读入口（顶栏「⋯」当前笔记组，对激活栏生效）。
-      this.MobileMoreMenuItem('immersive', 'focus', '沉浸阅读',
-        this.activeFilePath().length > 0, (): void => {
-          this.enterImmersiveReading(this.activeNotePane());
-        })
-      // v2.17 17.3：版本历史入口（「⋯」菜单，跟随激活栏，桌面 / 移动共用本菜单）。
-      this.MobileMoreMenuItem('noteHistory', 'archive', '版本历史',
-        this.activeFilePath().length > 0, (): void => {
-          this.openNoteHistoryDialog(this.activeNotePane());
-        })
-      if (this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
-        this.activeFilePath().length > 0) {
-        this.MobileMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {
-          this.previewActiveNoteInOtherPane(this.activeNotePane());
-        })
-      }
-      if (this.shouldShowPreviewFollowToggle(this.activeNotePane())) {
-        this.MobileMoreMenuItem('follow', 'follow',
-          '跟随编辑：' + (this.followPreviewEnabled ? '开' : '关'), true, (): void => {
-            this.setPreviewFollowEnabled(!this.followPreviewEnabled);
-          })
-      }
-      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
-        this.rightFilePath.length > 0 && this.currentFilePath !== this.rightFilePath) {
-        this.MobileMoreMenuItem('switch', 'swap',
-          '切换到笔记：' + (this.activeNotePane() === 'left'
-            ? noteDisplayNameOfPath(this.rightFilePath)
-            : noteDisplayNameOfPath(this.currentFilePath)),
-          true, (): void => {
-            this.toggleActivePane();
-          })
-      }
-    }
-    .width('100%')
-    .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
-  }
-
-  /** v1.31 31.3：组二「编辑模式」——笔线稿 + 标题与简单/专业分段同行；选中 --blue-soft 底 + --blue 字 + 600 字重 */
-  @Builder
-  MobileMoreMenuExperienceGroup() {
-    Row() {
-      Row({ space: Space.s3 }) {
-        Icon('rename', Space.s5, $r('app.color.text_primary'))
-        Text('编辑模式')
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.text_primary'))
-      }
-      Row({ space: Space.s1 }) {
-        this.MobileMoreSegButton('simple', '简单')
-        this.MobileMoreSegButton('professional', '专业')
-      }
-      .padding(Space.s1)
-      .borderRadius(Radius.full)
-      .backgroundColor($r('app.color.bg_secondary'))
-    }
-    .width('100%')
-    .justifyContent(FlexAlign.SpaceBetween)
-    .alignItems(VerticalAlign.Center)
-    .padding({ top: Space.s2, bottom: Space.s2, left: Space.s5, right: Space.s2 })
-    .border({ width: { top: 1 }, color: $r('app.color.line') })
-  }
-
-  /** v1.31 / v1.67：组三「应用」——统计、屏保与设置；设置始终在末尾。 */
-  @Builder
-  MobileMoreMenuAppGroup() {
-    Column() {
-      // v2.6 2.6.7：单屏顶栏无同步按钮，菜单是唯一入口；双/三屏由顶栏 GitSyncButton 承载。
-      if (this.isSingleScreenLayout() && GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
-        this.MobileMoreGitSyncItem()
-      }
-      // v1.67：写作统计统一放在「应用」组的设置与关于之前；行尾是连写缓存值。
-      if (this.statsEnabled) {
-        this.MobileMoreStatsItem()
-      }
-      // v2.13 13.10：知识图谱入口（全库视角，无中心）；空双链库不显示（验收反馈）。
-      if (this.vaultHasWikiLinks) {
-        this.MobileMoreMenuItem('graph', 'link', '知识图谱', true, (): void => {
-          void this.openKnowledgeGraph('');
-        })
-      }
-      // v1.65 65.1：屏保 / 台历常驻入口；设置与关于仍保持组末位。
-      this.MobileMoreMenuItem('screenSaver', 'screenSaver', '屏保 / 台历', true, (): void => {
-        this.openScreenSaver();
-      })
-      this.MobileMoreMenuItem('settings', 'settings', '设置与关于', true, (): void => {
-        this.openSettings('note', 'general');
-      })
-    }
-    .width('100%')
-    .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
-    .border({ width: { top: 1 }, color: $r('app.color.line') })
-  }
-
-  /** v1.31 31.2：单屏菜单图标行——20 线稿 + body 文本 + 48 行高 + hover --nav 底；文本过长省略；31.5 禁用 40% */
-  @Builder
-  MobileMoreMenuItem(action: string, icon: string, label: string, isEnabled: boolean, onTap: () => void) {
-    Row({ space: Space.s3 }) {
-      Icon(icon, Space.s5, $r('app.color.text_secondary'))
-      Text(label)
-        .fontSize(FontSize.body1)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-    }
-    .width('100%')
-    .height(Size.touch)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .borderRadius(Radius.control)
-    .backgroundColor(this.mobileMoreHoveredAction === action
-      ? $r('app.color.bg_secondary') : Color.Transparent)
-    .opacity(isEnabled ? 1 : 0.4)
-    .enabled(isEnabled)
-    .focusable(true)
-    .onHover((isHover: boolean): void => {
-      this.mobileMoreHoveredAction = isHover && isEnabled ? action : '';
-    })
-    .onClick((): void => {
-      this.moreMenuOpen = false;
-      onTap();
-    })
-    .accessibilityText(label)
-  }
-
-  /** v1.58 / v1.67：「⋯」应用组的写作统计行，行尾显示连写天数。 */
-  @Builder
-  MobileMoreStatsItem() {
-    Row({ space: Space.s3 }) {
-      Icon('flame', Space.s5, $r('app.color.text_secondary'))
-      Text('写作统计')
-        .fontSize(FontSize.body1)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(this.vaultStatsScanning || this.vaultStatsFailed
-        ? '…' : '连写 ' + this.vaultStatsModel.streakDays.toString() + ' 天')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-        .maxLines(1)
-    }
-    .width('100%')
-    .height(Size.touch)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .borderRadius(Radius.control)
-    .backgroundColor(this.mobileMoreHoveredAction === 'stats'
-      ? $r('app.color.bg_secondary') : Color.Transparent)
-    .focusable(true)
-    .onHover((isHover: boolean): void => {
-      this.mobileMoreHoveredAction = isHover ? 'stats' : '';
-    })
-    .onClick((): void => {
-      this.moreMenuOpen = false;
-      void this.openVaultStats('note', 'workspace-more-button');
-    })
-    .accessibilityText('写作统计')
-  }
-
-  /** v1.31 31.3：分段按钮——选择后立即生效并关闭菜单（沿用 v1.7 行为） */
-  @Builder
-  MobileMoreSegButton(mode: EditorExperienceMode, label: string) {
-    Text(label)
-      .fontSize(FontSize.body2)
-      .fontWeight(this.experienceMode === mode ? 600 : 400)
-      .fontColor(this.experienceMode === mode ? $r('app.color.brand') : $r('app.color.text_primary'))
-      .textAlign(TextAlign.Center)
-      .height(Space.s10)
-      .padding({ left: Space.s4, right: Space.s4 })
-      .borderRadius(Radius.full)
-      .backgroundColor(this.experienceMode === mode ? $r('app.color.brand_bg') : Color.Transparent)
-      .focusable(true)
-      .accessibilityText(label + (this.experienceMode === mode ? '，已选中' : ''))
-      .onClick((): void => {
-        this.moreMenuOpen = false;
-        void this.selectEditorExperience(mode);
-      })
-  }
-
-  /** v1.31 31.4：同步到 Git——待推送为 --blue 底圆形计数徽标（与顶栏角标一致），读屏「N 个提交待推送」 */
-  @Builder
-  MobileMoreGitSyncItem() {
-    Row({ space: Space.s3 }) {
-      Icon('sync', Space.s5, $r('app.color.text_secondary'))
-      Text('同步到 Git')
-        .fontSize(FontSize.body1)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-      if (this.gitAheadCommitCount > 0) {
-        Text(this.gitAheadBadgeLabel())
-          .fontSize(FontSize.caption)
-          .fontWeight(Weight.semibold)
-          .lineHeight(Space.s5)
-          .fontColor($r('app.color.on_brand'))
-          .textAlign(TextAlign.Center)
-          .constraintSize({ minWidth: Space.s5 })
-          .padding({ left: Space.s1, right: Space.s1 })
-          .borderRadius(Radius.full)
-          .backgroundColor($r('app.color.brand'))
-          .accessibilityText(this.gitAheadCommitCount.toString() + ' 个提交待推送')
-      }
-    }
-    .width('100%')
-    .height(Size.touch)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .borderRadius(Radius.control)
-    .backgroundColor(this.mobileMoreHoveredAction === 'sync'
-      ? $r('app.color.bg_secondary') : Color.Transparent)
-    .focusable(true)
-    .onHover((isHover: boolean): void => {
-      this.mobileMoreHoveredAction = isHover ? 'sync' : '';
-    })
-    .onClick((): void => {
-      this.moreMenuOpen = false;
-      void this.openGitSyncDialog();
-    })
-    .accessibilityText('同步到 Git')
-    .accessibilityTextHint(this.gitAheadCommitCount > 0
-      ? '有 ' + this.gitAheadCommitCount.toString() + ' 个提交待推送' : '打开 Git 同步窗口')
   }
 
   @Builder

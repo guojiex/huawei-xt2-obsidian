@@ -599,6 +599,10 @@ test('空库与空边：buildData / layout / subsetOf 全部安全空操作', ()
 
 const indexSource = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspaceMenuSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
+const paneMenuSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/PaneMoreMenu.ets', import.meta.url));
 const pageSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/KnowledgeGraphPage.ets', import.meta.url));
 const wikiSource = readSourceFile(
@@ -666,8 +670,13 @@ test('源级：空双链库隐藏图谱入口（hasLinks + 两处入口闸门）
   assert.ok(wikiSource.includes('static hasLinks'), 'WikiLinkService.hasLinks 缺失');
   assert.ok(indexSource.includes('private scheduleWikiLinkPresenceRefresh'),
     '空闲复查双链存在性的调度方法缺失');
-  assert.ok((indexSource.match(/if \(this\.vaultHasWikiLinks\) \{/g) || []).length >= 2,
-    '「在图谱中查看」与「知识图谱」两处菜单入口必须由 vaultHasWikiLinks 闸门');
+  // v2.73：两处菜单入口随菜单族下沉，闸门迁到 WorkspaceMoreMenu 的 hasWikiLinks @Prop；
+  // Index 计算 hasWikiLinks: this.vaultHasWikiLinks 传下去，Pane menu 同样接该闸门。
+  assert.ok((workspaceMenuSource.match(/if \(this\.hasWikiLinks\) \{/g) || []).length >= 2,
+    '「在图谱中查看」与「知识图谱」两处菜单入口必须由 hasWikiLinks 闸门');
+  assert.match(workspaceMenuSource, /@Prop hasWikiLinks: boolean = false;/);
+  assert.match(indexSource, /hasWikiLinks: this\.vaultHasWikiLinks,/);
+  assert.match(paneMenuSource, /if \(this\.hasWikiLinks\) \{/);
 });
 
 /* ------------------- 动效纯逻辑：缓动曲线（13.13 / 13.14） ------------------- */

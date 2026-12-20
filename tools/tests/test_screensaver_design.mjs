@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { readSourceFile } from './lib/source.mjs';
 
 const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspaceMenu = readSourceFile(new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const mask = readSourceFile(new URL('../../entry/src/main/ets/components/StartupMask.ets', import.meta.url));
 const ambience = readSourceFile(new URL('../../entry/src/main/ets/components/StartupAmbience.ets', import.meta.url));
 const settings = readSourceFile(new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url));
@@ -18,9 +19,9 @@ const store = readSourceFile(new URL('../../entry/src/main/ets/model/ScreenSaver
 const moduleJson5 = readFileSync(new URL('../../entry/src/main/module.json5', import.meta.url), 'utf8');
 
 test('65.1 more menu keeps a permanent screen saver entry before settings', () => {
-  assert.match(index, /MobileMoreMenuItem\('screenSaver', 'screenSaver', '屏保 \/ 台历', true/);
-  const saverAt = index.indexOf("MobileMoreMenuItem('screenSaver'");
-  const settingsAt = index.indexOf("MobileMoreMenuItem('settings'");
+  assert.match(workspaceMenu, /MobileMoreMenuItem\('screenSaver', 'screenSaver', '屏保 \/ 台历', true/);
+  const saverAt = workspaceMenu.indexOf("MobileMoreMenuItem('screenSaver'");
+  const settingsAt = workspaceMenu.indexOf("MobileMoreMenuItem('settings'");
   assert.ok(saverAt >= 0 && settingsAt > saverAt, 'screen saver entry must precede settings (group tail)');
   assert.match(index, /private openScreenSaver\(\): void \{/);
   assert.match(index, /this\.screenSaverOpen = true;/);

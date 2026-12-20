@@ -13,6 +13,7 @@ const editorWebSource = fs.readFileSync(new URL('../../web/mdeditor/src/index.ts
 const editorBridgeSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/EditorWebView.ets', import.meta.url), 'utf8');
 const previewBridgeSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/PreviewWebView.ets', import.meta.url), 'utf8');
 const indexSource = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+const workspaceMenuSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url), 'utf8');
 
 function extractFunction(source, signature, nextSignature) {
   const start = source.indexOf(signature);
@@ -221,5 +222,8 @@ test('native bridges and workspace connect source anchors, manual pause, and per
   assert.match(indexSource, /onSourceScrollChange: \(anchor: PreviewFollowAnchor\)/);
   assert.match(indexSource, /saveFollowPreview\(enabled\)/);
   assert.match(indexSource, /editorBridgeForPane\(pair\.sourcePane\)\.reportVisibleSourceAnchor\(\)/);
-  assert.match(indexSource, /跟随编辑：' \+ \(this\.followPreviewEnabled/);
+  // v2.73：菜单文案随 Menu 族下沉，Index 仍提供 followPreviewEnabled 并接线开关
+  assert.match(workspaceMenuSource, /跟随编辑：' \+ \(this\.followPreviewEnabled/);
+  assert.match(indexSource, /followPreviewEnabled: this\.followPreviewEnabled,/);
+  assert.match(indexSource, /onSetPreviewFollow: \(enabled: boolean\): void => \{ this\.setPreviewFollowEnabled\(enabled\); \}/);
 });

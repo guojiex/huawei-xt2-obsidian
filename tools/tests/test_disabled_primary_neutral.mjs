@@ -12,6 +12,7 @@ const shareFile = read('../../entry/src/main/ets/components/ShareFilePreviewDial
 const shareImage = read('../../entry/src/main/ets/components/ShareImagePreviewDialog.ets');
 const shareText = read('../../entry/src/main/ets/components/ShareTextPreviewDialog.ets');
 const index = read('../../entry/src/main/ets/pages/Index.ets');
+const workspaceMenu = read('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets');
 const settings = read('../../entry/src/main/ets/components/SettingsView.ets');
 const prototype = read('../../docs/prototype/v2/index.html');
 
@@ -65,7 +66,7 @@ test('share preview primary buttons go gray while busy (32.12)', () => {
 
 test('menu items and settings rows keep their prototype disabled semantics (32.12)', () => {
   // 单屏菜单禁用项：0.4（原型 .mobile-top-more .menu-group>button:disabled{opacity:.4}）
-  assert.match(index, /\.opacity\(isEnabled \? 1 : 0\.4\)/);
+  assert.match(workspaceMenu, /\.opacity\(isEnabled \? 1 : 0\.4\)/);
   assert.match(prototype, /\.mobile-top-more \.menu-group>button:disabled\{opacity:\.4\}/);
   // 设置操作行（复制构建提交号 / 导出当前知识库）不是主按钮：保留 0.4 行内弱化
   assert.match(settings, /\.opacity\(isBuildCommitKnown\(this\.buildCommitState\(\)\) \? 1 : 0\.4\)/);

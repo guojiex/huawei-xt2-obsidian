@@ -3,17 +3,24 @@ import test from 'node:test';
 import { readSourceFile } from './lib/source.mjs';
 
 // v1.31 31.1–31.6：单屏「…」菜单视觉整理 —— 三组 / 图标行 / 编辑模式分段 / 计数徽标 / 禁用态 / 外形。
+// v2.73：实现从 Index @Builder 下沉到 components/WorkspaceMoreMenu.ets（Index 只剩接线）。
 const index = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspace = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const icons = readSourceFile(
   new URL('../../entry/src/main/ets/common/Icons.ets', import.meta.url));
 const prototype = readSourceFile(
   new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
-const menuStart = index.indexOf('  MoreMenu() {');
-const menuEnd = index.indexOf('\n  @Builder\n  NoteNavigation(', menuStart);
-assert.ok(menuStart >= 0 && menuEnd > menuStart, 'could not find Index.MoreMenu');
-const menu = index.slice(menuStart, menuEnd);
+const menuStart = workspace.indexOf('  MoreMenu() {');
+assert.ok(menuStart >= 0, 'could not find WorkspaceMoreMenu.MoreMenu');
+const menu = workspace.slice(menuStart);
+
+const wiringStart = index.indexOf('  MoreMenuButton() {');
+const wiringEnd = index.indexOf('\n  @Builder\n  NoteNavigation(', wiringStart);
+assert.ok(wiringStart >= 0 && wiringEnd > wiringStart, 'could not find Index.MoreMenuButton wiring');
+const wiring = index.slice(wiringStart, wiringEnd);
 
 test('menu renders three groups in order: note / experience / app', () => {
   const noteGroup = menu.indexOf('MobileMoreMenuNoteGroup() {');
@@ -36,9 +43,11 @@ test('menu renders three groups in order: note / experience / app', () => {
   assert.match(menu, /'连写 '/);
   assert.match(icons, /name === 'flame'/);
   // 切换仅两栏为不同笔记时
-  assert.match(menu, /experienceMode === 'professional'[\s\S]*?currentFilePath !== this\.rightFilePath/);
+  assert.match(menu, /experienceMode === 'professional'[\s\S]*?this\.hasActiveNote/);
+  assert.match(wiring, /canSwitchActiveNote: this\.experienceMode === 'professional' && this\.currentFilePath\.length > 0 &&\s*this\.rightFilePath\.length > 0 && this\.currentFilePath !== this\.rightFilePath/);
   // 切换到笔记：标题去 .md（31.1 不显示带扩展名的文件名；显示名走 common/NotePath 同源函数）
-  assert.match(menu, /切换到笔记：' \+ \(this\.activeNotePane\(\) === 'left'[\s\S]*?noteDisplayNameOfPath\(this\.rightFilePath\)/);
+  assert.match(menu, /'切换到笔记：' \+ this\.switchTargetName/);
+  assert.match(wiring, /this\.activeNotePane\(\) === 'left'\s*\? noteDisplayNameOfPath\(this\.rightFilePath\) : noteDisplayNameOfPath\(this\.currentFilePath\)/);
 });
 
 test('icon rows use line icons, touch height, body font and ellipsis (31.2)', () => {
@@ -78,15 +87,14 @@ test('experience mode is one row with a simple/professional segment (31.3)', () 
   assert.match(seg, /app\.color\.brand_bg/);
   assert.match(seg, /app\.color\.brand'/);
   assert.match(seg, /Radius\.full/);
-  assert.match(seg, /void this\.selectEditorExperience\(mode\)/);
-  assert.match(seg, /this\.moreMenuOpen = false;/);
+  assert.match(seg, /this\.onSelectExperience\(mode\)/);
+  assert.match(seg, /this\.onMenuOpenChange\(false\);/);
 });
 
 test('git ahead count is a blue pill badge, not link-style text (31.4)', () => {
   const gitStart = menu.indexOf('MobileMoreGitSyncItem() {');
-  const gitEnd = menu.indexOf('\n  @Builder\n  NoteNavigation(', gitStart);
-  const git = menu.slice(gitStart, gitEnd);
-  assert.match(git, /gitAheadBadgeLabel\(\)/);
+  const git = menu.slice(gitStart);
+  assert.match(git, /gitAheadLabel/);
   assert.match(git, /app\.color\.on_brand/);
   assert.match(git, /app\.color\.brand'/);
   assert.match(git, /Radius\.full/);
@@ -101,9 +109,10 @@ test('git ahead count is a blue pill badge, not link-style text (31.4)', () => {
 test('note actions dim to 40% and stay disabled when no note is open (31.5)', () => {
   assert.match(menu, /\.opacity\(isEnabled \? 1 : 0\.4\)/);
   assert.match(menu, /\.enabled\(isEnabled\)/);
-  // 分享域已拆至 ShareFlowPanel，菜单动作经 shareFlowApi 转发
-  assert.match(menu, /this\.activeFilePath\(\)\.length > 0, \(\): void => \{\s*this\.shareFlowApi\?\.openShareNoteDialog\(\);/);
-  assert.match(menu, /this\.activeFilePath\(\)\.length > 0, \(\): void => \{\s*this\.toggleBacklinks\(this\.activeNotePane\(\)\);/);
+  // 分享域已拆至 ShareFlowPanel，菜单动作经 onShareNote 回调转发（Index 接线到 shareFlowApi）
+  assert.match(menu, /this\.hasActiveNote, \(\): void => \{\s*this\.onShareNote\(\);/);
+  assert.match(menu, /this\.hasActiveNote, \(\): void => \{\s*this\.onToggleBacklinks\(\);/);
+  assert.match(wiring, /this\.shareFlowApi\?\.openShareNoteDialog\(\);/);
 });
 
 test('menu shell matches the v2 mobile-top-more spec (31.6)', () => {
@@ -135,4 +144,7 @@ test('menu actions still trigger the original operations', () => {
   // test_git_sync_badge.mjs:24 同口径，本断言跟随更新。
   assert.match(index, /void this\.openGitSyncDialog\(\);/);
   assert.match(index, /this\.openSettings\('note', 'general'\);/);
+  // 新组件只发回调，不含具体业务动作；点击先关菜单再执行回调。
+  assert.match(menu, /this\.onMenuOpenChange\(false\);\s*onTap\(\);/);
+  assert.match(wiring, /onMenuOpenChange: \(open: boolean\): void => \{ this\.moreMenuOpen = open; \}/);
 });

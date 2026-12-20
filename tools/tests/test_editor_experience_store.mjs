@@ -10,6 +10,7 @@ const { transformSync } = require('esbuild');
 const policySource = fs.readFileSync(new URL('../../entry/src/main/ets/model/EditorExperiencePolicy.ets', import.meta.url), 'utf8');
 const storeSource = fs.readFileSync(new URL('../../entry/src/main/ets/model/EditorExperienceStore.ets', import.meta.url), 'utf8');
 const indexSource = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+const workspaceMenuSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url), 'utf8');
 const settingsSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url), 'utf8');
 const editorSource = fs.readFileSync(new URL('../../entry/src/main/ets/components/EditorWebView.ets', import.meta.url), 'utf8');
 const storeStart = storeSource.indexOf('export class EditorExperienceStore');
@@ -111,16 +112,16 @@ test('the workspace loads mode independently of restored editor and preview flag
   assert.match(selection, /this\.experienceMode = mode;/);
   assert.match(indexSource, /偏好保存失败；重启后无法保证保留本次选择/);
   // v1.31 31.3：编辑模式改为一行分段（简单/专业），不再用两行菜单项
-  assert.match(indexSource, /this\.MobileMoreSegButton\('simple', '简单'\)/);
-  assert.match(indexSource, /this\.MobileMoreSegButton\('professional', '专业'\)/);
+  assert.match(workspaceMenuSource, /this\.MobileMoreSegButton\('simple', '简单'\)/);
+  assert.match(workspaceMenuSource, /this\.MobileMoreSegButton\('professional', '专业'\)/);
   assert.match(indexSource, /onExperienceModeChange: \(mode: EditorExperienceMode\): void => \{ void this\.selectEditorExperience\(mode\); \}/);
   assert.match(settingsSource, /ExperienceModeRow\('simple', '简单模式'/);
   assert.match(settingsSource, /ExperienceModeRow\('professional', '专业模式'/);
   assert.match(settingsSource, /onExperienceModeKey\(mode: EditorExperienceMode/);
   assert.match(indexSource, /@State focusMoreMenuOnAppear: boolean = false/);
-  assert.match(indexSource, /\.id\('workspace-more-button'\)/);
+  assert.match(workspaceMenuSource, /\.id\('workspace-more-button'\)/);
   // 2026-11-08 DFX 收口：裸 requestFocus 全部改走 FocusRequest.safely（common/FocusRequest.ets）
-  assert.match(indexSource, /FocusRequest\.safely\(this\.getUIContext\(\), 'workspace-more-button'\)/);
+  assert.match(workspaceMenuSource, /FocusRequest\.safely\(this\.getUIContext\(\), 'workspace-more-button'\)/);
   assert.match(editorSource, /@Prop @Watch\('onExperienceChanged'\) experienceMode: string = 'simple'/);
   assert.match(editorSource, /window\.__mdeditor\.setExperience\('\$\{safeMode\}'\)/);
   assert.match(indexSource, /if \(this\.experienceMode === 'simple'\) \{[\s\S]*this\.LeftWorkspacePane\(false\)/);

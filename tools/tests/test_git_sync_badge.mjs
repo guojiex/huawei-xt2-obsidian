@@ -8,6 +8,8 @@ const { transformSync } = require('esbuild');
 import { readSourceFile } from './lib/source.mjs';
 
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspaceMenuSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const shareFlowSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/ShareFlowPanel.ets', import.meta.url));
 
@@ -98,7 +100,11 @@ test('Git entry visibility does not gate remote-link sharing', () => {
   assert.match(source, /this\.GitSyncButton\(\)/);
   assert.match(source, /const GIT_ENTRY_UI_ENABLED: boolean = true/);
   // 2026-12-15 起 currentVaultIsGit 薄包装下沉为 VaultRegistry.currentIsGitVault。
-  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitAheadBadge\(\)/);
+  // v2.73：顶栏菜单按钮的热角标也下沉到 WorkspaceMoreMenu，Index 仍用 @BuilderParam
+  // 把同一个 GitAheadBadge() 交给子组件（不复制实现）；showGitEntry 保留原门控。
+  assert.match(source, /showGitEntry: GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\),/);
+  assert.match(source, /gitAheadBadge: \(\): void => \{ this\.GitAheadBadge\(\); \}/);
+  assert.match(workspaceMenuSource, /if \(this\.showGitEntry && this\.gitAheadCommitCount > 0\) \{\s*this\.gitAheadBadge\(\)/);
   assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitSyncButton\(\)/);
   // openShareDialog（含分享范围与格式选项构建）已随分享域拆至 ShareFlowPanel
   const shareDialogStart = shareFlowSource.indexOf('  private async openShareDialog(scope: ShareLinkScope');

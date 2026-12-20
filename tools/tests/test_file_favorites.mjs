@@ -145,6 +145,8 @@ const fileTreeViewSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/FileTreeView.ets', import.meta.url));
 const indexSource = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const workspaceMenu = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const iconsSource = readSourceFile(
   new URL('../../entry/src/main/ets/common/Icons.ets', import.meta.url));
 const moduleSource = readSourceFile(
@@ -230,8 +232,8 @@ test('源级：Index「⋯」菜单入口 + 永久删除清理 + 改名 / 移动
   assert.match(indexSource, /private ensureFavoriteStore\(\): void/);
   assert.match(indexSource, /private isFavoriteNote\(relPath: string\): boolean/);
   assert.match(indexSource, /private toggleFavoriteActiveNote\(\): void/);
-  assert.match(indexSource, /MobileMoreMenuItem\('favorite', 'star',/);
-  assert.match(indexSource, /'取消收藏此笔记' : '收藏此笔记'/);
+  assert.match(workspaceMenu, /MobileMoreMenuItem\('favorite', 'star',/);
+  assert.match(workspaceMenu, /'取消收藏此笔记' : '收藏此笔记'/);
   assert.match(indexSource, /removePaths\(this\.currentVaultId, \[relPath\]\)/);
   assert.match(indexSource, /removePaths\(this\.currentVaultId, outcome\.succeeded\)/);
   const retargetCount = (indexSource.match(/\(this\.favoriteStore as FavoriteStore\)\.retarget/g) ?? []).length;
