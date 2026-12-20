@@ -1,0 +1,273 @@
+<title>商务用户模拟试用</title>
+<meta name="claude:search" content="四位虚构商务用户（创始人、律师、销售总监、投资人）在华为三折叠上试用曜石笔记 1.18.0 的模拟记录。逐步写出他们做了什么、看到什么、在哪里卡住、会给几星评价，最后汇总成按优先级排列的改进清单。文档式页面，蓝白配色。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: 单栏文档，每位用户一段“试用日志”（步骤时间线 + 卡点标记），末尾汇总改进表 */
+:root{
+  --bg:#f4f6f9; --paper:#ffffff; --ink:#1d2430; --muted:#5b6270; --line:#e2e6ec;
+  --accent:#0062cc; --accent-soft:#eaf3ff; --good:#267050; --good-soft:#e6f3ec;
+  --warn:#9a5a00; --warn-soft:#fbf1e2; --danger:#b03038; --danger-soft:#fbeaeb; --nav:#f5f6f8;
+  --f-display:"Noto Serif SC","Songti SC",serif;
+  --f-body:"Noto Sans SC","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f141b; --paper:#1a2029; --ink:#e4e8ef; --muted:#9ba5b3; --line:#2d3541;
+  --accent:#71b3ff; --accent-soft:#1f324a; --good:#75c7a0; --good-soft:#18302a;
+  --warn:#e3a85a; --warn-soft:#33281a; --danger:#ff7b7b; --danger-soft:#3a1f22; --nav:#151b23; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f141b; --paper:#1a2029; --ink:#e4e8ef; --muted:#9ba5b3; --line:#2d3541;
+  --accent:#71b3ff; --accent-soft:#1f324a; --good:#75c7a0; --good-soft:#18302a;
+  --warn:#e3a85a; --warn-soft:#33281a; --danger:#ff7b7b; --danger-soft:#3a1f22; --nav:#151b23; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.8 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:800px;margin:0 auto;padding-block:48px 96px;display:flex;flex-direction:column;gap:64px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.3}
+h1{font-size:clamp(30px,6vw,44px)}
+h2{font-size:clamp(22px,4vw,28px)}
+h3{font-size:18px;font-family:var(--f-body);font-weight:700}
+p{margin:0}
+section,header{display:flex;flex-direction:column;gap:16px}
+.eyebrow{font-size:13px;letter-spacing:.14em;color:var(--accent);font-weight:500}
+.lede{font-size:18px;color:var(--muted)}
+.muted{color:var(--muted)} .small{font-size:14px}
+code{font-family:var(--f-mono);font-size:.86em;background:var(--nav);padding:1px 5px;border-radius:4px}
+.note{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;gap:8px;font-size:15px}
+.who{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:12px}
+.who .meta{grid-column:1/-1;font-size:14px;color:var(--muted)}
+.stars{font-family:var(--f-mono);color:var(--warn);font-size:15px;white-space:nowrap}
+.task{font-size:15px;background:var(--accent-soft);color:var(--ink);border-radius:10px;padding:10px 14px}
+.task b{color:var(--accent)}
+.log{list-style:none;margin:0;padding:0;display:grid;gap:0;border-left:2px solid var(--line);margin-left:6px}
+.log li{position:relative;padding:0 0 18px 22px;display:grid;gap:4px}
+.log li::before{content:"";position:absolute;left:-7px;top:9px;width:12px;height:12px;border-radius:50%;background:var(--paper);border:2px solid var(--muted)}
+.log li.ok::before{border-color:var(--good)}
+.log li.stuck::before{border-color:var(--danger);background:var(--danger)}
+.log li.meh::before{border-color:var(--warn)}
+.log .act{font-size:14px;color:var(--muted)}
+.log q{display:block;quotes:none;font-size:16px}
+.log q::before{content:"“"} .log q::after{content:"”"}
+.tag{display:inline-block;font-size:12px;line-height:1.5;padding:1px 8px;border-radius:99px;margin-right:6px;white-space:nowrap}
+.t-bad{background:var(--danger-soft);color:var(--danger)}
+.t-warn{background:var(--warn-soft);color:var(--warn)}
+.t-good{background:var(--good-soft);color:var(--good)}
+.t-acc{background:var(--accent-soft);color:var(--accent)}
+.review{border-left:3px solid var(--warn);background:var(--paper);border-radius:0 12px 12px 0;padding:12px 16px;display:grid;gap:4px;font-size:15px}
+.review .stars{font-size:13px}
+.verdict{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px}
+.verdict b{color:var(--ink)}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.6;min-width:700px}
+th,td{text-align:left;vertical-align:top;padding:11px 13px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);font-size:13px;background:var(--nav)}
+tr:last-child td{border-bottom:0}
+.hit{font-family:var(--f-mono);font-size:12px;color:var(--muted);white-space:nowrap}
+.grp td{background:var(--nav);font-weight:700;font-size:13px;color:var(--accent)}
+.words{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--paper);font-size:14px}
+.words div{padding:9px 14px;border-bottom:1px solid var(--line)}
+.words .h{background:var(--nav);color:var(--muted);font-size:13px}
+.words .from{border-right:1px solid var(--line);font-family:var(--f-mono);font-size:13px}
+@media(max-width:520px){.words{grid-template-columns:minmax(0,1fr)}.words .from{border-right:0;border-bottom:0;padding-bottom:0}}
+ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
+</style>
+
+<div class="page">
+
+<header>
+  <span class="eyebrow">曜石笔记 1.18.0 · 模拟试用 · 2026-12-20</span>
+  <h1>四位商务用户第一次打开曜石笔记</h1>
+  <p class="lede">我扮演四位用 XT2 的商务人士，各自带着一件真事来用这个应用：从应用市场装上、第一次打开，到完成任务或放弃。每一步看到的界面都按真机截图、教程库内容和现有代码核对过；他们说的话和打分是模拟的。</p>
+  <div class="note small">
+    <b>依据</b>
+    <span>真机截图 <code>assets/营销素材/真机截图_1.18.0/</code>（三栏、简单模式双栏、分享面板、笔记库管理、设置）；首次启动笔记 <code>sample_vault/notes/00_开始/快速上手.md</code>；新建笔记对话框 <code>NoteDialogs.ets</code>（目录选择 + 名称 + 类型）；默认编辑模式为简单模式（<code>EditorExperiencePolicy.ets</code>）。</span>
+    <span><b>顺带更正</b>：上一版计划书把“库门禁锁”算作已有能力。实际 v1.60 只有设计稿，原生没有实现。</span>
+  </div>
+</header>
+
+<!-- 1 -->
+<section>
+  <span class="eyebrow">用户一</span>
+  <div class="note">
+    <div class="who"><h3>周总 · 软件公司创始人</h3><span class="stars">★★☆☆☆</span>
+      <span class="meta">45 岁，每天 5 个会。之前用系统备忘录和微信“文件传输助手”记事。在花粉俱乐部看到“三折叠专属笔记”的帖子，装来试试。</span></div>
+    <p class="task"><b>他的任务：</b>9:30 见客户，会上记纪要，会后把纪要和待办发给客户的李经理。</p>
+    <ol class="log">
+      <li class="meh"><span class="act">第一次打开，进入“曜石笔记教程”库的《快速上手》</span>
+        <q>一上来是一张表，讲单屏、双屏、三屏分别是什么布局。我知道我的手机能展开，我想知道的是怎么记东西。</q>
+        <q>下面写着“小艺练习是接入后的验收素材，当前不表示已经连接小艺”。验收素材？这是给开发看的吧。</q></li>
+      <li class="meh"><span class="act">在找“新建”。教程说点目录头部的 ＋</span>
+        <q>顶上是“Agent 对话”、分享、全屏、三个点，没有“新建”。原来要在左边目录里找那个小加号。</q></li>
+      <li class="stuck"><span class="act">点 ＋，弹出对话框：选目录、输入笔记名称、选笔记还是文件夹</span>
+        <q>客户已经坐下了，我还在给笔记起名字、选放哪个文件夹。备忘录点一下就能写。</q>
+        <span><span class="tag t-bad">卡点</span>新建要 3 到 4 步，开会时太慢</span></li>
+      <li class="ok"><span class="act">开始写。默认是简单模式，打字就是排版好的正文</span>
+        <q>写起来还行，展开后字很大，很舒服。点那个勾选框能插待办，不错。</q></li>
+      <li class="meh"><span class="act">想写“李经理 周三前发需求清单”</span>
+        <q>待办就是一个勾，没法写谁负责、哪天到期。会后我还得把这几条抄到日历里。</q>
+        <span><span class="tag t-warn">缺</span>待办没有负责人和截止日期；不能汇总</span></li>
+      <li class="stuck"><span class="act">会后点分享，看到长图、PDF、Markdown 文件、文本四项</span>
+        <q>长图下面直接写着“带水印”。我给客户发纪要，上面印着别人家的软件名，不行。</q>
+        <q>PDF 可以，但对方习惯改 Word。Markdown 文件是什么？对方打不开吧。</q>
+        <span><span class="tag t-bad">卡点</span>没有 Word；长图水印不能去；“Markdown 文件”对外人没意义</span></li>
+      <li class="meh"><span class="act">最后用“文本”发到微信</span>
+        <q>格式全没了，表格变成了一行一行的字。凑合用。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★☆☆☆ 应用市场评论（模拟）</span><span>界面很漂亮，展开后写字舒服。但新建一篇笔记要起名选文件夹，开会根本来不及；发给客户只能带水印长图或者 PDF，没有 Word。先回备忘录了。</span></div>
+    <div class="verdict"><span><b>留不留：</b>不留，三天后没再打开</span><span><b>能让他回来的一件事：</b>一键新建 + 会后一键发 Word</span></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section>
+  <span class="eyebrow">用户二</span>
+  <div class="note">
+    <div class="who"><h3>林律师 · 律所合伙人</h3><span class="stars">★☆☆☆☆</span>
+      <span class="meta">39 岁，手上同时有 20 多个案子。对“数据存哪里”非常敏感，看到商店介绍里“数据留在设备本地”才下载的。</span></div>
+    <p class="task"><b>她的任务：</b>把手上一个并购案的材料放进来：合同 PDF、会谈记录，摘几条关键条款，并且不能让别人看到。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">读商店介绍和隐私说明</span>
+        <q>本地存储、不上传，这是我下载的唯一原因。</q></li>
+      <li class="meh"><span class="act">新建了一个“并购案_星河”库。进入笔记库管理页</span>
+        <q>卡片上写着 <code>vaults/并购案_星河 · 不参与同步</code>。vaults 是什么？“不参与同步”又是什么意思，我的东西会被同步到哪里吗？</q>
+        <q>每个库下面都有一个红色的“删除”按钮，和“分享”“改名”排在一起，有点吓人。</q></li>
+      <li class="stuck"><span class="act">把合同 PDF 从文件管理导进来</span>
+        <q>导入库只能导整个文件夹或者压缩包。导进去以后，目录里看不到 PDF，只有笔记和图片。</q>
+        <span><span class="tag t-bad">卡点</span>库内不能打开 PDF（BB-07 未分配，v2.77 待 API 门禁）</span></li>
+      <li class="meh"><span class="act">只好另开一个 PDF 阅读器，左右分屏，手抄条款</span>
+        <q>三折叠展开了，我却在两个应用之间来回切，抄完还没法标页码。</q></li>
+      <li class="stuck"><span class="act">找“加密”或“上锁”</span>
+        <q>设置里翻了一遍，没有。我出差时手机经常放在会议桌上，助理也会拿去看日程。客户的东西不能一打开就能看到。</q>
+        <span><span class="tag t-bad">卡点</span>没有任何锁（v1.60 只有设计稿；生物识别 BB-09 待拍板）</span></li>
+    </ol>
+    <div class="review"><span class="stars">★☆☆☆☆ 应用市场评论（模拟）</span><span>说是本地存储很安全，结果连个密码锁都没有，也打不开 PDF。律师用不了。</span></div>
+    <div class="verdict"><span><b>留不留：</b>当天卸载</span><span><b>能让她回来的一件事：</b>按库上锁（指纹解锁）+ 库里能打开 PDF</span></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section>
+  <span class="eyebrow">用户三</span>
+  <div class="note">
+    <div class="who"><h3>陈总监 · 销售总监</h3><span class="stars">★★★☆☆</span>
+      <span class="meta">36 岁，管 40 个重点客户。之前用 Excel 记客户跟进，在手机上看很痛苦。用过一阵 Notion，有点概念。</span></div>
+    <p class="task"><b>他的任务：</b>给每个客户建档，周一早上看一眼“这周该跟进谁”。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">每个客户建一篇笔记，用文件夹分“签约 / 谈判 / 线索”</span>
+        <q>文件夹拖来拖去挺顺手，左滑能移动。</q></li>
+      <li class="ok"><span class="act">在笔记顶部发现“属性”，加了阶段、年费、下次跟进日期</span>
+        <q>有属性，这个好。和 Notion 的数据库字段有点像。</q></li>
+      <li class="stuck"><span class="act">想看所有客户的“下次跟进”排成一列</span>
+        <q>属性只能一篇一篇点开看。我要的是一张表，按日期排，今天该打谁的电话一眼就知道。现在跟 Excel 比还退步了。</q>
+        <span><span class="tag t-bad">卡点</span>没有按属性的表格 / 筛选视图</span></li>
+      <li class="meh"><span class="act">试了搜索“12-23”</span>
+        <q>能搜出来，但混着正文里所有出现 12-23 的地方。</q></li>
+      <li class="meh"><span class="act">切到专业模式看了一眼</span>
+        <q>属性原来是这一堆 <code>title: date: tags:</code>。我不会去改这个，还是用简单模式吧。</q></li>
+      <li class="ok"><span class="act">打开“关系图谱”</span>
+        <q>客户和会议记录连成一张网，展开屏上挺好看，给老板汇报时可以拿出来。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★★☆☆ 应用市场评论（模拟）</span><span>大屏体验是我用过最好的笔记应用，属性和图谱也有。就差一个能按属性筛选排序的表格视图，有了就能替掉我的客户 Excel。</span></div>
+    <div class="verdict"><span><b>留不留：</b>留着，但每周只开一两次</span><span><b>能让他天天用的一件事：</b>属性表格视图 + 汇总所有待办</span></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section>
+  <span class="eyebrow">用户四</span>
+  <div class="note">
+    <div class="who"><h3>高女士 · 投资机构合伙人</h3><span class="stars">★★☆☆☆</span>
+      <span class="meta">47 岁，每月出差两周，同时用 XT2 和 MatePad Pro。每周看十几份 BP。</span></div>
+    <p class="task"><b>她的任务：</b>飞机上读 BP 记要点，落地回酒店在 MatePad 上接着整理，周一在投委会上拿手机给合伙人看。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">飞行模式下记笔记</span>
+        <q>离线完全没问题，打开也快。双栏一边看上一个项目的笔记一边写这个，很方便。</q></li>
+      <li class="stuck"><span class="act">回酒店打开 MatePad，找刚才的笔记</span>
+        <q>平板上什么都没有。笔记库页写着“华为云空间 · 未开启”，点进去要去设置里开，开了以后还要新建一个云空间库，原来的库不会自己上去？</q>
+        <q>另一个选项是 Git，要填仓库地址和令牌。我不知道这是什么。</q>
+        <span><span class="tag t-bad">卡点</span>多设备没有“开了就能用”的方案（v2.38 开关默认关，原库不能直接迁到云）</span></li>
+      <li class="meh"><span class="act">最后用“分享知识库 → ZIP”发给自己，再在平板上导入</span>
+        <q>能用，但这是两份了。哪份是最新的我很快就会搞不清。</q></li>
+      <li class="meh"><span class="act">投委会上把手机展开递给旁边的合伙人</span>
+        <q>他一滑，左边目录出来了，其他项目的名字全看到了。我赶紧拿回来。</q>
+        <span><span class="tag t-warn">缺</span>没有只露当前一篇的演示状态</span></li>
+      <li class="ok"><span class="act">用“沉浸阅读”自己读长笔记</span>
+        <q>这个好，只剩正文，字号可以调。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★☆☆☆ 应用市场评论（模拟）</span><span>单台手机上体验很好，但手机和平板不能同步，出差党用不了。希望直接支持华为云空间。</span></div>
+    <div class="verdict"><span><b>留不留：</b>只在手机上用，平板放弃</span><span><b>能让她留下的一件事：</b>打开开关，现有的库就在平板上出现</span></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">共同的反应</span>
+  <h2>四个人都说了的事</h2>
+  <ol class="plain">
+    <li><b>大屏体验是真的好。</b>四个人都夸了展开后的排版、双栏、沉浸阅读。这是留住人的底子，不用改方向。</li>
+    <li><b>第一次打开不知道该干嘛。</b>教程讲的是形态、双链、样式清单，是功能说明书，不是“一分钟开始”。</li>
+    <li><b>看得到太多“开发者的词”。</b>路径、扩展名、vaults、Agent、Markdown 文件、不参与同步、转为本地库。</li>
+    <li><b>东西进得来、出不去。</b>写得很舒服，但发给别人时只有带水印长图、PDF、源码文件和纯文本。</li>
+    <li><b>“本地很安全”和“没有锁”同时出现，反而减分。</b>宣传越强调隐私，没有锁就越扎眼。</li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">改进清单</span>
+  <h2>按优先级排列</h2>
+  <p class="muted small">“命中”是四位用户里有几位会因为这一项卡住或流失。小改动指不需要新权限、不需要新 API 核实，可以较快排进版本。每条落码前仍按规则先进需求池、再分配版本。</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>改什么</th><th>具体做法</th><th>命中</th><th>成本与前置</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="4">第一优先：小改动，直接影响第一印象和留存</td></tr>
+      <tr><td>新手第一页</td><td>《快速上手》改成三个按钮：“记下第一条”“带进已有笔记”“展开看看”。删掉“验收素材”等内部用语</td><td class="hit">4 / 4</td><td>改样例库内容 + 生成器；不改 UI 结构</td></tr>
+      <tr><td>一键新建</td><td>顶栏和单屏常驻“新建”；点下去直接进入正文，名称默认取第一行或日期时间，目录默认当前文件夹，事后可改</td><td class="hit">3 / 4</td><td>S；与 v2.79 随手记合并考虑</td></tr>
+      <tr><td>界面去技术词</td><td>见下方替换表。正文栏头部默认显示标题，不显示路径和 <code>.md</code></td><td class="hit">4 / 4</td><td>S；涉及 UI 文案，需立版本</td></tr>
+      <tr><td>长图水印可关</td><td>分享长图时增加“不加水印”选项，或默认关、在设置里可开</td><td class="hit">2 / 4</td><td>S；推翻 v1.25 25.4“无开关”，需你拍板</td></tr>
+      <tr><td>库卡片的删除按钮</td><td>删除收进“更多”，不与常用操作并排；保留二次确认</td><td class="hit">1 / 4</td><td>S</td></tr>
+
+      <tr class="grp"><td colspan="4">第二优先：中等投入，决定商务用户会不会留下</td></tr>
+      <tr><td>库上锁</td><td>v1.60 门禁锁落地，并同时决定是否加指纹 / 人脸（BB-09）。文案按 v1.60 要求如实说明“不加密文件”</td><td class="hit">3 / 4</td><td>M；v1.60 安全边界待你确认；生物识别需权限例外</td></tr>
+      <tr><td>Word 导出</td><td>分享面板加“Word 文档”，保留标题、列表、表格、图片</td><td class="hit">2 / 4</td><td>M；需评估 Web 侧生成 docx 的方案</td></tr>
+      <tr><td>待办负责人、截止、汇总</td><td>v2.74 全库待办首版就支持“@人”和日期，按日期排序</td><td class="hit">2 / 4</td><td>M；需修订 v2.74 首版范围</td></tr>
+      <tr><td>属性表格视图</td><td>选一个文件夹，把里面笔记的属性排成表，可按列排序、筛选，点行打开笔记</td><td class="hit">2 / 4</td><td>M；新需求</td></tr>
+      <tr><td>云空间同步开箱即用</td><td>开关放到笔记库页显眼处；已有本地库可一键“移到云空间”</td><td class="hit">2 / 4</td><td>M；依赖 v2.38 的 38.6 探针</td></tr>
+
+      <tr class="grp"><td colspan="4">第三优先：投入大或需核实，等前两层见效后再做</td></tr>
+      <tr><td>库内打开 PDF 与摘录</td><td>BB-07 系统预览先上；v2.77 摘录带页码</td><td class="hit">2 / 4</td><td>M–L；先过 PDF API 门禁</td></tr>
+      <tr><td>递屏演示</td><td>在沉浸阅读上锁定侧栏手势，退出需确认</td><td class="hit">1 / 4</td><td>S–M</td></tr>
+      <tr><td>语音记录 / 转写</td><td>会议中录音、会后转文字</td><td class="hit">1 / 4</td><td>L；需麦克风权限例外（BB-08）</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">措辞</span>
+  <h2>界面用词替换表</h2>
+  <p class="muted small">左边是截图里实际出现的词，右边是商务用户能看懂的说法。专业模式里可以保留原词。</p>
+  <div class="words" role="table" aria-label="界面用词替换表">
+    <div class="h from" role="columnheader">现在</div><div class="h" role="columnheader">建议</div>
+    <div class="from" role="cell">Agent 对话</div><div role="cell">问小艺</div>
+    <div class="from" role="cell">山野手记/日常/冬日散步.md</div><div role="cell">冬日散步（路径只在“属性”或长按时显示）</div>
+    <div class="from" role="cell">vaults/备忘录 · 不参与同步</div><div role="cell">仅存在本机</div>
+    <div class="from" role="cell">转为本地库</div><div role="cell">停止同步，只留在本机</div>
+    <div class="from" role="cell">Markdown 文件</div><div role="cell">原始笔记文件（可用其他笔记应用打开）</div>
+    <div class="from" role="cell">长图：整篇笔记合成一张带水印的图片</div><div role="cell">长图：整篇笔记生成一张图片</div>
+    <div class="from" role="cell">属性 · 4 项</div><div role="cell">保留，商务用户能理解</div>
+    <div class="from" role="cell">小艺练习是接入后的验收素材</div><div role="cell">删除</div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">如果只做三件事</span>
+  <h2>下一个版本</h2>
+  <ol class="plain">
+    <li><b>改新手第一页和界面用词。</b>不需要新功能，四位用户都受益，一个版本就能做完。</li>
+    <li><b>一键新建。</b>开会时能不能马上开写，决定了商务用户会不会把这里当成记录的地方。</li>
+    <li><b>库上锁。</b>先确认 v1.60 的安全边界，把门禁锁做出来；指纹 / 人脸看你是否同意开权限例外。</li>
+  </ol>
+  <p class="muted small">这四位是按商务人群虚构的典型用户，不代表真实调研结果。接入 Analytics Kit 后，可以用“新建笔记次数”“分享格式分布”“第二天是否打开”来验证这里的判断。</p>
+</section>
+
+</div>
