@@ -1,0 +1,509 @@
+<title>曜石笔记商务版计划书</title>
+<meta name="claude:search" content="曜石笔记面向三折叠商务用户的商业计划书。包含用户画像与一天的使用场景、现有功能缺口、营销素材问题清单、新定位文案、六张产品概念图、免费加 Pro 的收费模式和分阶段开发路线。蓝白配色的文档式页面，内嵌平板尺寸的界面线框图。">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: 单栏文档（约 760px 正文）+ 宽幅概念图（最大 1040px），概念图沿用 App v2 设计稿的蓝白 token */
+:root{
+  --bg:#f4f6f9; --paper:#ffffff; --ink:#1d2430; --muted:#5b6270; --line:#e2e6ec;
+  --accent:#0062cc; --accent-soft:#eaf3ff; --good:#267050; --good-soft:#e6f3ec;
+  --warn:#9a5a00; --warn-soft:#fbf1e2; --danger:#b03038; --danger-soft:#fbeaeb;
+  --nav:#f5f6f8; --shadow:0 18px 50px #23365214;
+  --f-display:"Noto Serif SC","Songti SC",serif;
+  --f-body:"Noto Sans SC","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f141b; --paper:#1a2029; --ink:#e4e8ef; --muted:#9ba5b3; --line:#2d3541;
+  --accent:#71b3ff; --accent-soft:#1f324a; --good:#75c7a0; --good-soft:#18302a;
+  --warn:#e3a85a; --warn-soft:#33281a; --danger:#ff7b7b; --danger-soft:#3a1f22;
+  --nav:#151b23; --shadow:0 18px 50px #0006; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f141b; --paper:#1a2029; --ink:#e4e8ef; --muted:#9ba5b3; --line:#2d3541;
+  --accent:#71b3ff; --accent-soft:#1f324a; --good:#75c7a0; --good-soft:#18302a;
+  --warn:#e3a85a; --warn-soft:#33281a; --danger:#ff7b7b; --danger-soft:#3a1f22;
+  --nav:#151b23; --shadow:0 18px 50px #0006; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:16px/1.8 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:1040px;margin:0 auto;padding-block:48px 96px;display:flex;flex-direction:column;gap:72px}
+.prose{max-width:760px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.3}
+h1{font-size:clamp(32px,6vw,48px);letter-spacing:-.01em}
+h2{font-size:clamp(24px,4vw,30px)}
+h3{font-size:19px;font-family:var(--f-body);font-weight:700}
+p{margin:0}
+.eyebrow{font-size:13px;letter-spacing:.14em;color:var(--accent);font-weight:500}
+.lede{font-size:18px;color:var(--muted)}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+a{color:var(--accent)}
+code{font-family:var(--f-mono);font-size:.88em;background:var(--nav);padding:1px 5px;border-radius:4px}
+.sec-head{display:flex;flex-direction:column;gap:8px;max-width:760px;width:100%;margin:0 auto}
+
+/* cover */
+.cover{display:flex;flex-direction:column;gap:20px;max-width:760px;margin:0 auto;width:100%}
+.cover .meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--muted)}
+.verdict{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:24px;display:grid;gap:14px}
+.verdict ol{margin:0;padding-left:1.4em;display:grid;gap:8px}
+
+/* persona & day */
+.persona{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:24px;align-items:start}
+.persona .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:6px;font-size:14px}
+.persona .card b{font-size:17px}
+.day{list-style:none;margin:0;padding:0;display:grid;gap:0;border-left:2px solid var(--line);margin-left:6px}
+.day li{position:relative;padding:0 0 18px 22px;display:grid;gap:2px}
+.day li::before{content:"";position:absolute;left:-7px;top:9px;width:12px;height:12px;border-radius:50%;background:var(--paper);border:2px solid var(--accent)}
+.day .t{font-family:var(--f-mono);font-size:13px;color:var(--accent)}
+.day .form{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:0 8px;margin-left:8px;font-family:var(--f-body)}
+@media(max-width:640px){.persona{grid-template-columns:minmax(0,1fr)}}
+
+/* tables */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.6;min-width:680px}
+th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);font-size:13px;background:var(--nav)}
+tr:last-child td{border-bottom:0}
+.chip{display:inline-block;font-size:12px;line-height:1.5;padding:1px 8px;border-radius:99px;white-space:nowrap}
+.c-good{background:var(--good-soft);color:var(--good)}
+.c-warn{background:var(--warn-soft);color:var(--warn)}
+.c-bad{background:var(--danger-soft);color:var(--danger)}
+.c-acc{background:var(--accent-soft);color:var(--accent)}
+
+/* issues */
+.issues{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.issues li{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:6px}
+.issues .head{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.issues .head b{font-size:16px}
+.issues .fix{font-size:14px;color:var(--muted)}
+.issues .fix::before{content:"改：";color:var(--good);font-weight:700}
+
+/* copy block */
+.copy{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:24px;display:grid;gap:14px}
+.copy .slogan{font-family:var(--f-display);font-size:clamp(22px,4vw,28px);line-height:1.4}
+.copy .label{font-size:12px;letter-spacing:.12em;color:var(--muted)}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0;padding:0;list-style:none;counter-reset:s}
+.shots li{counter-increment:s;background:var(--nav);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;display:grid;gap:2px}
+.shots li::before{content:counter(s,decimal-leading-zero);font-family:var(--f-mono);font-size:12px;color:var(--accent)}
+
+/* concept figures */
+.fig{display:grid;gap:12px;margin:0}
+.fig figcaption{max-width:760px;width:100%;margin:0 auto;display:grid;gap:4px}
+.fig figcaption b{font-size:17px}
+.fig figcaption span{font-size:14px;color:var(--muted)}
+.fig-scroll{overflow-x:auto;padding:8px 4px 20px}
+.device{min-width:860px;aspect-ratio:10/6.4;max-width:100%;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;font-size:13px;line-height:1.55}
+.device.phone{min-width:0;width:340px;aspect-ratio:9/18;max-width:100%}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.bar b{color:var(--ink);font-size:14px}
+.bar .sp{flex:1}
+.pill{border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
+.pill.on{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.cols{flex:1;display:flex;min-height:0}
+.col{flex:1;min-width:0;padding:14px 16px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--line);overflow:hidden}
+.col:last-child{border-right:0}
+.col.nav{background:var(--nav);flex:0 0 27%}
+.col h4{margin:0;font-size:12px;color:var(--muted);font-weight:500;letter-spacing:.06em}
+.doc h5{margin:0;font-size:18px;font-family:var(--f-display)}
+.line{height:7px;border-radius:4px;background:var(--line)}
+.row{display:flex;gap:8px;align-items:center}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:4px;background:var(--paper)}
+.box.soft{background:var(--accent-soft);border-color:transparent}
+.tick{width:14px;height:14px;border:1.5px solid var(--muted);border-radius:4px;flex:none}
+.tick.done{background:var(--good);border-color:var(--good)}
+.who{font-size:11px;color:var(--accent)}
+.due{font-size:11px;color:var(--warn);margin-left:auto;font-family:var(--f-mono)}
+.mini-tbl{width:100%;border-collapse:collapse;font-size:12px;min-width:0}
+.mini-tbl th,.mini-tbl td{padding:7px 8px;border-bottom:1px solid var(--line);background:none}
+.mini-tbl th{color:var(--muted);font-weight:500;font-size:11px}
+.mini-tbl tr.sel td{background:var(--accent-soft)}
+.veil{background:repeating-linear-gradient(135deg,var(--nav) 0 8px,var(--paper) 8px 16px);display:grid;place-items:center;color:var(--muted);text-align:center;font-size:12px}
+.present{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:40px 64px}
+.present h5{font-size:34px;margin:0;font-family:var(--f-display)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.kpis div{border-top:2px solid var(--accent);padding-top:8px}
+.kpis b{display:block;font-size:26px;font-family:var(--f-mono)}
+.pdfpage{background:var(--nav);border-radius:8px;padding:14px;display:grid;gap:8px;flex:1}
+.hl{background:#ffd95a66;border-radius:3px;padding:0 2px}
+.cite{font-size:11px;color:var(--accent);font-family:var(--f-mono)}
+.mic{width:56px;height:56px;border-radius:50%;background:var(--accent);display:grid;place-items:center;margin:0 auto}
+.mic svg{width:24px;height:24px;stroke:var(--paper);fill:none;stroke-width:2}
+.fab-row{display:flex;gap:8px;justify-content:center}
+
+/* roadmap */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:1040px}
+.phase{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px;align-content:start}
+.phase header{display:grid;gap:2px}
+.phase header b{font-size:18px}
+.phase ul{margin:0;padding-left:1.1em;display:grid;gap:10px;font-size:14px;line-height:1.6}
+.phase li small{display:block;color:var(--muted);font-size:12px}
+@media(max-width:860px){.phases{grid-template-columns:minmax(0,1fr)}}
+
+.price{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.price .tier{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:10px;align-content:start}
+.price .tier.pro{border-color:var(--accent)}
+.price .tier b.n{font-size:20px}
+.price ul{margin:0;padding-left:1.1em;font-size:14px;display:grid;gap:6px}
+@media(max-width:640px){.price{grid-template-columns:minmax(0,1fr)}}
+.decide{counter-reset:d;list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.decide li{counter-increment:d;display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px}
+.decide li::before{content:counter(d);font-family:var(--f-mono);color:var(--accent);font-size:18px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="page">
+
+<header class="cover">
+  <span class="eyebrow">曜石笔记 · 商业计划书 · 2026-12-20</span>
+  <h1>给带着三折叠见客户的人，一张随身的办公桌</h1>
+  <p class="lede">换一个视角读完 docs：假设我是一家 80 人公司的老板，手里这台 XT2 是我最贵的工作工具。我会怎么用曜石笔记，缺什么，营销素材为什么打动不了我，以及接下来该往哪做。</p>
+  <div class="meta"><span>基于对外版本 1.18.0</span><span>需求池至 BG-06（v2.79）</span><span>营销材料 2026-12-17 稿</span><span>不改 v2 设计稿</span></div>
+  <div class="verdict">
+    <h3>先说结论</h3>
+    <ol>
+      <li><b>产品底子是够的</b>：三栏、双栏对照、多库、双链、属性、PDF 导出、库门禁锁、小艺 11 项意图都已经做了。商务用户缺的不是更多编辑功能，是<b>“会议 → 客户 → 跟进 → 发出去”</b>这条线上的四五个关键环节。</li>
+      <li><b>营销素材在对另一群人说话</b>：Markdown、YAML 源码、《冬日散步》、连续写作打卡，这是写作爱好者的语言。买得起两万元手机的人看重的是“机密不出手机”“会上记得快”“拿给对方看体面”。</li>
+      <li><b>现在没有任何收费设计</b>。docs 里找不到定价、会员、内购的记录。建议保留现有功能全部免费，另做一个以商务能力为核心的 Pro。</li>
+      <li><b>第一阶段可以完全不碰新权限</b>：属性表格视图、Word 导出、水印开关、递屏演示、会议三栏、营销素材重做，都在硬约束 13 以内。录音、日历、生物识别要你拍板。</li>
+    </ol>
+  </div>
+</header>
+
+<section class="prose">
+  <span class="eyebrow">一 · 我是谁</span>
+  <h2>一个老板的一天</h2>
+  <div class="persona">
+    <div class="card">
+      <b>周总，42 岁</b>
+      <span class="muted">B2B 软件公司创始人</span>
+      <span>每天 4 到 6 个会，一半在外面</span>
+      <span>有助理，但核心客户信息只放自己手里</span>
+      <span>出差多，飞机上要能用</span>
+      <span>不会也不想学 Markdown 和 Git</span>
+      <span>同类人群：律师、投资人、咨询顾问、销售总监、医生主任</span>
+    </div>
+    <ol class="day">
+      <li><span class="t">07:40 <span class="form">外屏单屏</span></span><span>车上看今天的会和昨天没回的跟进。现在只能翻文件树，没有“今天”这一页。</span></li>
+      <li><span class="t">09:30 <span class="form">全展开</span></span><span>客户会议。左边放议程和上次纪要，中间记，右边随手把“谁、何时、做什么”拎出来。现在可以并排打开两篇，但行动项要靠自己写待办。</span></li>
+      <li><span class="t">12:30 <span class="form">全展开，递给对方</span></span><span>饭桌上把方案翻给合作方看。这时候左栏的客户名单和其他笔记不能露出来。</span></li>
+      <li><span class="t">15:00 <span class="form">全展开</span></span><span>读合同 PDF，把关键条款摘到项目笔记里，要带页码，回头好对。</span></li>
+      <li><span class="t">18:00 <span class="form">双屏</span></span><span>把会议纪要发给助理和客户。对方要 Word，不要长图，更不要带“曜石笔记”水印。</span></li>
+      <li><span class="t">22:30 <span class="form">外屏 + 语音</span></span><span>“小艺，把今天和张总谈的三件事记到华辰科技的档案里。”</span></li>
+      <li><span class="t">周末 <span class="form">MatePad / PC</span></span><span>在平板上整理一周的客户进展。现在多设备只能走 Git，云空间同步做了但开关默认关。</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="prose">
+  <span class="eyebrow">二 · 现在能给我什么</span>
+  <h2>需求与现状的差距</h2>
+  <p class="muted small">“现状”按 docs 与 1.18.0 功能清单核对；“对应条目”指需求池或版本编号，便于直接领取。</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>我需要</th><th>现在有</th><th>缺口</th><th>对应条目</th></tr></thead>
+    <tbody>
+      <tr><td>会上快速记，会后行动项不丢</td><td>双栏对照、简单模式、待办勾选</td><td>行动项没有负责人和截止；没有“会议”这种笔记形态 <span class="chip c-warn">中</span></td><td>v2.74 全库待办、v2.79 随手记（均已立项未落码）</td></tr>
+      <tr><td>客户 / 项目档案</td><td>属性（frontmatter）、标签、双链、知识图谱</td><td>属性只能逐篇看，不能按“阶段 / 下次跟进”排成表 <span class="chip c-bad">大</span></td><td>新需求：属性表格视图</td></tr>
+      <tr><td>读合同、BP，摘条款</td><td>图片可在栏内查看</td><td>PDF 还不能在库内打开；摘录带页码在等 API 门禁 <span class="chip c-warn">中</span></td><td>BB-07、v2.77</td></tr>
+      <tr><td>发给助理和客户</td><td>PDF、长图、Markdown、ZIP</td><td>没有 Word；长图水印强制且无开关（v1.25 25.4）；没有公司抬头 <span class="chip c-bad">大</span></td><td>新需求：Word 导出、水印开关</td></tr>
+      <tr><td>当面给人看</td><td>专注模式、沉浸阅读</td><td>没有“只露这一篇”的演示态，左栏一碰就出来 <span class="chip c-warn">中</span></td><td>新需求：递屏演示</td></tr>
+      <tr><td>机密不外泄</td><td>纯本地、库门禁锁（v1.60）</td><td>没有指纹 / 人脸解锁；文件本身未加密 <span class="chip c-warn">中</span></td><td>BB-09（需权限拍板）、内容加密（L）</td></tr>
+      <tr><td>换手机、多设备不丢</td><td>Git 同步、备份恢复、ZIP 导出</td><td>Git 对商务用户等于没有；云空间同步开关默认关 <span class="chip c-bad">大</span></td><td>v2.38 / 38.6 探针</td></tr>
+      <tr><td>说一句话就记下</td><td>小艺 11 项本地意图（追加、编辑、撤销）</td><td>入口默认关，营销零曝光；会议录音转写要麦克风 <span class="chip c-warn">中</span></td><td>v1.45、BB-08（需权限拍板）</td></tr>
+      <tr><td>和日程联动</td><td>无</td><td>不知道今天见谁 <span class="chip c-acc">后置</span></td><td>新需求，需日历权限</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="prose">
+  <span class="eyebrow">三 · 营销素材</span>
+  <h2>现在的素材为什么打动不了我</h2>
+  <p class="muted small">依据 <code>docs/marketing/应用营销材料.md</code> 当前稿、10 张商店截图和两条视频。</p>
+  <ul class="issues">
+    <li><div class="head"><b>主卖点是“Markdown”</b><span class="chip c-bad">定位</span></div>
+      <p>名字下面写着“本地 MARKDOWN 笔记”，简短介绍第一句也是 Markdown。这个词对写代码的人是加分，对老板是门槛。他读到这里会以为这是程序员工具。</p>
+      <p class="fix">Markdown 降为第二层的“开放格式，换应用不被绑定”。主标题讲场景和结果。</p></li>
+    <li><div class="head"><b>演示库是《山野手记》</b><span class="chip c-bad">代入感</span></div>
+      <p>冬日散步、雨天去菜场、十二月手帖，全是生活随笔。商务用户在 10 张图里看不到一个和自己工作有关的画面。</p>
+      <p class="fix">另做一个商务演示库：客户档案、季度经营会、投资条款摘录、出差清单。人名和公司全部虚构。</p></li>
+    <li><div class="head"><b>首图露出 YAML 源码</b><span class="chip c-warn">第一印象</span></div>
+      <p>01 号图中栏是 <code>title: 冬日散步 / date / tags / mood</code>，这是专业模式源码。应用市场里多数人只看前两张。</p>
+      <p class="fix">首图改用简单模式或双栏预览，源码只在“专业模式”那一张出现。</p></li>
+    <li><div class="head"><b>最强卖点藏在第 10 张的一行小字</b><span class="chip c-bad">定位</span></div>
+      <p>“数据留在设备本地”是商务用户最在意的事，现在只出现在功能总览副标题里。介绍末尾反而写着“笔记可能因卸载应用或重置数据而丢失”，没有同时给出备份方法，读起来像免责。</p>
+      <p class="fix">隐私单独做一张图：“合同、客户、报价，不经过任何服务器。”丢失提醒改成正向的“一键备份到华为云空间 / 导出 ZIP”。</p></li>
+    <li><div class="head"><b>小艺完全没提</b><span class="chip c-warn">遗漏</span></div>
+      <p>截图顶栏就有“Agent 对话”按钮，文案一个字都没有。语音记一句话正是开车、走路时的老板场景。</p>
+      <p class="fix">等 v1.16 Agent 审核结论明确后，单独一张“对小艺说一句，记到客户档案”。审核未过前不宣传。</p></li>
+    <li><div class="head"><b>位置给了不重要的功能</b><span class="chip c-warn">取舍</span></div>
+      <p>“设置与关于”占一张；“写作统计”讲连续写作和成就徽章，是学生和写作爱好者的激励方式。</p>
+      <p class="fix">这两张换成“递屏演示”和“导出给别人”。</p></li>
+    <li><div class="head"><b>视频质感配不上设备</b><span class="chip c-warn">质感</span></div>
+      <p>推荐视频是 720p 录屏放大到 1080p，自己也记录了“文字略软”；无音轨；更新视频在 x86 模拟器上录。买 XT2 的人对画面很挑。</p>
+      <p class="fix">真机外拍 15 秒：一只手把折叠的手机展开成三屏，镜头停在会议三栏。配轻音乐。录屏只做补充段落。</p></li>
+    <li><div class="head"><b>文案是功能清单加套话</b><span class="chip c-acc">文字</span></div>
+      <p>“一屏三栏，各司其职”讲的是布局，没讲省了什么事。更新说明里的“期待与您共同探索更多可能”是模板话。</p>
+      <p class="fix">每张图一句结果：“会开完，纪要和待办已经分好了。”更新说明只写改了什么、怎么用。</p></li>
+  </ul>
+</section>
+
+<section class="prose">
+  <span class="eyebrow">四 · 新定位</span>
+  <h2>一句话说清楚我们是谁</h2>
+  <div class="copy">
+    <span class="label">主标语（候选）</span>
+    <p class="slogan">展开是会议桌，合上是保险柜。</p>
+    <span class="label">简短介绍（替换当前稿）</span>
+    <p>为华为三折叠设计的商务笔记。会议纪要、客户档案、合同摘录同屏处理，所有内容只存在你的设备上。</p>
+    <span class="label">长介绍开头三段</span>
+    <p>折叠时，在车上看今天要见谁；展开后，左边是议程，中间记录，右边自动列出谁该做什么。</p>
+    <p>客户、项目、合同各自成库，用表格一眼看清每个客户走到哪一步、下次什么时候跟进。</p>
+    <p>笔记不上传任何服务器，可以给单个库加锁。需要在多台设备间使用时，用你自己的华为云空间同步。</p>
+    <span class="label">商店截图新顺序（10 张）</span>
+    <ol class="shots">
+      <li>会议三栏：议程 · 记录 · 行动项</li>
+      <li>客户档案表格</li>
+      <li>只存在你手机上</li>
+      <li>递给对方看</li>
+      <li>合同摘录带页码</li>
+      <li>导出 Word / PDF，无水印</li>
+      <li>外屏随手记</li>
+      <li>对小艺说一句</li>
+      <li>平板、手机云空间同步</li>
+      <li>功能总览</li>
+    </ol>
+    <p class="muted small">7、8、9 依赖功能上线和审核结论，未上线前用现有的“双栏对照”“简单模式”“快切搜索”顶位，不提前承诺。</p>
+  </div>
+</section>
+
+<section class="sec-head">
+  <span class="eyebrow">五 · 概念图</span>
+  <h2>六个场景的界面草图</h2>
+  <p class="muted small">示意稿，不是设计稿，不进入 <code>docs/prototype/v2</code>。人名、公司、金额均为虚构。窄屏可左右滑动查看。</p>
+</section>
+
+<!-- A 会议三栏 -->
+<figure class="fig">
+  <div class="fig-scroll"><div class="device" role="img" aria-label="会议三栏概念图：左栏议程与上次纪要，中栏实时记录，右栏自动整理的行动项">
+    <div class="bar"><b>华辰科技 · Q1 续约沟通</b><span class="pill on">会议中 00:42</span><span class="sp"></span><span class="pill">双链：华辰科技</span><span class="pill">结束会议</span></div>
+    <div class="cols">
+      <div class="col nav">
+        <h4>议程 · 参考</h4>
+        <div class="box"><b>议程</b><span>1. 去年交付回顾</span><span>2. 续约报价</span><span>3. 二期范围</span></div>
+        <div class="box"><b>上次纪要 · 11-28</b><span class="muted">张总关心交付周期，要求二期 3 月前上线</span></div>
+        <div class="box"><b>报价单 v3.pdf</b><span class="cite">p.2 年费 ¥486,000</span></div>
+      </div>
+      <div class="col doc">
+        <h4>记录</h4>
+        <h5>Q1 续约沟通</h5>
+        <span class="muted">12-20 · 华辰科技 · 张总、李经理</span>
+        <p><b>回顾</b>：去年 4 次交付全部按期，客户对报表模块满意。</p>
+        <p><b>报价</b>：张总希望年费降到 45 万以内，可接受签 2 年。</p>
+        <p><b>二期</b>：先做审批流，移动端放到 Q2。</p>
+        <p>@李经理 下周三前发二期需求清单 <span class="who">→ 已识别为行动项</span></p>
+        <div class="line" style="width:60%"></div>
+      </div>
+      <div class="col">
+        <h4>行动项 · 3</h4>
+        <div class="box"><div class="row"><span class="tick"></span><span>发两年期报价方案</span></div><div class="row"><span class="who">我</span><span class="due">12-23</span></div></div>
+        <div class="box"><div class="row"><span class="tick"></span><span>二期需求清单</span></div><div class="row"><span class="who">李经理（客户）</span><span class="due">12-24</span></div></div>
+        <div class="box"><div class="row"><span class="tick done"></span><span>同步交付回顾给财务</span></div><div class="row"><span class="who">助理</span><span class="due">已完成</span></div></div>
+        <div class="box soft"><b>会后一键</b><span>生成纪要 · 导出 Word · 待办进全库待办</span></div>
+      </div>
+    </div>
+  </div></div>
+  <figcaption><b>A · 会议三栏</b><span>三栏各自有固定角色。行动项从正文里以 “@人 + 截止日期” 的写法识别，仍然是普通 Markdown 任务行，写回原笔记。基于 v2.74 全库待办扩展负责人和截止两个字段。</span></figcaption>
+</figure>
+
+<!-- B 客户档案 -->
+<figure class="fig">
+  <div class="fig-scroll"><div class="device" role="img" aria-label="客户档案概念图：属性表格列出客户阶段和下次跟进，右侧为选中客户的往来时间线">
+    <div class="bar"><b>客户库</b><span>24 个客户</span><span class="sp"></span><span class="pill on">表格</span><span class="pill">列表</span><span class="pill">筛选：阶段 ≠ 已流失</span></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 62%">
+        <table class="mini-tbl">
+          <thead><tr><th>客户</th><th>阶段</th><th>年费</th><th>下次跟进</th><th>负责人</th></tr></thead>
+          <tbody>
+            <tr class="sel"><td>华辰科技</td><td><span class="chip c-warn">续约谈判</span></td><td class="mono">486,000</td><td class="mono">12-23</td><td>我</td></tr>
+            <tr><td>远帆物流</td><td><span class="chip c-acc">方案中</span></td><td class="mono">220,000</td><td class="mono">12-26</td><td>王磊</td></tr>
+            <tr><td>青禾医疗</td><td><span class="chip c-good">已签约</span></td><td class="mono">360,000</td><td class="mono">01-08</td><td>我</td></tr>
+            <tr><td>明石资本</td><td><span class="chip c-acc">初次接触</span></td><td class="mono">—</td><td class="mono">12-29</td><td>陈静</td></tr>
+            <tr><td>北岸制造</td><td><span class="chip c-bad">逾期未跟进</span></td><td class="mono">150,000</td><td class="mono">12-15</td><td>王磊</td></tr>
+          </tbody>
+        </table>
+        <span class="muted small">每一行是一篇笔记，每一列是它的属性。改表格就是改笔记头部，文件格式不变。</span>
+      </div>
+      <div class="col nav">
+        <h4>华辰科技 · 往来</h4>
+        <div class="box"><span class="cite">12-20 会议</span><span>Q1 续约沟通</span></div>
+        <div class="box"><span class="cite">11-28 会议</span><span>交付回顾</span></div>
+        <div class="box"><span class="cite">10-09 摘录</span><span>主合同 p.7 违约条款</span></div>
+        <div class="box"><span class="cite">联系人</span><span>张总 · 李经理</span></div>
+      </div>
+    </div>
+  </div></div>
+  <figcaption><b>B · 客户档案表格</b><span>把已有的笔记属性面板（需求池 AI 节）和反链组合成表格视图。不引入数据库，库仍然是一堆 .md 文件，换应用也能带走。这是商务用户最可能付费的单项能力。</span></figcaption>
+</figure>
+
+<!-- C 递屏演示 -->
+<figure class="fig">
+  <div class="fig-scroll"><div class="device" role="img" aria-label="递屏演示概念图：全屏只显示当前一页的大字号内容，其他栏被遮罩">
+    <div class="bar"><b>演示中</b><span>只显示本篇 · 其他笔记已隐藏</span><span class="sp"></span><span class="pill">2 / 5</span><span class="pill">指纹退出</span></div>
+    <div class="present">
+      <span class="eyebrow">二期合作方案</span>
+      <h5>先上线审批流，3 月 15 日交付</h5>
+      <div class="kpis"><div><span class="muted">交付周期</span><b>10 周</b></div><div><span class="muted">两年期年费</span><b>45 万</b></div><div><span class="muted">驻场人员</span><b>2 人</b></div></div>
+      <p class="muted">按二级标题自动分页，左右滑动翻页。返回手势、下拉通知栏都不会露出文件树。</p>
+    </div>
+  </div></div>
+  <figcaption><b>C · 递屏演示</b><span>在沉浸阅读（v2.34）基础上锁定：按标题分页、禁用侧栏手势、退出需要确认或解锁。三折叠全展开是 10 英寸，递给对面的人看，这是普通手机做不到的场景。</span></figcaption>
+</figure>
+
+<!-- D 合同摘录 -->
+<figure class="fig">
+  <div class="fig-scroll"><div class="device" role="img" aria-label="合同摘录概念图：左侧 PDF 页面高亮条款，右侧笔记插入带页码的引用">
+    <div class="bar"><b>华辰_主服务合同_2025.pdf</b><span>第 7 / 18 页</span><span class="sp"></span><span class="pill on">摘到右栏</span></div>
+    <div class="cols">
+      <div class="col" style="flex:0 0 55%">
+        <div class="pdfpage">
+          <b>第九条 违约责任</b>
+          <div class="line"></div><div class="line" style="width:85%"></div>
+          <p class="small"><span class="hl">9.2 乙方延期交付超过 15 个工作日的，甲方有权按合同总额的 0.5%/日 收取违约金，累计不超过 10%。</span></p>
+          <div class="line" style="width:92%"></div><div class="line" style="width:70%"></div><div class="line" style="width:88%"></div>
+        </div>
+      </div>
+      <div class="col doc">
+        <h4>华辰科技 · 风险点</h4>
+        <div class="box soft"><span>乙方延期交付超过 15 个工作日的，甲方有权按合同总额的 0.5%/日 收取违约金，累计不超过 10%。</span><span class="cite">[[华辰_主服务合同_2025.pdf#p7]]</span></div>
+        <p>二期如果 3 月 15 日交付，需要在 2 月底前锁定需求，否则触发 9.2。</p>
+        <div class="line" style="width:50%"></div>
+      </div>
+    </div>
+  </div></div>
+  <figcaption><b>D · 合同摘录带页码</b><span>即 v2.77。先过 PDF 选字 API 门禁；如果只能用系统只读预览，退一步做“手动选页 + 截图区域 + 图片识字”，用已有的图片识字设计兜底。</span></figcaption>
+</figure>
+
+<!-- E 外屏随手记 + F 今日 -->
+<figure class="fig">
+  <div class="fig-scroll" style="display:flex;gap:24px;justify-content:center;flex-wrap:wrap">
+    <div class="device phone" role="img" aria-label="外屏今日页概念图：今天的会、待跟进和语音记录按钮">
+      <div class="bar"><b>今天</b><span class="sp"></span><span>12 月 20 日 周日</span></div>
+      <div class="col" style="border:0;gap:12px">
+        <h4>待跟进 · 3</h4>
+        <div class="box"><div class="row"><span class="tick"></span><span>华辰 两年期报价</span><span class="due">周二</span></div></div>
+        <div class="box"><div class="row"><span class="tick"></span><span>北岸制造 回电</span><span class="due" style="color:var(--danger)">逾期 5 天</span></div></div>
+        <h4>最近的客户</h4>
+        <div class="box"><b>华辰科技</b><span class="muted small">续约谈判 · 今天 09:30</span></div>
+        <div class="box"><b>远帆物流</b><span class="muted small">方案中 · 周四</span></div>
+        <h4>随手记</h4>
+        <div class="box" style="min-height:64px"><span class="muted">记一句，存进当前库的“随手记”</span></div>
+        <div class="fab-row"><span class="pill">拍名片</span><span class="pill">拍白板</span></div>
+        <div class="mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+      </div>
+    </div>
+    <div class="device phone" role="img" aria-label="导出面板概念图：Word、PDF 带公司抬头、无水印选项">
+      <div class="bar"><b>发给别人</b><span class="sp"></span><span>Q1 续约沟通</span></div>
+      <div class="col" style="border:0;gap:12px">
+        <h4>格式</h4>
+        <div class="row" style="flex-wrap:wrap"><span class="pill on">Word</span><span class="pill">PDF</span><span class="pill">长图</span><span class="pill">纯文本</span></div>
+        <h4>版式</h4>
+        <div class="box"><div class="row"><b>公司抬头</b><span class="due" style="color:var(--good)">已开启</span></div><span class="muted small">星衡软件 · Logo · 页脚页码</span></div>
+        <div class="box"><div class="row"><b>“曜石笔记”水印</b><span class="due" style="color:var(--muted)">已关闭 · Pro</span></div></div>
+        <div class="box"><div class="row"><b>隐去内部属性</b><span class="due" style="color:var(--good)">开</span></div><span class="muted small">年费、负责人等属性不出现在导出件里</span></div>
+        <h4>发送到</h4>
+        <div class="row" style="flex-wrap:wrap"><span class="pill">畅连</span><span class="pill">微信</span><span class="pill">邮件</span><span class="pill">存到文件</span></div>
+      </div>
+    </div>
+  </div>
+  <figcaption><b>E · 外屏“今天”页 &nbsp;·&nbsp; F · 发给别人</b><span>E 是 v2.76 继续写工作台换成商务视角，叠加 v2.74 待办和 v2.79 随手记；拍名片、拍白板复用图片识字，不需要新权限（走系统相机 Picker 需核实）。F 的“隐去内部属性”很关键：老板不希望把内部报价备注发给客户。</span></figcaption>
+</figure>
+
+<section class="prose">
+  <span class="eyebrow">六 · 怎么赚钱</span>
+  <h2>免费的笔记，收费的商务能力</h2>
+  <p>三折叠用户群体量不大，但单价高、付费意愿强。走广告不合适，订阅或买断都可以。建议现有功能全部保持免费，不回收任何已有能力，口碑和应用市场评分先保住。</p>
+  <div class="price">
+    <div class="tier"><b class="n">免费版</b><span class="muted small">现有 1.18.0 全部能力</span>
+      <ul><li>三栏、双栏、专注、沉浸阅读</li><li>多库、双链、知识图谱、搜索</li><li>PDF、长图（带水印）、Markdown、ZIP</li><li>库门禁锁、备份恢复、Git</li><li>小艺本地意图</li></ul></div>
+    <div class="tier pro"><b class="n">曜石 Pro</b><span class="muted small">定价假设：¥98 / 年 或 ¥198 买断，两组做对比</span>
+      <ul><li>客户档案表格视图</li><li>Word 导出、公司抬头、去水印、隐去内部属性</li><li>递屏演示模式</li><li>会议三栏与行动项负责人 / 截止</li><li>生物识别解锁、加密库（拍板后）</li><li>云空间多设备同步（探针通过后）</li></ul></div>
+  </div>
+  <p class="small muted">前置：应用内购（IAP Kit）在 API ≤ 26 的可用性、个人开发者资质、AGC 配置都还没有进 <code>api_notes.md</code>，落码前按知识库流程先问再写。没有服务器成本，毛利主要被渠道分成吃掉。</p>
+  <h3>渠道</h3>
+  <ul style="margin:0;padding-left:1.1em;display:grid;gap:6px">
+    <li>华为应用市场：重做截图和视频后，争取三折叠 / 折叠屏专题位，申请时拿“为三折叠设计”的适配细节说话（三档断点、栏宽按字号自适应、支架悬停）。</li>
+    <li>线下：XT2 体验店的演示机预装场景很难拿到，但可以给门店顾问一份 3 分钟演示脚本。</li>
+    <li>圈层：律师、投资人、咨询顾问社群里发“一个合同摘录 + 客户表格”的短视频，比功能列表有效。</li>
+  </ul>
+</section>
+
+<section class="sec-head">
+  <span class="eyebrow">七 · 开发方向</span>
+  <h2>分三步走</h2>
+  <p class="muted small">按“是否需要新权限 / 新 API 核实”分阶段。阶段一全部在硬约束内，可以直接立版本。每条落码前仍需先进需求池、再分配版本。</p>
+</section>
+<div class="phases">
+  <div class="phase"><header><span class="eyebrow">阶段一 · 1 到 2 个月</span><b>不碰权限，先让商务用户留下</b></header>
+    <ul>
+      <li>营销素材重做：商务演示库、10 张新截图、真机外拍视频<small>不改代码，最快见效</small></li>
+      <li>属性表格视图（客户档案）<small>新需求；复用属性解析与反链</small></li>
+      <li>导出：Word、公司抬头、水印开关、隐去属性<small>改 v1.25 25.4 “无开关”的决定，需拍板</small></li>
+      <li>递屏演示模式<small>基于 v2.34 沉浸阅读</small></li>
+      <li>落地已立项的 v2.74 待办、v2.79 随手记、v2.76 工作台，并按商务视角补“负责人 / 截止”<small>v2.74 首版范围明确排除截止日期，需修订</small></li>
+    </ul></div>
+  <div class="phase"><header><span class="eyebrow">阶段二 · 2 到 4 个月</span><b>需核实或拍板，做出付费理由</b></header>
+    <ul>
+      <li>IAP 内购接入与 Pro 开关<small>先补 api_notes</small></li>
+      <li>云空间同步默认开<small>v2.38 的 38.6 探针：AGC 前置、上限、双机冲突</small></li>
+      <li>指纹 / 人脸解锁库<small>BB-09，需 ACCESS_BIOMETRIC 例外</small></li>
+      <li>PDF 打开与摘录<small>BB-07、v2.77</small></li>
+      <li>小艺入口默认开并进营销<small>先查清 v1.16 Agent 审核不通过原因</small></li>
+    </ul></div>
+  <div class="phase"><header><span class="eyebrow">阶段三 · 4 个月以后</span><b>高投入，按 Pro 转化决定</b></header>
+    <ul>
+      <li>会议录音与转写<small>BB-08，需麦克风权限</small></li>
+      <li>日历联动：“今天见谁”自动关联客户<small>需日历读权限</small></li>
+      <li>会后 AI 整理纪要与行动项<small>优先走小艺，端侧模型后置</small></li>
+      <li>内容加密库<small>成本 L，与云同步、Git 的关系要重新设计</small></li>
+      <li>拍名片建档、拍白板入笔记<small>图片识字已有设计</small></li>
+    </ul></div>
+</div>
+
+<section class="prose">
+  <span class="eyebrow">八 · 怎么判断做对了</span>
+  <h2>指标与风险</h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>指标</th><th>为什么看它</th><th>口径</th></tr></thead>
+    <tbody>
+      <tr><td>新用户 7 日内建第二个库</td><td>说明开始当工作工具用</td><td>只记“库数量”，不记库名</td></tr>
+      <tr><td>每周导出 / 分享次数</td><td>商务价值落在“发出去”</td><td>只记格式，不记内容</td></tr>
+      <tr><td>表格视图周活</td><td>Pro 核心能力的使用深度</td><td>打开次数</td></tr>
+      <tr><td>Pro 转化率、退款率</td><td>定价是否合理</td><td>AGC 后台</td></tr>
+      <tr><td>应用市场评分与评论关键词</td><td>新定位有没有传到</td><td>人工看</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small muted">埋点仍只用 hiAppEvent，笔记内容一律不进埋点（硬约束 16）。</p>
+  <ul class="issues">
+    <li><div class="head"><b>用户基数小</b></div><p>三折叠出货量有限。好在 <code>deviceTypes</code> 已含 tablet 和 2in1，阶段一的能力在阔折叠、MatePad 上同样成立，素材可以出一套平板版。</p></li>
+    <li><div class="head"><b>系统备忘录免费且预装</b></div><p>不和它比“记得快”，比的是多库、客户表格、合同摘录、开放文件格式。这几项备忘录都没有。</p></li>
+    <li><div class="head"><b>权限红线与审核</b></div><p>麦克风、日历、生物识别各自需要开例外，FILE_ACCESS_PERSIST 的先例说明能过审，但每开一项都要在自测说明里讲清用途。</p></li>
+    <li><div class="head"><b>“模板”曾被移除</b></div><p>1.17.0 移除了笔记模板和今日笔记。会议三栏要做成一种布局模式而不是模板，避免重复走回头路。</p></li>
+  </ul>
+</section>
+
+<section class="prose">
+  <span class="eyebrow">九 · 需要你拍板</span>
+  <h2>七个决定</h2>
+  <ol class="decide">
+    <li><span>是否把目标用户正式扩展为“商务人士”，并按此重做营销素材与演示库。</span></li>
+    <li><span>是否引入收费，Pro 走年费、买断，还是两者都试。</span></li>
+    <li><span>长图水印改为可关（免费关或 Pro 关），推翻 v1.25 25.4 的“无开关”。</span></li>
+    <li><span>v2.74 全库待办是否在首版加入负责人和截止日期。</span></li>
+    <li><span>是否为生物识别（BB-09）开权限例外。</span></li>
+    <li><span>是否为麦克风（BB-08）和日历开权限例外，或明确不做。</span></li>
+    <li><span>阶段一的四个新需求（属性表格、Word 导出、递屏演示、导出隐去属性）是否登记进需求池。</span></li>
+  </ol>
+</section>
+
+</div>
