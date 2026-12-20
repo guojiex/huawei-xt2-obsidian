@@ -79,10 +79,10 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
 <header>
   <span class="eyebrow">曜石笔记 1.18.0 · 模拟试用 · 2026-12-20</span>
   <h1>十位用户第一次打开曜石笔记</h1>
-  <p class="lede">我扮演十位用 XT2 的人（老板、律师、医生、教授、助理、博主等），各自带着一件真事来用这个应用：从应用市场装上、第一次打开，到完成任务或放弃。每一步看到的界面都按真机截图、教程库内容和现有代码核对过；他们说的话和打分是模拟的。</p>
+  <p class="lede">我扮演十位用 XT2 的人（老板、律师、医生、教授、助理、博主等），各自带着一件真事来用这个应用：从应用市场装上、第一次打开，到完成任务或放弃。每一步看到的界面都按真机截图和现有代码核对过；他们说的话和打分是模拟的。</p>
   <div class="note small">
     <b>依据</b>
-    <span>真机截图 <code>assets/营销素材/真机截图_1.18.0/</code>（三栏、简单模式双栏、分享面板、笔记库管理、设置）；首次启动笔记 <code>sample_vault/notes/00_开始/快速上手.md</code>；新建笔记对话框 <code>NoteDialogs.ets</code>（目录选择 + 名称 + 类型）；默认编辑模式为简单模式（<code>EditorExperiencePolicy.ets</code>）。</span>
+    <span>真机截图 <code>assets/营销素材/真机截图_1.18.0/</code>（三栏、简单模式双栏、分享面板、笔记库管理、设置）；首次启动：自 v1.82 起全新安装只建空的“我的笔记”库、不预置教程（编辑区空态见 <code>Index.ets</code> EmptyPane）；新建笔记对话框 <code>NoteDialogs.ets</code>（目录选择 + 名称 + 类型）；默认编辑模式为简单模式（<code>EditorExperiencePolicy.ets</code>）。</span>
     <span><b>顺带更正</b>：上一版计划书把“库门禁锁”算作已有能力。实际 v1.60 只有设计稿，原生没有实现。</span>
   </div>
 </header>
@@ -95,10 +95,9 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
       <span class="meta">45 岁，每天 5 个会。之前用系统备忘录和微信“文件传输助手”记事。在花粉俱乐部看到“三折叠专属笔记”的帖子，装来试试。</span></div>
     <p class="task"><b>他的任务：</b>9:30 见客户，会上记纪要，会后把纪要和待办发给客户的李经理。</p>
     <ol class="log">
-      <li class="meh"><span class="act">第一次打开，进入“曜石笔记教程”库的《快速上手》</span>
-        <q>一上来是一张表，讲单屏、双屏、三屏分别是什么布局。我知道我的手机能展开，我想知道的是怎么记东西。</q>
-        <q>下面写着“小艺练习是接入后的验收素材，当前不表示已经连接小艺”。验收素材？这是给开发看的吧。</q></li>
-      <li class="meh"><span class="act">在找“新建”。教程说点目录头部的 ＋</span>
+      <li class="meh"><span class="act">第一次打开，进入空的“我的笔记”库，编辑区显示“空白，是最好的开始。这个库还没有笔记…”和一个新建按钮</span>
+        <q>干净是干净，但没告诉我这东西能干嘛。三栏在哪？我原来的笔记怎么弄进来？</q></li>
+      <li class="meh"><span class="act">点了新建以后，想再建第二篇，找顶栏的“新建”</span>
         <q>顶上是“Agent 对话”、分享、全屏、三个点，没有“新建”。原来要在左边目录里找那个小加号。</q></li>
       <li class="stuck"><span class="act">点 ＋，弹出对话框：选目录、输入笔记名称、选笔记还是文件夹</span>
         <q>客户已经坐下了，我还在给笔记起名字、选放哪个文件夹。备忘录点一下就能写。</q>
@@ -381,7 +380,7 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
   <span class="eyebrow">多人碰到的</span>
   <h2>共同问题</h2>
   <ol class="plain">
-    <li><b>第一次打开不知道该干嘛（10 / 10）。</b>教程讲形态、双链和样式清单，还露出“验收素材”这样的内部用语。</li>
+    <li><b>第一次打开不知道该干嘛（10 / 10）。</b>全新安装只有一个空库和一句“空白，是最好的开始”，没有告诉用户能做什么、怎么带入已有笔记。老用户设备上的教程库里还有“验收素材”这样的内部用语。</li>
     <li><b>界面上开发者的词太多（10 / 10）。</b>路径、扩展名、vaults、Agent、不参与同步。</li>
     <li><b>新建太慢（4 / 10：周总、刘主任、孙总、小吴）。</b>开目录、点加号、选文件夹、起名字，才能开始写。</li>
     <li><b>发不出去（5 / 10：周总、孙总、小吴、郑顾问、苏老师）。</b>没有 Word，水印不能改，文本分享丢图片。</li>
@@ -397,7 +396,7 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
     <thead><tr><th>#</th><th>做什么</th><th>怎么算做完</th><th>命中</th><th>前置 / 关联</th></tr></thead>
     <tbody>
       <tr class="grp"><td colspan="5">第一批：下个版本，不需要新权限，不需要你拍板</td></tr>
-      <tr><td>1</td><td>重写《快速上手》</td><td>首次打开第一屏就能点“记下第一条 / 带进已有笔记 / 展开看看”；告诉用户输入法可以语音输入；全文没有内部用语</td><td class="hit">10</td><td>改样例库与生成器 <code>build_sample_vault.py</code></td></tr>
+      <tr><td>1</td><td>新用户第一屏引导 + 重写《快速上手》</td><td>空库第一屏告诉用户“记下第一条 / 带进已有笔记 / 展开看看”，提示输入法可语音输入；教程库去掉内部用语。放进空态还是由用户点开指南，见 v2.80 待拍板（需避开审核 3.4 不预置内容的要求）</td><td class="hit">10</td><td>改样例库与生成器 <code>build_sample_vault.py</code></td></tr>
       <tr><td>2</td><td>界面去技术词</td><td>正文栏头部显示标题而不是路径和 <code>.md</code>；“Agent 对话”改“问小艺”；库卡片不显示 <code>vaults/</code> 路径；按替换表逐项改完</td><td class="hit">10</td><td>UI 文案，需立版本</td></tr>
       <tr><td>3</td><td>一键新建</td><td>顶栏（含单屏）常驻“新建”，点一下直接进入正文开始写；名称默认取第一行，没有内容时用日期时间；默认放在当前文件夹</td><td class="hit">4</td><td>与 v2.79 随手记合并评估</td></tr>
       <tr><td>4</td><td>库卡片删除收进“更多”</td><td>常用操作只留“设为当前 / 分享 / 改名”，删除在二级菜单且有确认</td><td class="hit">1</td><td>—</td></tr>
