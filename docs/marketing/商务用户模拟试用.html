@@ -1,5 +1,5 @@
-<title>商务用户模拟试用</title>
-<meta name="claude:search" content="四位虚构商务用户（创始人、律师、销售总监、投资人）在华为三折叠上试用曜石笔记 1.18.0 的模拟记录。逐步写出他们做了什么、看到什么、在哪里卡住、会给几星评价，最后汇总成按优先级排列的改进清单。文档式页面，蓝白配色。">
+<title>十位用户模拟试用</title>
+<meta name="claude:search" content="十位虚构用户（创始人、律师、销售总监、投资人、医生、教授、外贸老板、总裁助理、咨询顾问、知识博主）在华为三折叠上试用曜石笔记 1.18.0 的模拟记录。逐步写出他们做了什么、看到什么、在哪里卡住、会给几星评价，最后汇总成分三批的行动清单。文档式页面，蓝白配色。">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@600;700&family=JetBrains+Mono:wght@500&display=swap">
@@ -78,8 +78,8 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
 
 <header>
   <span class="eyebrow">曜石笔记 1.18.0 · 模拟试用 · 2026-12-20</span>
-  <h1>四位商务用户第一次打开曜石笔记</h1>
-  <p class="lede">我扮演四位用 XT2 的商务人士，各自带着一件真事来用这个应用：从应用市场装上、第一次打开，到完成任务或放弃。每一步看到的界面都按真机截图、教程库内容和现有代码核对过；他们说的话和打分是模拟的。</p>
+  <h1>十位用户第一次打开曜石笔记</h1>
+  <p class="lede">我扮演十位用 XT2 的人（老板、律师、医生、教授、助理、博主等），各自带着一件真事来用这个应用：从应用市场装上、第一次打开，到完成任务或放弃。每一步看到的界面都按真机截图、教程库内容和现有代码核对过；他们说的话和打分是模拟的。</p>
   <div class="note small">
     <b>依据</b>
     <span>真机截图 <code>assets/营销素材/真机截图_1.18.0/</code>（三栏、简单模式双栏、分享面板、笔记库管理、设置）；首次启动笔记 <code>sample_vault/notes/00_开始/快速上手.md</code>；新建笔记对话框 <code>NoteDialogs.ets</code>（目录选择 + 名称 + 类型）；默认编辑模式为简单模式（<code>EditorExperiencePolicy.ets</code>）。</span>
@@ -201,45 +201,231 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
   </div>
 </section>
 
+<!-- 5 -->
 <section>
-  <span class="eyebrow">共同的反应</span>
-  <h2>四个人都说了的事</h2>
+  <span class="eyebrow">用户五</span>
+  <div class="note">
+    <div class="who"><h3>刘主任 · 三甲医院科室主任</h3><span class="stars">★★★☆☆</span>
+      <span class="meta">58 岁，老花，系统字号调到最大。科室主任，带学生，经常在学术会议上发言。</span></div>
+    <p class="task"><b>他的任务：</b>查房时记几条要点，晚上整理成下周学术会议的讲稿，会上拿手机展开对着讲。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">打开应用，字号跟着系统变大了</span>
+        <q>字够大，分栏也没挤坏。很多应用字号一调大就乱了，这个没有。</q></li>
+      <li class="stuck"><span class="act">查房间隙想记一句</span>
+        <q>要开目录、点加号、起名字。我一只手还拿着病历夹。</q>
+        <span><span class="tag t-bad">卡点</span>新建步骤多（与周总相同）</span></li>
+      <li class="meh"><span class="act">不想打字，找语音</span>
+        <q>应用里没有语音按钮。后来学生告诉我输入法上本来就有麦克风，可以直接说。早知道就好了。</q>
+        <span><span class="tag t-acc">零成本</span>系统输入法自带语音输入，应用里没有任何提示</span></li>
+      <li class="stuck"><span class="act">笔记里有患者情况的要点</span>
+        <q>虽然我没写名字，但科室的人经常借我手机看片子，一打开就看到了。</q>
+        <span><span class="tag t-bad">卡点</span>没有库锁</span></li>
+      <li class="ok"><span class="act">用沉浸阅读看讲稿，A+ 再放大</span>
+        <q>讲稿这样看很好。</q></li>
+      <li class="meh"><span class="act">会上想按一页一页翻</span>
+        <q>是一整条往下滚，讲着讲着找不到刚才那段了。要是能按标题一页一页翻就好了。</q>
+        <span><span class="tag t-warn">缺</span>没有分页演示</span></li>
+    </ol>
+    <div class="review"><span class="stars">★★★☆☆ 应用市场评论（模拟）</span><span>大字体下排版很好，适合我们年纪大的。希望能加密码，能像幻灯片一样一页页翻。</span></div>
+    <div class="verdict"><span><b>留不留：</b>留，主要当讲稿阅读器</span><span><b>关键改进：</b>库锁、分页演示、提示可用输入法语音</span></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section>
+  <span class="eyebrow">用户六</span>
+  <div class="note">
+    <div class="who"><h3>赵教授 · 高校博导</h3><span class="stars">★★★★☆</span>
+      <span class="meta">50 岁，Mac 上用了三年 Obsidian，库里有 800 多篇文献笔记，大量公式。</span></div>
+    <p class="task"><b>他的任务：</b>把电脑上的 Obsidian 库带到手机上，组会前读论文、改综述，把一节发给学生。</p>
+    <ol class="log">
+      <li class="meh"><span class="act">导入库：ZIP 或 Git</span>
+        <q>我的库在 iCloud 里，打成 ZIP 传过来导入，成了。以后怎么同步？只能 Git，好在实验室学生会配。</q></li>
+      <li class="ok"><span class="act">打开综述笔记，公式、双链、属性都对</span>
+        <q>LaTeX 公式渲染正确，双链能点，图谱能看。这是我在鸿蒙上第一次能正常用自己的库。</q></li>
+      <li class="ok"><span class="act">展开三栏：左边文献笔记，右边综述</span>
+        <q>这就是我想要的。在平板上都没这么方便。</q></li>
+      <li class="stuck"><span class="act">点库里的论文 PDF</span>
+        <q>文件树里看不到 PDF。我的文献笔记全是链到 PDF 的。</q>
+        <span><span class="tag t-bad">卡点</span>库内不能打开 PDF</span></li>
+      <li class="ok"><span class="act">把综述其中一节导出 PDF 发给学生</span>
+        <q>导出的 PDF 文字能选中，公式也清楚。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★★★☆ 应用市场评论（模拟）</span><span>鸿蒙上终于有能打开 Obsidian 库的应用了，公式和双链都正常，三折叠展开写综述非常舒服。扣一星是因为库里的 PDF 打不开。</span></div>
+    <div class="verdict"><span><b>留不留：</b>留，而且会推荐给同行</span><span><b>关键改进：</b>库内打开 PDF</span></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section>
+  <span class="eyebrow">用户七</span>
+  <div class="note">
+    <div class="who"><h3>孙总 · 外贸工厂老板</h3><span class="stars">★★★☆☆</span>
+      <span class="meta">55 岁，不爱打字，什么都用微信。广交会上一天收几十张名片、拍几百张样品。</span></div>
+    <p class="task"><b>他的任务：</b>展会上拍样品、拍名片，记下客户要的报价，晚上发给业务员跟进。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">在格式栏点相机，拍样品插进笔记</span>
+        <q>拍了直接进笔记，这个好。</q></li>
+      <li class="ok"><span class="act">拍名片，打开图片点“提取文字”</span>
+        <q>名片上的字识别出来了，还能插进笔记。不过要先点开图片、再点提取、再点插入。</q>
+        <span><span class="tag t-good">已有</span>图片提取文字（Core Vision Kit）</span></li>
+      <li class="stuck"><span class="act">下一个客户来了，想马上新建一条</span>
+        <q>又要起名字。展会上我只想“拍一下就存一条”，名字回去再说。</q>
+        <span><span class="tag t-bad">卡点</span>没有“拍照即新建”的快速记录</span></li>
+      <li class="meh"><span class="act">晚上想看所有客户的报价</span>
+        <q>一篇一篇翻。要是能把每条里的“报价”拉成一张表就好了。</q></li>
+      <li class="meh"><span class="act">用“文本”发给业务员</span>
+        <q>照片没了，只剩字。长图倒是都有，水印无所谓，就是太长了业务员要一直往下划。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★★☆☆ 应用市场评论（模拟）</span><span>拍照和识别名片好用。希望能拍一下就自动新建一条，不用起名字。</span></div>
+    <div class="verdict"><span><b>留不留：</b>展会期间用，平时回微信</span><span><b>关键改进：</b>一拍即存（拍照直接新建 + 自动提取文字）</span></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section>
+  <span class="eyebrow">用户八</span>
+  <div class="note">
+    <div class="who"><h3>小吴 · 总裁助理</h3><span class="stars">★★☆☆☆</span>
+      <span class="meta">29 岁，老板用 XT2，她自己用 Mate 70。老板让她“用我手机上那个笔记软件”帮着整理。</span></div>
+    <p class="task"><b>她的任务：</b>整理老板的会议纪要，让老板在自己手机上看到，老板改了她也能看到。</p>
+    <ol class="log">
+      <li class="meh"><span class="act">在自己手机上装好，整理了一篇纪要</span>
+        <q>在直板手机上也能用，挺清爽。</q></li>
+      <li class="stuck"><span class="act">怎么让老板看到</span>
+        <q>只能分享文件，老板那边导入就是一个新库。老板改了，我这边也不知道。</q>
+        <span><span class="tag t-bad">卡点</span>没有两个人共用一个库的方法（Git 理论上可以，但对她不现实）</span></li>
+      <li class="ok"><span class="act">老板改乱了，她在版本历史里找回</span>
+        <q>还好有历史版本，能一键恢复。</q></li>
+      <li class="meh"><span class="act">老板要她把待办整理到一起</span>
+        <q>待办散在十几篇纪要里，我得一篇篇找。</q></li>
+    </ol>
+    <div class="review"><span class="stars">★★☆☆☆ 应用市场评论（模拟）</span><span>一个人用挺好，两个人没法一起用。</span></div>
+    <div class="verdict"><span><b>留不留：</b>不留，改用共享文档</span><span><b>说明：</b>多人协作需要服务器或共享存储，和“纯本地”定位冲突，现阶段建议明确不做</span></div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section>
+  <span class="eyebrow">用户九</span>
+  <div class="note">
+    <div class="who"><h3>郑顾问 · 咨询公司项目经理</h3><span class="stars">★★★★☆</span>
+      <span class="meta">34 岁，出差时 XT2 配蓝牙键盘，放在支架上当小电脑用。</span></div>
+    <p class="task"><b>他的任务：</b>酒店里写客户汇报框架，画流程图，第二天在客户会上展示，会后发正式版。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">接上键盘，按 Ctrl + / 看快捷键</span>
+        <q>有快捷键面板，切栏、加粗、搜索都能用键盘。这才像生产力工具。</q></li>
+      <li class="ok"><span class="act">用 Mermaid 写流程图，右栏实时预览</span>
+        <q>边写边看图，比在电脑上开两个窗口还快。</q></li>
+      <li class="meh"><span class="act">想复用上个项目的汇报结构</span>
+        <q>以前好像有模板，这版没了。只能打开旧的，全选复制，再新建一篇粘贴。</q>
+        <span><span class="tag t-warn">缺</span>没有“以此为模板新建”（1.17.0 移除了模板，是否恢复需拍板）</span></li>
+      <li class="meh"><span class="act">客户会上展示</span>
+        <q>我会把手机投到会议室大屏，这时候左边的目录也一起投出去了。</q>
+        <span><span class="tag t-warn">缺</span>没有演示状态</span></li>
+      <li class="stuck"><span class="act">会后发正式版</span>
+        <q>客户要的是 Word 或 PPT。PDF 只能看不能改。</q>
+        <span><span class="tag t-bad">卡点</span>没有 Word</span></li>
+    </ol>
+    <div class="review"><span class="stars">★★★★☆ 应用市场评论（模拟）</span><span>配键盘是我在手机上用过最好的写作环境，Mermaid 实时预览很加分。缺 Word 导出和演示模式。</span></div>
+    <div class="verdict"><span><b>留不留：</b>留，出差主力</span><span><b>关键改进：</b>Word 导出、演示状态</span></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section>
+  <span class="eyebrow">用户十</span>
+  <div class="note">
+    <div class="who"><h3>苏老师 · 知识博主</h3><span class="stars">★★★★☆</span>
+      <span class="meta">41 岁，前大厂高管，小红书 20 万粉，写读书和管理类内容。</span></div>
+    <p class="task"><b>她的任务：</b>写一篇读书笔记，生成图片发小红书。</p>
+    <ol class="log">
+      <li class="ok"><span class="act">简单模式写，插图，加引用块</span>
+        <q>排版好看，引用块和标题层次清楚。</q></li>
+      <li class="ok"><span class="act">分享长图，选宽度</span>
+        <q>长图很清晰。</q></li>
+      <li class="meh"><span class="act">看到长图底部的“曜石笔记”水印</span>
+        <q>我不介意帮你们露个名字，但我更想放我自己的账号名。只能有你们的，我就不想用了。</q>
+        <span><span class="tag t-warn">缺</span>水印不能换成自己的署名</span></li>
+      <li class="meh"><span class="act">发小红书</span>
+        <q>小红书要 3:4 的卡片，一张长图会被压得看不清，我得再去别的应用切图。</q>
+        <span><span class="tag t-acc">低优先</span>社媒卡片（需求池已登记为低优先）</span></li>
+    </ol>
+    <div class="review"><span class="stars">★★★★☆ 应用市场评论（模拟）</span><span>写作体验很好，出图也漂亮。希望水印能换成自己的名字，能直接切成小红书比例的卡片。</span></div>
+    <div class="verdict"><span><b>留不留：</b>留，而且如果出图带“曜石笔记”字样且可加自己署名，她发的每张图都是在帮你们宣传</span></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">十个人放在一起</span>
+  <h2>谁最满意，谁最先走</h2>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>用户</th><th>评分</th><th>结果</th><th>决定性原因</th></tr></thead>
+    <tbody>
+      <tr><td>赵教授（Obsidian 老用户）</td><td class="hit">★★★★</td><td>留，会推荐</td><td>库能原样打开</td></tr>
+      <tr><td>郑顾问（键盘 + 支架）</td><td class="hit">★★★★</td><td>留，出差主力</td><td>快捷键、Mermaid</td></tr>
+      <tr><td>苏老师（博主）</td><td class="hit">★★★★</td><td>留</td><td>出图好看</td></tr>
+      <tr><td>陈总监（销售）</td><td class="hit">★★★</td><td>偶尔用</td><td>缺属性表格</td></tr>
+      <tr><td>刘主任（医生）</td><td class="hit">★★★</td><td>当讲稿用</td><td>缺锁、缺分页</td></tr>
+      <tr><td>孙总（外贸）</td><td class="hit">★★★</td><td>展会期间用</td><td>新建太慢</td></tr>
+      <tr><td>周总（创始人）</td><td class="hit">★★</td><td>流失</td><td>新建太慢、没有 Word</td></tr>
+      <tr><td>高女士（投资人）</td><td class="hit">★★</td><td>只用手机</td><td>不能多设备</td></tr>
+      <tr><td>小吴（助理）</td><td class="hit">★★</td><td>流失</td><td>不能两人共用</td></tr>
+      <tr><td>林律师</td><td class="hit">★</td><td>当天卸载</td><td>没有锁、打不开 PDF</td></tr>
+    </tbody>
+  </table></div>
+  <p><b>规律很清楚：</b>会写 Markdown、本来就用 Obsidian 或键盘的人已经满意了；不会写的老板们卡在“记得快”“发得出”“锁得住”三件事上。所以改进的重点不是加高级功能，而是把这三件基础事做好。</p>
+</section>
+
+<section>
+  <span class="eyebrow">多人碰到的</span>
+  <h2>共同问题</h2>
   <ol class="plain">
-    <li><b>大屏体验是真的好。</b>四个人都夸了展开后的排版、双栏、沉浸阅读。这是留住人的底子，不用改方向。</li>
-    <li><b>第一次打开不知道该干嘛。</b>教程讲的是形态、双链、样式清单，是功能说明书，不是“一分钟开始”。</li>
-    <li><b>看得到太多“开发者的词”。</b>路径、扩展名、vaults、Agent、Markdown 文件、不参与同步、转为本地库。</li>
-    <li><b>东西进得来、出不去。</b>写得很舒服，但发给别人时只有带水印长图、PDF、源码文件和纯文本。</li>
-    <li><b>“本地很安全”和“没有锁”同时出现，反而减分。</b>宣传越强调隐私，没有锁就越扎眼。</li>
+    <li><b>第一次打开不知道该干嘛（10 / 10）。</b>教程讲形态、双链和样式清单，还露出“验收素材”这样的内部用语。</li>
+    <li><b>界面上开发者的词太多（10 / 10）。</b>路径、扩展名、vaults、Agent、不参与同步。</li>
+    <li><b>新建太慢（4 / 10：周总、刘主任、孙总、小吴）。</b>开目录、点加号、选文件夹、起名字，才能开始写。</li>
+    <li><b>发不出去（5 / 10：周总、孙总、小吴、郑顾问、苏老师）。</b>没有 Word，水印不能改，文本分享丢图片。</li>
+    <li><b>锁不住（3 / 10：林律师、刘主任、小吴）。</b>宣传越强调本地隐私，没有锁就越扎眼。</li>
   </ol>
 </section>
 
 <section>
-  <span class="eyebrow">改进清单</span>
-  <h2>按优先级排列</h2>
-  <p class="muted small">“命中”是四位用户里有几位会因为这一项卡住或流失。小改动指不需要新权限、不需要新 API 核实，可以较快排进版本。每条落码前仍按规则先进需求池、再分配版本。</p>
+  <span class="eyebrow">定稿</span>
+  <h2>我们最后要做的事</h2>
+  <p class="muted small">模拟只用来找问题。下面是去掉角色后的行动清单，已登记进需求池 BJ 节（均为“未分配”，立版本时再细化）。“命中”是十位用户里会因此卡住或流失的人数。</p>
   <div class="tbl-wrap"><table>
-    <thead><tr><th>改什么</th><th>具体做法</th><th>命中</th><th>成本与前置</th></tr></thead>
+    <thead><tr><th>#</th><th>做什么</th><th>怎么算做完</th><th>命中</th><th>前置 / 关联</th></tr></thead>
     <tbody>
-      <tr class="grp"><td colspan="4">第一优先：小改动，直接影响第一印象和留存</td></tr>
-      <tr><td>新手第一页</td><td>《快速上手》改成三个按钮：“记下第一条”“带进已有笔记”“展开看看”。删掉“验收素材”等内部用语</td><td class="hit">4 / 4</td><td>改样例库内容 + 生成器；不改 UI 结构</td></tr>
-      <tr><td>一键新建</td><td>顶栏和单屏常驻“新建”；点下去直接进入正文，名称默认取第一行或日期时间，目录默认当前文件夹，事后可改</td><td class="hit">3 / 4</td><td>S；与 v2.79 随手记合并考虑</td></tr>
-      <tr><td>界面去技术词</td><td>见下方替换表。正文栏头部默认显示标题，不显示路径和 <code>.md</code></td><td class="hit">4 / 4</td><td>S；涉及 UI 文案，需立版本</td></tr>
-      <tr><td>长图水印可关</td><td>分享长图时增加“不加水印”选项，或默认关、在设置里可开</td><td class="hit">2 / 4</td><td>S；推翻 v1.25 25.4“无开关”，需你拍板</td></tr>
-      <tr><td>库卡片的删除按钮</td><td>删除收进“更多”，不与常用操作并排；保留二次确认</td><td class="hit">1 / 4</td><td>S</td></tr>
-
-      <tr class="grp"><td colspan="4">第二优先：中等投入，决定商务用户会不会留下</td></tr>
-      <tr><td>库上锁</td><td>v1.60 门禁锁落地，并同时决定是否加指纹 / 人脸（BB-09）。文案按 v1.60 要求如实说明“不加密文件”</td><td class="hit">3 / 4</td><td>M；v1.60 安全边界待你确认；生物识别需权限例外</td></tr>
-      <tr><td>Word 导出</td><td>分享面板加“Word 文档”，保留标题、列表、表格、图片</td><td class="hit">2 / 4</td><td>M；需评估 Web 侧生成 docx 的方案</td></tr>
-      <tr><td>待办负责人、截止、汇总</td><td>v2.74 全库待办首版就支持“@人”和日期，按日期排序</td><td class="hit">2 / 4</td><td>M；需修订 v2.74 首版范围</td></tr>
-      <tr><td>属性表格视图</td><td>选一个文件夹，把里面笔记的属性排成表，可按列排序、筛选，点行打开笔记</td><td class="hit">2 / 4</td><td>M；新需求</td></tr>
-      <tr><td>云空间同步开箱即用</td><td>开关放到笔记库页显眼处；已有本地库可一键“移到云空间”</td><td class="hit">2 / 4</td><td>M；依赖 v2.38 的 38.6 探针</td></tr>
-
-      <tr class="grp"><td colspan="4">第三优先：投入大或需核实，等前两层见效后再做</td></tr>
-      <tr><td>库内打开 PDF 与摘录</td><td>BB-07 系统预览先上；v2.77 摘录带页码</td><td class="hit">2 / 4</td><td>M–L；先过 PDF API 门禁</td></tr>
-      <tr><td>递屏演示</td><td>在沉浸阅读上锁定侧栏手势，退出需确认</td><td class="hit">1 / 4</td><td>S–M</td></tr>
-      <tr><td>语音记录 / 转写</td><td>会议中录音、会后转文字</td><td class="hit">1 / 4</td><td>L；需麦克风权限例外（BB-08）</td></tr>
+      <tr class="grp"><td colspan="5">第一批：下个版本，不需要新权限，不需要你拍板</td></tr>
+      <tr><td>1</td><td>重写《快速上手》</td><td>首次打开第一屏就能点“记下第一条 / 带进已有笔记 / 展开看看”；告诉用户输入法可以语音输入；全文没有内部用语</td><td class="hit">10</td><td>改样例库与生成器 <code>build_sample_vault.py</code></td></tr>
+      <tr><td>2</td><td>界面去技术词</td><td>正文栏头部显示标题而不是路径和 <code>.md</code>；“Agent 对话”改“问小艺”；库卡片不显示 <code>vaults/</code> 路径；按替换表逐项改完</td><td class="hit">10</td><td>UI 文案，需立版本</td></tr>
+      <tr><td>3</td><td>一键新建</td><td>顶栏（含单屏）常驻“新建”，点一下直接进入正文开始写；名称默认取第一行，没有内容时用日期时间；默认放在当前文件夹</td><td class="hit">4</td><td>与 v2.79 随手记合并评估</td></tr>
+      <tr><td>4</td><td>库卡片删除收进“更多”</td><td>常用操作只留“设为当前 / 分享 / 改名”，删除在二级菜单且有确认</td><td class="hit">1</td><td>—</td></tr>
+      <tr class="grp"><td colspan="5">第二批：你拍板一次就能开工</td></tr>
+      <tr><td>5</td><td>库上锁</td><td>v1.60 门禁锁按设计稿落地，文案如实说明“不加密文件”；如果同意开权限，再加指纹 / 人脸</td><td class="hit">3</td><td>v1.60 安全边界待确认；BB-09 需 <code>ACCESS_BIOMETRIC</code> 例外</td></tr>
+      <tr><td>6</td><td>水印改为“可署名”</td><td>长图水印默认保留小字“曜石笔记”，可加自己的署名，也可关闭</td><td class="hit">2</td><td>推翻 v1.25 25.4“无开关”</td></tr>
+      <tr><td>7</td><td>Word 导出</td><td>分享面板新增“Word 文档”，标题、列表、表格、图片保留；对方用 WPS / Office 打开可编辑</td><td class="hit">3</td><td>先评估生成方案</td></tr>
+      <tr><td>8</td><td>待办带负责人与截止，并汇总</td><td>v2.74 首版识别“@人”和日期，汇总页可按日期排序</td><td class="hit">3</td><td>修订 v2.74 首版范围</td></tr>
+      <tr><td>9</td><td>演示状态</td><td>从沉浸阅读进入“演示”，按二级标题分页翻页，侧栏和目录不能被手势拉出，退出需确认</td><td class="hit">3</td><td>基于 v2.34 沉浸阅读</td></tr>
+      <tr class="grp"><td colspan="5">第三批：新能力，第一、二批上线后按数据排</td></tr>
+      <tr><td>10</td><td>库内打开 PDF</td><td>文件树显示 PDF，点开用系统预览；之后再做 v2.77 摘录</td><td class="hit">2</td><td>BB-07；v2.77 先过 API 门禁</td></tr>
+      <tr><td>11</td><td>属性表格视图</td><td>选一个文件夹，把笔记属性排成表，可排序、筛选，点行打开笔记</td><td class="hit">2</td><td>新需求</td></tr>
+      <tr><td>12</td><td>云空间开箱即用</td><td>笔记库页直接打开云空间；已有本地库能一键移到云空间</td><td class="hit">2</td><td>v2.38 的 38.6 探针</td></tr>
+      <tr><td>13</td><td>一拍即存</td><td>拍照直接新建一条笔记，自动附上提取的文字</td><td class="hit">1</td><td>复用相机插入与提取文字</td></tr>
+      <tr class="grp"><td colspan="5">现在明确不做</td></tr>
+      <tr><td>—</td><td>多人共用一个库</td><td colspan="2">需要服务器或共享存储，和纯本地定位冲突</td><td>小吴</td></tr>
+      <tr><td>—</td><td>会议录音转写</td><td colspan="2">需麦克风权限例外（BB-08），先用输入法语音覆盖</td><td>刘主任</td></tr>
+      <tr><td>—</td><td>模板回归</td><td colspan="2">1.17.0 刚移除；用“复制为新笔记”这类轻量做法替代，是否做随第 3 条评估</td><td>郑顾问</td></tr>
+      <tr><td>—</td><td>小红书 3:4 卡片</td><td colspan="2">维持需求池原有低优先</td><td>苏老师</td></tr>
     </tbody>
   </table></div>
+  <h3>需要你拍板的四件事</h3>
+  <ol class="plain">
+    <li>v1.60 门禁锁的安全边界（只拦应用内浏览，文件不加密）是否接受。</li>
+    <li>是否为指纹 / 人脸解锁开 <code>ACCESS_BIOMETRIC</code> 权限例外。</li>
+    <li>长图水印从“强制、无开关”改为“默认保留、可署名、可关闭”。</li>
+    <li>v2.74 全库待办首版是否加入负责人和截止日期。</li>
+  </ol>
 </section>
 
 <section>
@@ -260,14 +446,9 @@ ol.plain{margin:0;padding-left:1.3em;display:grid;gap:8px}
 </section>
 
 <section>
-  <span class="eyebrow">如果只做三件事</span>
-  <h2>下一个版本</h2>
-  <ol class="plain">
-    <li><b>改新手第一页和界面用词。</b>不需要新功能，四位用户都受益，一个版本就能做完。</li>
-    <li><b>一键新建。</b>开会时能不能马上开写，决定了商务用户会不会把这里当成记录的地方。</li>
-    <li><b>库上锁。</b>先确认 v1.60 的安全边界，把门禁锁做出来；指纹 / 人脸看你是否同意开权限例外。</li>
-  </ol>
-  <p class="muted small">这四位是按商务人群虚构的典型用户，不代表真实调研结果。接入 Analytics Kit 后，可以用“新建笔记次数”“分享格式分布”“第二天是否打开”来验证这里的判断。</p>
+  <span class="eyebrow">怎么验证</span>
+  <h2>模拟之后，用真数据核对</h2>
+  <p>这十位是按人群虚构的典型用户，不代表真实调研。接入 Analytics Kit 后，用这几个数核对上面的判断：新建笔记从点击到输入第一个字的时间、分享格式分布、第二天是否再次打开、三屏展开使用占比。第一批上线前后各看一次。</p>
 </section>
 
 </div>
