@@ -97,8 +97,9 @@ ArkTS 编译红线（无类型对象字面量等）归 hvigor 严格模式与编
    `interface`，需要行为 / 封装才用 `class`；类型定义放 `model/`，不要寄生在 `components/` 文件里。
 3. **禁止结构化类型**：字段相同、名字不同的接口不能互传，抽公共基接口 + `extends` 解决
    （细节与实测见 `docs/harmonyos/api_notes.md` T9，不在此复制）。
-4. **组件通信只用「@Prop 单向下传 + 回调闭包上抛」**：全仓零 `@Link` / `@Provide` / `@Consume` /
-   `@ObjectLink`；既有三种特殊通道（bridge 引用、命令式句柄如 ShareFlowApi、seq 数字信号）按
+4. **组件通信只用「@Prop 单向下传 + 回调闭包上抛」**：现状除 `VaultManagerView.vaults` 一处
+   v0.1 遗留 `@Link`（见 `docs/engineering/代码重构分析.md` 七.3）外，全仓零 `@Link` / `@Provide` /
+   `@Consume` / `@ObjectLink`；既有三种特殊通道（bridge 引用、命令式句柄如 ShareFlowApi、seq 数字信号）按
    `docs/engineering/代码重构分析.md` 1.5 沿用，拆新组件不引入新状态机制。
 5. **窗口度量新组件一律 `@StorageProp('windowWidthVp')`**（先例 `components/StartupMask.ets`），
    不再新增逐层透传的 `@Prop windowWidthVp` 钻孔；老组件不专门返工，背景见重构分析 2.5。
