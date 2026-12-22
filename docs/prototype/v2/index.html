@@ -1202,7 +1202,235 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .widget button:focus-visible{outline:var(--focus) solid var(--blue);outline-offset:calc(-1 * var(--focus))}
 .window.phone .widget-stage{padding:var(--s4)}
 @media(forced-colors:active){.sel-menu,.tts-bar,.widget,.kbd-panel{border-color:CanvasText}}
-</style></head><body>
+</style><style id="todoDesignStyle">
+/* v2.74 全库待办设计稿：库级扫描、按笔记 / 截止日期浏览、负责人筛选、只改勾选行。
+   所有颜色 / 间距 / 字号引用既有 token；本稿只改原型内存态，不读写笔记，不写入 localStorage。 */
+#todoDesignStyle{--todo-rail:calc(var(--stats-content-width) * .25);--todo-check:calc(var(--s6) + var(--s1));--todo-shell:calc(var(--stats-content-width) + var(--s8));--todo-empty:calc(var(--s16) * 4)}
+.window.todo-open>.sidebar,.window.todo-open>.workspace,.window.todo-open>.split-control{display:none!important}
+.todo-page{width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;background:linear-gradient(135deg,color-mix(in srgb,var(--blue-soft) 38%,var(--nav)),var(--nav) 46%)}
+.todo-header{flex:none;display:flex;align-items:center;gap:var(--s4);padding:var(--s3) var(--s10);background:var(--paper);border-bottom:var(--stroke) solid var(--line)}
+.todo-back{flex:none;display:grid;place-items:center;width:var(--touch);height:var(--touch);padding:0;border-radius:var(--pill);border:var(--stroke) solid transparent}
+.todo-back svg{width:var(--s5);height:var(--s5)}
+.todo-back:hover{border-color:var(--line)}
+.todo-titles{flex:1;min-width:0}
+.todo-kicker{display:flex;align-items:center;gap:var(--s2);min-width:0;font-size:var(--caption);line-height:1.4;color:var(--muted)}
+.todo-kicker strong{font-weight:600;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.todo-kicker i{flex:none;width:var(--s1);height:var(--s1);border-radius:var(--pill);background:var(--muted);opacity:.55}
+.todo-titles h2{margin:0;font-size:var(--large);line-height:1.35;font-weight:600;letter-spacing:0}
+.todo-titles p{margin:var(--s1) 0 0;font-size:var(--caption);line-height:1.5;color:var(--muted)}
+.todo-header-actions{flex:none;display:flex;align-items:center;gap:var(--s3)}
+.todo-updated{font-size:var(--caption);line-height:1.4;color:var(--muted);white-space:nowrap}
+.todo-refresh{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:var(--touch);padding:0 var(--s4);border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);color:var(--ink);font-size:var(--small);font-weight:600;white-space:nowrap}
+.todo-refresh:hover:not(:disabled){border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.todo-refresh svg{width:var(--s4);height:var(--s4);flex:none}
+.todo-refresh.is-refreshing svg,.todo-check.is-writing::after{animation:todo-spin .8s linear infinite}
+@keyframes todo-spin{to{transform:rotate(360deg)}}
+.todo-body{flex:1;min-height:0;overflow:auto;padding:var(--s8) var(--s10) var(--s10);scrollbar-gutter:stable}
+.todo-shell{width:min(100%,var(--todo-shell));margin-inline:auto;display:grid;grid-template-columns:var(--todo-rail) minmax(0,1fr);gap:var(--s6);align-items:start}
+.todo-rail{position:sticky;top:0;min-width:0;display:flex;flex-direction:column;gap:var(--s5);padding:var(--s5);background:var(--paper);border:var(--stroke) solid var(--line);border-radius:var(--r);box-shadow:var(--float-shadow)}
+.todo-overview{min-width:0}
+.todo-eyebrow{display:flex;align-items:center;gap:var(--s2);font-size:var(--caption);line-height:1.4;font-weight:600;color:var(--muted)}
+.todo-eyebrow-mark{flex:none;width:var(--s6);height:var(--s6);display:grid;place-items:center;border-radius:var(--small-r);background:var(--blue-soft);color:var(--blue)}
+.todo-eyebrow-mark svg{width:var(--s4);height:var(--s4)}
+.todo-overview-top{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s4)}
+.todo-total{display:flex;align-items:baseline;gap:var(--s2);min-width:0;font-variant-numeric:tabular-nums}
+.todo-total-number{font-size:calc(var(--stats-number) * .78);line-height:1.05;font-weight:600;letter-spacing:-.03em;color:var(--ink)}
+.todo-total-unit{font-size:var(--small);font-weight:500;color:var(--muted)}
+.todo-overview-note{margin:0;min-height:calc(var(--s5) * 1);font-size:var(--small);line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.todo-overview-date{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s4);padding-top:var(--s4);border-top:var(--stroke) solid var(--line);font-size:var(--caption);line-height:1.4;color:var(--muted)}
+.todo-overview-date svg{width:var(--s4);height:var(--s4);flex:none}
+.todo-reading-state{padding:0 var(--s2);border-radius:var(--pill);background:var(--nav);color:var(--muted);font-size:var(--caption);font-weight:500;white-space:nowrap}
+.todo-controls{display:flex;flex-direction:column;gap:var(--s4);padding-top:var(--s4);border-top:var(--stroke) solid var(--line)}
+.todo-control-label{display:block;margin-bottom:var(--s2);font-size:var(--caption);line-height:1.4;font-weight:600;color:var(--muted)}
+.todo-sort{display:flex;gap:var(--s1);padding:var(--s1);border-radius:var(--small-r);background:var(--nav)}
+.todo-sort button{flex:1;min-height:calc(var(--touch) - var(--s2));padding:0 var(--s2);border-radius:calc(var(--small-r) - var(--s1));font-size:var(--small);font-weight:500;color:var(--muted);white-space:nowrap}
+.todo-sort button:hover:not(:disabled){color:var(--blue)}
+.todo-sort button[aria-pressed="true"]{background:var(--paper);color:var(--blue);font-weight:600;box-shadow:var(--float-shadow)}
+.todo-filters{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.todo-filter{display:inline-flex;align-items:center;gap:var(--s2);min-height:calc(var(--touch) - var(--s2));padding:0 var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);font-size:var(--caption);font-weight:500;line-height:1.4;color:var(--ink);white-space:nowrap}
+.todo-filter:hover{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.todo-filter[aria-pressed="true"]{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
+.todo-filter-count{padding:0 var(--s1);border-radius:var(--pill);font-size:var(--caption);font-variant-numeric:tabular-nums;opacity:.8}
+.todo-filter[aria-pressed="true"] .todo-filter-count{background:var(--paper);opacity:1}
+.todo-chip-skeleton{display:inline-block;width:calc(var(--s16) * 1.2);height:calc(var(--touch) - var(--s2));border-radius:var(--pill)}
+.todo-foot{margin:auto 0 0;display:flex;align-items:flex-start;gap:var(--s2);padding-top:var(--s4);border-top:var(--stroke) solid var(--line);font-size:var(--caption);line-height:1.6;color:var(--muted)}
+.todo-foot svg{width:var(--s4);height:var(--s4);flex:none;margin-top:calc(var(--s1) * .5);color:var(--green)}
+.todo-content{min-width:0;display:flex;flex-direction:column;gap:var(--s4)}
+.todo-list-head{display:flex;align-items:flex-end;flex-wrap:wrap;gap:var(--s2) var(--s4);min-width:0}
+.todo-list-heading{flex:1;min-width:0}
+.todo-list-heading h3{margin:0;font-size:var(--large);line-height:1.35;font-weight:600}
+.todo-list-kicker{margin:0 0 var(--s1);font-size:var(--caption);line-height:1.4;font-weight:600;color:var(--blue)}
+.todo-list-meta{font-size:var(--caption);line-height:1.5;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.todo-banners,.todo-list{min-width:0;display:flex;flex-direction:column;gap:var(--s3)}
+.todo-banners:empty{display:none}
+.todo-banner{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) var(--s4);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--paper);font-size:var(--small);line-height:1.55}
+.todo-banner svg{width:var(--s5);height:var(--s5);flex:none;margin-top:calc(var(--s1) * .5)}
+.todo-banner-copy{flex:1;min-width:0}
+.todo-banner-copy strong{display:block;font-size:var(--small);font-weight:600;line-height:1.5}
+.todo-banner-copy p{margin:var(--s1) 0 0;font-size:var(--caption);line-height:1.65;color:var(--muted)}
+.todo-banner-action{flex:none;min-height:calc(var(--touch) - var(--s3));padding:0 var(--s3);border:var(--stroke) solid currentColor;border-radius:var(--pill);background:transparent;color:inherit;font-size:var(--caption);font-weight:600;white-space:nowrap}
+.todo-banner-action:hover{background:color-mix(in srgb,currentColor 12%,var(--paper))}
+.todo-banner.is-info{border-color:color-mix(in srgb,var(--blue) 32%,var(--line));background:color-mix(in srgb,var(--blue-soft) 58%,var(--paper));color:var(--blue)}
+.todo-banner.is-warning{border-color:color-mix(in srgb,var(--cb-warn,var(--muted)) 42%,var(--line));background:color-mix(in srgb,var(--cb-warn,var(--muted)) 8%,var(--paper));color:var(--ink)}
+.todo-banner.is-warning>svg{color:var(--cb-warn,var(--muted))}
+.todo-banner.is-error{border-color:color-mix(in srgb,var(--danger) 38%,var(--line));background:color-mix(in srgb,var(--danger) 8%,var(--paper));color:var(--ink)}
+.todo-banner.is-error>svg{color:var(--danger)}
+.todo-notice{padding:var(--s3) var(--s4);border:var(--stroke) solid color-mix(in srgb,var(--green) 30%,var(--line));border-radius:var(--small-r);background:color-mix(in srgb,var(--green) 9%,var(--paper));color:var(--ink);font-size:var(--small);line-height:1.6}
+.todo-group{min-width:0;overflow:hidden;border:var(--stroke) solid var(--line);border-radius:var(--r);background:var(--paper);box-shadow:var(--float-shadow)}
+.todo-group-head{display:flex;align-items:center;gap:var(--s3);padding:var(--s4) var(--s5);border-bottom:var(--stroke) solid var(--line);background:color-mix(in srgb,var(--nav) 52%,var(--paper))}
+.todo-group-icon{flex:none;width:var(--s8);height:var(--s8);display:grid;place-items:center;border-radius:var(--small-r);background:var(--blue-soft);color:var(--blue)}
+.todo-group-icon svg{width:var(--s4);height:var(--s4)}
+.todo-group-copy{flex:1;min-width:0}
+.todo-group-copy h4{margin:0;font-size:var(--body);line-height:1.4;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.todo-group-copy p{margin:var(--s1) 0 0;font-size:var(--caption);line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.todo-group-count{flex:none;padding:var(--s1) var(--s2);border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);font-size:var(--caption);line-height:1.4;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.todo-group-list{list-style:none;margin:0;padding:0}
+.todo-item{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:var(--s3);padding:var(--s4) var(--s5);position:relative;transition:background var(--ease)}
+.todo-item+.todo-item{border-top:var(--stroke) solid var(--line)}
+.todo-item:hover{background:color-mix(in srgb,var(--blue-soft) 25%,var(--paper))}
+.todo-item.is-writing{background:color-mix(in srgb,var(--blue-soft) 62%,var(--paper))}
+.todo-check{flex:none;width:var(--todo-check);height:var(--todo-check);min-height:0;margin-top:calc(var(--s1) * .5);padding:0;border:var(--focus) solid color-mix(in srgb,var(--muted) 56%,var(--line));border-radius:calc(var(--small-r) * .72);background:var(--paper);color:var(--blue);display:grid;place-items:center;position:relative;transition:border-color var(--ease),background var(--ease),transform var(--ease)}
+.todo-check::before{content:"";position:absolute;inset:calc(var(--s2) * -1)}
+.todo-check:hover{border-color:var(--blue);background:var(--blue-soft)}
+.todo-check:active{transform:scale(.94)}
+.todo-check svg{width:var(--s4);height:var(--s4);stroke-width:2.6;opacity:0;transform:scale(.7);transition:opacity var(--ease),transform var(--ease)}
+.todo-check:hover svg{opacity:.45;transform:none}
+.todo-check.is-writing{border-color:var(--blue);background:var(--blue-soft);pointer-events:none}
+.todo-check.is-writing svg{display:none}
+.todo-check.is-writing::after{content:"";position:absolute;width:var(--s4);height:var(--s4);border:var(--focus) solid var(--blue);border-top-color:transparent;border-radius:var(--pill)}
+.todo-open{position:relative;min-width:0;min-height:0;padding:0 var(--s8) 0 0;display:flex;flex-direction:column;gap:var(--s2);align-items:stretch;border-radius:var(--small-r);background:transparent;color:var(--ink);font-size:var(--body);font-weight:500;line-height:var(--leading);text-align:left;overflow-wrap:anywhere}
+.todo-open:hover{background:transparent;color:var(--blue)}
+.todo-text{display:block;min-width:0;overflow-wrap:anywhere}
+.todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;font-size:var(--caption);line-height:1.4;font-weight:400;color:var(--muted)}
+.todo-line{white-space:nowrap;color:var(--muted)}
+.todo-tag{display:inline-flex;align-items:center;gap:var(--s1);min-height:calc(var(--s6) + var(--s1));padding:0 var(--s2);border-radius:var(--pill);font-size:var(--caption);font-weight:500;line-height:1;white-space:nowrap}
+.todo-tag svg{width:var(--s4);height:var(--s4);flex:none}
+.todo-tag-person{background:color-mix(in srgb,var(--nav) 76%,var(--paper));color:var(--ink)}
+.todo-tag-due{background:var(--nav);color:var(--muted)}
+.todo-tag-due.is-today{background:var(--blue-soft);color:var(--blue);font-weight:600}
+.todo-tag-due.is-overdue{background:color-mix(in srgb,var(--danger) 13%,var(--paper));color:var(--danger);font-weight:600}
+.todo-origin{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);min-width:0;color:var(--muted)}
+.todo-origin strong{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.todo-origin span{overflow-wrap:anywhere}
+.todo-row-arrow{position:absolute;right:var(--s1);top:calc(var(--s1) * .7);width:var(--s5);height:var(--s5);display:grid;place-items:center;color:var(--muted);opacity:.6;transition:transform var(--ease),color var(--ease)}
+.todo-row-arrow svg{width:var(--s4);height:var(--s4)}
+.todo-open:hover .todo-row-arrow{color:var(--blue);opacity:1;transform:translateX(var(--s1))}
+.todo-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:var(--todo-empty);padding:var(--s16) var(--s8);border:var(--stroke) solid var(--line);border-radius:var(--r);background:var(--paper);box-shadow:var(--float-shadow)}
+.todo-state-icon{width:var(--s16);height:var(--s16);display:grid;place-items:center;border-radius:var(--pill);background:var(--blue-soft);color:var(--blue);margin-bottom:var(--s5)}
+.todo-state-icon svg{width:var(--s8);height:var(--s8)}
+.todo-state.is-done .todo-state-icon{background:color-mix(in srgb,var(--green) 12%,var(--paper));color:var(--green)}
+.todo-state.is-error .todo-state-icon{background:color-mix(in srgb,var(--danger) 12%,var(--paper));color:var(--danger)}
+.todo-state.is-warning .todo-state-icon{background:color-mix(in srgb,var(--cb-warn,var(--muted)) 13%,var(--paper));color:var(--cb-warn,var(--muted))}
+.todo-state h4{margin:0;font-size:var(--large);line-height:1.4;font-weight:600;color:var(--ink)}
+.todo-state p{max-width:calc(var(--s16) * 6.5);margin:var(--s2) 0 0;font-size:var(--small);line-height:1.7;color:var(--muted)}
+.todo-state-action{margin-top:var(--s5);min-height:var(--touch);padding:0 var(--s5);border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);color:var(--ink);font-size:var(--small);font-weight:600}
+.todo-state-action:hover{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.todo-loading{display:flex;flex-direction:column;gap:var(--s4)}
+.todo-skeleton-card{padding:var(--s4) var(--s5);border:var(--stroke) solid var(--line);border-radius:var(--r);background:var(--paper);box-shadow:var(--float-shadow)}
+.todo-skeleton-head{display:flex;align-items:center;gap:var(--s3);padding-bottom:var(--s4);border-bottom:var(--stroke) solid var(--line)}
+.todo-skeleton-dot{flex:none;width:var(--s8);height:var(--s8);border-radius:var(--small-r)}
+.todo-skeleton-lines{flex:1;display:flex;flex-direction:column;gap:var(--s2)}
+.todo-skeleton-line{height:calc(var(--s4) + var(--s1));border-radius:var(--pill)}
+.todo-skeleton-line.is-title{width:42%}
+.todo-skeleton-line.is-path{width:64%;height:var(--s3)}
+.todo-skeleton-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s3);padding-top:var(--s4)}
+.todo-skeleton-box{width:var(--todo-check);height:var(--todo-check);border-radius:calc(var(--small-r) * .72)}
+.todo-skeleton-bar{height:var(--s4);border-radius:var(--pill)}
+.todo-skeleton-bar.is-wide{width:86%}
+.todo-skeleton-bar.is-mid{width:64%}
+.todo-skeleton-bar.is-narrow{width:38%;height:var(--s3);margin-top:var(--s2)}
+.todo-skeleton-shimmer{background:linear-gradient(90deg,var(--nav),var(--paper),var(--nav));background-size:200% 100%;animation:todo-shimmer 1.4s linear infinite}
+@keyframes todo-shimmer{to{background-position:-200% 0}}
+.todo-demo-bar{flex:none;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--s3) var(--s4);padding:var(--s3) var(--s10);border-top:var(--stroke) solid var(--line);background:var(--paper)}
+.todo-demo-copy{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);min-width:0;font-size:var(--caption);line-height:1.5;color:var(--muted)}
+.todo-demo-badge{padding:var(--s1) var(--s2);border-radius:var(--pill);background:var(--blue-soft);color:var(--blue);font-weight:600;white-space:nowrap}
+.todo-demo-control{display:flex;align-items:center;gap:var(--s2);font-size:var(--caption);color:var(--muted);white-space:nowrap}
+.todo-demo-control select{min-height:calc(var(--touch) - var(--s2));padding:0 var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--paper);color:var(--ink);font-size:var(--caption)}
+.todo-source-dialog{padding:0;overflow:hidden;max-height:var(--panel-height)}
+.todo-source-dialog[open]{display:flex;flex-direction:column}
+.todo-source-head{flex:none;display:flex;align-items:flex-start;gap:var(--s4);padding:var(--s5) var(--s5) var(--s4);border-bottom:var(--stroke) solid var(--line)}
+.todo-source-close{flex:none;margin:calc(var(--s2) * -1) calc(var(--s2) * -1) 0 0}
+.todo-source-head-copy{flex:1;min-width:0}
+.todo-source-kicker{margin:0 0 var(--s1);font-size:var(--caption);line-height:1.4;font-weight:600;color:var(--blue)}
+.todo-source-head h3{margin:0;font-size:var(--large);line-height:1.4;font-weight:600;overflow-wrap:anywhere}
+.todo-source-path{margin:var(--s1) 0 0;font-size:var(--caption);line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.todo-source-body{flex:1;min-height:0;overflow:auto;padding:var(--s4) var(--s5)}
+.todo-source-context{margin:0;padding:var(--s3) 0;list-style:none;border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--nav);overflow-x:auto}
+.todo-source-line{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s3);min-width:0;padding:var(--s1) var(--s3);font-family:var(--mono);font-size:var(--caption);line-height:1.8;color:var(--muted)}
+.todo-source-no{min-width:var(--s6);text-align:right;color:var(--muted);user-select:none;font-variant-numeric:tabular-nums}
+.todo-source-line code{font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.todo-source-line.is-target{background:var(--blue-soft);color:var(--ink);box-shadow:inset calc(var(--s1) * .75) 0 0 var(--blue)}
+.todo-source-line.is-target .todo-source-no{color:var(--blue);font-weight:600}
+.todo-source-note{margin:var(--s4) 0 0;font-size:var(--caption);line-height:1.7;color:var(--muted)}
+.todo-source-foot{flex:none;display:flex;justify-content:flex-end;padding:var(--s3) var(--s5) var(--s4)}
+.todo-source-done{min-height:var(--touch);padding:0 var(--s5);border-radius:var(--pill);background:var(--blue);color:var(--paper);font-size:var(--small);font-weight:600}
+.todo-source-done:hover{background:color-mix(in srgb,var(--blue) 84%,var(--ink))}
+.sidebar-tools{display:flex;flex-direction:column;gap:var(--s1);margin:0 var(--s2) var(--s2)}
+.sidebar-todo-entry{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:var(--touch);padding:var(--s2) var(--s3);border-radius:var(--small-r);background:var(--blue-soft);color:var(--ink);text-align:left}
+.sidebar-todo-entry:hover{background:color-mix(in srgb,var(--blue-soft) 70%,var(--blue) 10%)}
+.sidebar-todo-entry[aria-expanded="true"]{outline:var(--focus) solid color-mix(in srgb,var(--blue) 38%,transparent);outline-offset:calc(var(--s1) * -1)}
+.sidebar-todo-icon{flex:none;width:var(--s8);height:var(--s8);display:grid;place-items:center;border-radius:var(--small-r);background:var(--paper);color:var(--blue)}
+.sidebar-todo-icon svg{width:var(--s4);height:var(--s4);stroke-width:2.4}
+.sidebar-todo-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:calc(var(--s1) * .5)}
+.sidebar-todo-copy strong{font-size:var(--small);line-height:1.35;font-weight:600;color:var(--ink)}
+.sidebar-todo-copy small{font-size:var(--caption);line-height:1.4;color:var(--muted)}
+.sidebar-todo-count{flex:none;min-width:var(--s6);padding:var(--s1) var(--s2);border-radius:var(--pill);background:var(--paper);color:var(--blue);font-size:var(--caption);font-weight:600;line-height:1.4;text-align:center;font-variant-numeric:tabular-nums}
+.sidebar-todo-entry>svg{width:var(--s4);height:var(--s4);flex:none;color:var(--blue);opacity:.75}
+.window.double .todo-header{padding:var(--s3) var(--s6)}
+.window.double .todo-body{padding:var(--s5) var(--s6) var(--s6)}
+.window.double .todo-shell{grid-template-columns:minmax(0,1fr);gap:var(--s4)}
+.window.double .todo-rail{position:static;padding:var(--s4);gap:var(--s3);box-shadow:var(--float-shadow)}
+.window.double .todo-overview{display:flex;align-items:center;gap:var(--s4)}
+.window.double .todo-eyebrow{display:none}
+.window.double .todo-overview-top{flex:1;margin-top:0;gap:var(--s1)}
+.window.double .todo-overview-note{margin:0}
+.window.double .todo-overview-date{flex:none;flex-direction:column;align-items:flex-end;gap:var(--s1);margin-top:0;padding:0 0 0 var(--s4);border-top:0;border-left:var(--stroke) solid var(--line)}
+.window.double .todo-controls{flex-direction:row;align-items:flex-start;gap:var(--s4);padding-top:var(--s3)}
+.window.double .todo-sort-group{flex:0 0 calc(var(--s16) * 4);min-width:0}
+.window.double .todo-filter-group{flex:1;min-width:0}
+.window.double .todo-filters{flex-wrap:wrap}
+.window.double .todo-foot{display:none}
+.window.double .todo-demo-bar{padding:var(--s3) var(--s6)}
+.window.phone .todo-header{gap:var(--s2);padding:var(--s3) var(--s4)}
+.window.phone .todo-titles h2{font-size:calc(var(--large) + var(--s1))}
+.window.phone .todo-titles p,.window.phone .todo-updated,.window.phone .todo-refresh span{display:none}
+.window.phone .todo-refresh{width:var(--touch);padding:0}
+.window.phone .todo-body{padding:var(--s4)}
+.window.phone .todo-shell{display:flex;flex-direction:column;gap:var(--s4)}
+.window.phone .todo-rail{position:static;width:100%;padding:var(--s4);gap:var(--s3);box-shadow:var(--float-shadow)}
+.window.phone .todo-overview-top{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:var(--s1) var(--s4);margin-top:var(--s3)}
+.window.phone .todo-total{grid-row:span 2;align-items:baseline;gap:var(--s1)}
+.window.phone .todo-total-number{font-size:calc(var(--stats-number) * .66)}
+.window.phone .todo-total-unit{font-size:var(--caption)}
+.window.phone .todo-overview-note{font-size:var(--caption)}
+.window.phone .todo-overview-date{margin-top:0;padding-top:var(--s2);gap:var(--s1)}
+.window.phone .todo-overview-date svg{display:none}
+.window.phone .todo-controls{gap:var(--s3);padding-top:var(--s3)}
+.window.phone .todo-filter-group{min-width:0}
+.window.phone .todo-filters{flex-wrap:nowrap;overflow-x:auto;padding-bottom:var(--s1);scrollbar-width:thin}
+.window.phone .todo-filter{flex:none}
+.window.phone .todo-foot{display:none}
+.window.phone .todo-list-head{align-items:flex-start}
+.window.phone .todo-list-meta{margin-left:auto}
+.window.phone .todo-banner{flex-wrap:wrap;gap:var(--s2);padding:var(--s3)}
+.window.phone .todo-banner-action{margin-left:calc(var(--s5) + var(--s3))}
+.window.phone .todo-group-head{gap:var(--s2);padding:var(--s3) var(--s4)}
+.window.phone .todo-group-icon{width:var(--s6);height:var(--s6)}
+.window.phone .todo-item{gap:var(--s2);padding:var(--s3) var(--s4)}
+.window.phone .todo-open{padding-right:var(--s6)}
+.window.phone .todo-check{width:calc(var(--todo-check) + var(--s1));height:calc(var(--todo-check) + var(--s1))}
+.window.phone .todo-state{min-height:calc(var(--todo-empty) * .75);padding:var(--s10) var(--s4)}
+.window.phone .todo-state-icon{width:var(--s12);height:var(--s12);margin-bottom:var(--s4)}
+.window.phone .todo-state-icon svg{width:var(--s6);height:var(--s6)}
+.window.phone .todo-state h4{font-size:var(--body)}
+.window.phone .todo-state p{font-size:var(--caption)}
+.window.phone .todo-demo-bar{padding:var(--s3) var(--s4);align-items:flex-start;flex-direction:column;gap:var(--s2)}
+.window.phone .todo-demo-control{width:100%;justify-content:space-between}
+.window.phone .todo-source-head,.window.phone .todo-source-body{padding-left:var(--s4);padding-right:var(--s4)}
+.window.phone .todo-source-foot{padding:var(--s3) var(--s4) var(--s4)}
+@media (prefers-reduced-motion:reduce){.todo-skeleton-shimmer,.todo-refresh.is-refreshing svg,.todo-check.is-writing::after{animation:none}.todo-check,.todo-open,.todo-row-arrow{transition:none}}
+</style>
+</head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <main class="window" data-mode-style="outline" id="window"><div class="sysbar" id="sysbar" aria-hidden="true"><span class="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M4 18v-2M9 18v-5M14 18v-8M19 18V7"/></svg><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M5 10h9v4H5z"/></svg></span></div><div class="sys-indicator" aria-hidden="true"></div><div class="immersive-chrome" id="immersiveChrome"><div class="ic-top" role="toolbar" aria-label="沉浸阅读"><button type="button" class="icon" id="icExit" aria-label="退出沉浸阅读" title="退出（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><div class="ic-title"><strong id="icTitle"></strong><small id="icMeta"></small></div><button type="button" class="ic-text" id="icEdit">编辑</button></div><div class="ic-bottom" role="toolbar" aria-label="阅读设置"><button type="button" class="icon" id="icSmaller" aria-label="缩小字号">A−</button><div class="ic-progress" id="icProgress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="icBar"></i></div><span class="ic-pct" id="icPct">0%</span><button type="button" class="icon" id="icLarger" aria-label="放大字号">A+</button><button type="button" class="icon" id="icTheme" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button></div></div><p class="immersive-hint" id="immersiveHint" aria-live="polite">轻点屏幕显示工具 · Esc 退出</p>
         <section class="vault-lock hidden" id="vaultLock" role="dialog" aria-modal="true" aria-labelledby="vaultLockTitle"><div class="vault-lock-card"><span class="vault-lock-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><h2 id="vaultLockTitle"></h2><p class="vault-lock-sub">输入访问密码以打开这个知识库</p><form class="vault-lock-form" id="vaultLockForm" autocomplete="off"><input id="vaultLockInput" type="password" inputmode="numeric" aria-label="访问密码" placeholder="访问密码" aria-describedby="vaultLockError"><button type="submit" class="primary" id="vaultLockSubmit">解锁</button></form><p class="vault-lock-error" id="vaultLockError" role="alert"></p><div class="vault-lock-links"><button type="button" id="vaultLockBack">返回上一个知识库</button><button type="button" id="vaultLockForgot" aria-expanded="false" aria-controls="vaultLockHelp">忘记密码？</button></div><p class="vault-lock-help hidden" id="vaultLockHelp">访问密码只是门禁，笔记文件没有加密。忘记时可在「管理库」里通过系统锁屏验证移除密码；无法验证时，删除该库后重新导入原目录即可（本地沙箱库删除即丢失，请先导出）。</p><p class="vault-lock-demo"><span class="import-demo-tag">演示</span><span>本页演示密码 <b>2468</b></span><button type="button" id="vaultLockFill">一键填入</button></p></div></section>
@@ -1281,6 +1509,14 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                 <div class="chapter-heading"><strong class="chapter-title" id="chapterTitleName"></strong><span class="chapter-count" id="chapterCount"></span></div>
                 <nav aria-label="当前笔记章节列表" class="chapter-list" id="chapters"></nav>
             </section>
+            <div class="sidebar-tools">
+                <button aria-controls="todoPage" aria-expanded="false" aria-label="打开待办" class="sidebar-todo-entry" id="todoEntry" type="button">
+                    <span aria-hidden="true" class="sidebar-todo-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                    <span class="sidebar-todo-copy"><strong>待办</strong><small>当前库 · 未完成</small></span>
+                    <span aria-hidden="true" class="sidebar-todo-count" id="todoEntryCount">…</span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+                </button>
+            </div>
             <div class="sidebar-bottom"><span></span>本地概念演示 · 刷新恢复样例</div>
         </aside>
         <div aria-controls="notes" aria-label="调整目录栏宽度" aria-orientation="vertical" class="split-control hidden"
@@ -1815,7 +2051,74 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
         </footer>
     </dialog>
 <dialog id="newEntryDialog" class="utility-dialog file-action-form" aria-labelledby="newEntryTitle"><header class="utility-head"><h2 id="newEntryTitle">新建笔记</h2><button id="closeNewEntry" aria-label="关闭新建">×</button></header><div class="new-entry-kind" role="group" aria-label="创建类型"><button id="newNoteKind" type="button" aria-pressed="true">笔记</button><button id="newFolderKind" type="button" aria-pressed="false">文件夹</button></div><p id="newEntryTarget"></p><label>名称<input id="newEntryName" autocomplete="off" placeholder="笔记名称，不含 .md"></label><label><span id="newEntryFolderLabel">所在文件夹</span><select id="newEntryFolder"></select></label><p id="newEntryError" role="status"></p><div class="utility-actions"><button id="cancelNewEntry" type="button">取消</button><button id="confirmNewEntry" class="primary" type="button">创建</button></div><p class="search-note">本页仅演示界面；刷新恢复样例，不写入设备。</p></dialog><dialog id="vaultPassDialog" class="utility-dialog file-action-form" aria-labelledby="vaultPassTitle"><header class="utility-head"><h2 id="vaultPassTitle">设置访问密码</h2><button id="closeVaultPass" aria-label="关闭访问密码">×</button></header><p id="vaultPassTarget"></p><div id="vaultPassFields"><label>新密码<input id="vaultPassNew" type="password" inputmode="numeric" autocomplete="new-password" placeholder="4–16 位数字或字母"></label><label>再次输入<input id="vaultPassConfirm" type="password" inputmode="numeric" autocomplete="new-password"></label></div><p class="search-note" id="vaultPassNote">打开这个库时需要输入密码；应用进入后台超过 5 分钟或重新启动后会再次锁定。密码只是门禁，笔记文件不加密，也不影响同步与分享。</p><p id="vaultPassError" role="status"></p><div class="utility-actions"><button id="removeVaultPass" type="button" class="danger-text hidden">移除密码</button><button id="cancelVaultPass" type="button">取消</button><button id="confirmVaultPass" class="primary" type="button">设置密码</button></div><p class="search-note">本页仅演示界面；刷新恢复样例。</p></dialog><dialog id="fileActionDialog" class="utility-dialog file-action-form" aria-labelledby="fileActionTitle"><header class="utility-head"><h2 id="fileActionTitle"></h2><button id="closeFileAction" aria-label="关闭文件操作">×</button></header><p id="fileActionPath"></p><label id="renameField">名称<input id="renameInput" autocomplete="off"></label><label id="moveField">目标文件夹<select id="moveSelect"></select></label><p id="fileActionError" role="status"></p><div class="utility-actions"><button id="cancelFileAction" type="button">取消</button><button id="confirmFileAction" class="primary" type="button">确认</button></div></dialog><dialog id="deleteFolderDialog" class="utility-dialog" aria-labelledby="deleteFolderTitle"><header class="utility-head"><h2 id="deleteFolderTitle">永久删除文件夹？</h2><button id="closeDeleteFolder" aria-label="关闭删除确认">×</button></header><p id="deleteFolderPath"></p><p id="deleteFolderSummary"></p><div class="utility-actions"><button id="cancelDeleteFolder" type="button">取消</button><button id="confirmDeleteFolder" class="danger-button">永久删除</button></div></dialog><dialog id="trashDialog" class="utility-dialog" aria-labelledby="trashTitle"><header class="utility-head"><h2 id="trashTitle">当前知识库回收站</h2><button id="closeTrash" aria-label="关闭回收站">×</button></header><div id="trashItems"></div><p>本页演示，可恢复或永久删除已删除笔记；刷新恢复样例。</p><div class="utility-actions trash-dialog-actions"><button type="button" class="trash-empty-all" data-empty-trash>清空回收站</button></div></dialog><dialog id="trashDeleteDialog" class="utility-dialog" aria-labelledby="trashDeleteTitle"><header class="utility-head"><h2 id="trashDeleteTitle">永久删除笔记？</h2><button id="closeTrashDelete" aria-label="关闭删除确认">×</button></header><p id="trashDeleteBody"></p><ul class="trash-purge-list hidden" id="trashPurgeList"></ul><p class="search-note" id="trashDeleteNote">永久删除不进撤销，删除后无法恢复。</p><div class="utility-actions"><button id="cancelTrashDelete" type="button">取消</button><button id="confirmTrashDelete" class="danger-button" type="button">永久删除</button></div></dialog><dialog id="trashPreviewDialog" class="utility-dialog trash-preview-dialog" aria-labelledby="trashPreviewTitle"><header class="utility-head"><h2 id="trashPreviewTitle">预览已删除笔记</h2><button id="closeTrashPreview" aria-label="关闭预览">×</button></header><p class="trash-preview-origin" id="trashPreviewOrigin"></p><div class="trash-preview-scroll" id="trashPreviewScroll" tabindex="0" aria-label="已删除笔记内容，只读"><div class="trash-preview-body" id="trashPreviewBody"></div></div><div class="utility-actions"><button id="purgeFromTrashPreview" type="button" class="danger-text">永久删除</button><button id="restoreFromTrashPreview" class="primary" type="button">恢复</button></div><p class="search-note">预览只读；恢复回到原位置，永久删除需再次确认。</p></dialog><dialog id="historyDialog" class="utility-dialog" aria-labelledby="historyTitle"><header class="utility-head"><h2 id="historyTitle">版本历史</h2><button id="closeHistory" aria-label="关闭版本历史">×</button></header><p class="history-note" id="historyNote"></p><div id="historyList" aria-label="历史版本列表"></div><div class="utility-actions history-actions"><button id="saveVersion" type="button">保存当前版本</button></div><p class="search-note">按保存留档；恢复前会自动保存当前内容，可再次恢复回来。演示数据，刷新后重置。</p></dialog><dialog id="historyPreviewDialog" class="utility-dialog trash-preview-dialog" aria-labelledby="historyPreviewTitle"><header class="utility-head"><h2 id="historyPreviewTitle">预览历史版本</h2><button id="closeHistoryPreview" aria-label="关闭预览">×</button></header><p class="trash-preview-origin" id="historyPreviewMeta"></p><div class="trash-preview-scroll" id="historyPreviewScroll" tabindex="0" aria-label="历史版本内容，只读"><div class="trash-preview-body" id="historyPreviewBody"></div></div><div class="utility-actions"><button id="deleteHistoryPreview" type="button" class="danger-text">删除此版本</button><button id="restoreHistoryPreview" class="primary" type="button">恢复此版本</button></div><p class="search-note">预览只读；恢复前会自动留档当前内容。</p></dialog><dialog id="imageViewerDialog" class="utility-dialog image-viewer-dialog" aria-labelledby="imageViewerTitle"><header class="utility-head"><h2 id="imageViewerTitle">完整图片</h2><button id="closeImageViewer" class="icon" aria-label="关闭完整图片">关闭</button></header><div class="image-viewer-tools" role="toolbar" aria-label="图片 AI 工具"><button id="ocrImageButton" type="button">提取文字</button><button id="enhanceImageButton" type="button">增强清晰度</button></div><div class="image-viewer-scroll" id="imageViewerScroll" tabindex="0" aria-label="完整图片，可滚动"><img id="imageViewerImage" alt=""></div><div class="image-tool-panel hidden" id="ocrResultPanel"><h3>识别结果</h3><pre id="ocrResultText" tabindex="0" aria-label="识别出的文字"></pre><div class="utility-actions"><button id="ocrCopyButton" type="button">复制文字</button><button id="ocrInsertButton" class="primary" type="button">插入笔记</button></div></div><div class="image-tool-panel hidden" id="enhancePanel"><h3>增强结果预览</h3><p class="search-note">浏览器无系统能力，此处用原图模拟增强结果；真机走 Core Vision Kit 超分，确认后以新附件落库并更新引用。</p><div class="utility-actions"><button id="enhanceCancelButton" type="button">取消</button><button id="enhanceSaveButton" class="primary" type="button">保存增强版</button></div></div></dialog>
-<dialog id="formatDialog" class="utility-dialog format-panel" aria-labelledby="formatTitle"><header class="utility-head"><h2 id="formatTitle">文字与段落</h2><button id="closeFormat">完成</button></header><section class="format-group"><h3>段落</h3><div class="format-grid"><button data-format-choice="paragraph"><span>Aa</span><small>正文</small></button><button data-format-choice="h1"><span>H1</span><small>1 级标题</small></button><button data-format-choice="h2"><span>H2</span><small>2 级标题</small></button><button data-format-choice="h3"><span>H3</span><small>3 级标题</small></button><button data-format-choice="h4"><span>H4</span><small>4 级标题</small></button><button data-format-choice="h5"><span>H5</span><small>5 级标题</small></button><button data-format-choice="h6"><span>H6</span><small>6 级标题</small></button></div></section><section class="format-group"><h3>文字</h3><div class="format-grid"><button data-format-choice="bold"><span>B</span><small>加粗</small></button><button data-format-choice="italic"><span>I</span><small>斜体</small></button><button id="formatCodeChoice" data-format-choice="code" aria-pressed="false"><span>&lt;/&gt;</span><small>代码块</small></button><button data-format-choice="link"><span>↗</span><small>链接</small></button></div></section><section class="format-group"><h3>列表与引用</h3><div class="format-grid"><button data-format-choice="list"><span>≡</span><small>列表</small></button><button data-format-choice="task"><span>☑</span><small>待办</small></button><button data-format-choice="quote"><span>❞</span><small>引用</small></button></div></section></dialog><dialog id="quickSearchDialog" class="utility-dialog quick-search-dialog" aria-labelledby="quickSearchTitle"><header class="utility-head"><h2 id="quickSearchTitle">快切与搜索</h2><button id="closeQuickSearch" class="icon" aria-label="关闭搜索">×</button></header><label class="search-field"><span class="hidden">搜索当前知识库</span><input id="quickSearchInput" type="search" placeholder="搜索文件名、路径或正文" autocomplete="off"></label><div id="quickSearchScope" class="seg search-scope" role="radiogroup" aria-label="搜索范围"><button type="button" role="radio" data-search-scope="current" aria-checked="true">当前库</button><button type="button" role="radio" data-search-scope="all" aria-checked="false">全部库</button></div><div class="search-results-head"><span id="quickSearchLabel">最近打开</span><span id="quickSearchCount">0</span></div><div id="quickSearchResults" class="search-results" role="list"></div><p id="quickSearchEmpty" class="search-empty hidden" role="status"></p><details id="quickSearchSkipped" class="search-note hidden"><summary>已跳过 1 个暂不可读的库</summary><span>外部笔记（授权已失效，重新进入该库可恢复）——演示数据</span></details><p class="search-note" id="quickSearchNote">只搜索当前知识库。此页仅演示界面，不写入设备。</p></dialog><dialog id="editorMismatchDialog" class="utility-dialog mismatch-dialog" aria-labelledby="editorMismatchTitle"><header class="utility-head"><h2 id="editorMismatchTitle">编辑内容与笔记不一致</h2><button aria-label="留在当前页面" data-mismatch-close>×</button></header><p>为避免覆盖笔记，当前编辑区内容未保存。请对照两版差异后选择：</p><p class="mismatch-summary" id="mismatchSummary"></p><div class="mismatch-cols"><div class="mismatch-colhead"><span id="mismatchLeftHead">笔记版本</span><span id="mismatchRightHead">编辑区版本</span></div><div class="mismatch-rows" id="mismatchRows"></div></div><div class="utility-actions mismatch-actions"><button type="button" data-mismatch-close>留在当前页面</button><button type="button" id="mismatchUseNote">以笔记文件为准</button><button type="button" class="primary" id="mismatchUseEditor">以编辑区为准</button></div></dialog><div class="startup-mask hidden" id="startupMask" role="presentation" aria-hidden="true" title="冷启动品牌遮罩预览；点按返回设计稿"><div class="startup-aura"><i></i><i></i><i></i></div><div class="startup-dust" id="startupDust"></div><div class="startup-stage"><div class="startup-emblem"><span class="startup-halo"></span><span class="startup-tile"><img class="startup-mark" src="../../assets/app_icon_1024.png" width="96" height="96" alt=""></span></div><div class="startup-name" id="startupName">曜石笔记</div><div class="startup-eyebrow">Markyva Notes</div><span class="startup-rule"></span><figure class="startup-quote" id="startupQuote"><blockquote id="startupQuoteText"></blockquote><figcaption id="startupQuoteBy"></figcaption></figure></div><div class="startup-foot"><span id="startupDate"></span><span class="startup-hint">轻触任意处进入</span></div></div></main>
+<dialog id="formatDialog" class="utility-dialog format-panel" aria-labelledby="formatTitle"><header class="utility-head"><h2 id="formatTitle">文字与段落</h2><button id="closeFormat">完成</button></header><section class="format-group"><h3>段落</h3><div class="format-grid"><button data-format-choice="paragraph"><span>Aa</span><small>正文</small></button><button data-format-choice="h1"><span>H1</span><small>1 级标题</small></button><button data-format-choice="h2"><span>H2</span><small>2 级标题</small></button><button data-format-choice="h3"><span>H3</span><small>3 级标题</small></button><button data-format-choice="h4"><span>H4</span><small>4 级标题</small></button><button data-format-choice="h5"><span>H5</span><small>5 级标题</small></button><button data-format-choice="h6"><span>H6</span><small>6 级标题</small></button></div></section><section class="format-group"><h3>文字</h3><div class="format-grid"><button data-format-choice="bold"><span>B</span><small>加粗</small></button><button data-format-choice="italic"><span>I</span><small>斜体</small></button><button id="formatCodeChoice" data-format-choice="code" aria-pressed="false"><span>&lt;/&gt;</span><small>代码块</small></button><button data-format-choice="link"><span>↗</span><small>链接</small></button></div></section><section class="format-group"><h3>列表与引用</h3><div class="format-grid"><button data-format-choice="list"><span>≡</span><small>列表</small></button><button data-format-choice="task"><span>☑</span><small>待办</small></button><button data-format-choice="quote"><span>❞</span><small>引用</small></button></div></section></dialog><dialog id="quickSearchDialog" class="utility-dialog quick-search-dialog" aria-labelledby="quickSearchTitle"><header class="utility-head"><h2 id="quickSearchTitle">快切与搜索</h2><button id="closeQuickSearch" class="icon" aria-label="关闭搜索">×</button></header><label class="search-field"><span class="hidden">搜索当前知识库</span><input id="quickSearchInput" type="search" placeholder="搜索文件名、路径或正文" autocomplete="off"></label><div id="quickSearchScope" class="seg search-scope" role="radiogroup" aria-label="搜索范围"><button type="button" role="radio" data-search-scope="current" aria-checked="true">当前库</button><button type="button" role="radio" data-search-scope="all" aria-checked="false">全部库</button></div><div class="search-results-head"><span id="quickSearchLabel">最近打开</span><span id="quickSearchCount">0</span></div><div id="quickSearchResults" class="search-results" role="list"></div><p id="quickSearchEmpty" class="search-empty hidden" role="status"></p><details id="quickSearchSkipped" class="search-note hidden"><summary>已跳过 1 个暂不可读的库</summary><span>外部笔记（授权已失效，重新进入该库可恢复）——演示数据</span></details><p class="search-note" id="quickSearchNote">只搜索当前知识库。此页仅演示界面，不写入设备。</p></dialog><dialog id="editorMismatchDialog" class="utility-dialog mismatch-dialog" aria-labelledby="editorMismatchTitle"><header class="utility-head"><h2 id="editorMismatchTitle">编辑内容与笔记不一致</h2><button aria-label="留在当前页面" data-mismatch-close>×</button></header><p>为避免覆盖笔记，当前编辑区内容未保存。请对照两版差异后选择：</p><p class="mismatch-summary" id="mismatchSummary"></p><div class="mismatch-cols"><div class="mismatch-colhead"><span id="mismatchLeftHead">笔记版本</span><span id="mismatchRightHead">编辑区版本</span></div><div class="mismatch-rows" id="mismatchRows"></div></div><div class="utility-actions mismatch-actions"><button type="button" data-mismatch-close>留在当前页面</button><button type="button" id="mismatchUseNote">以笔记文件为准</button><button type="button" class="primary" id="mismatchUseEditor">以编辑区为准</button></div></dialog><div class="startup-mask hidden" id="startupMask" role="presentation" aria-hidden="true" title="冷启动品牌遮罩预览；点按返回设计稿"><div class="startup-aura"><i></i><i></i><i></i></div><div class="startup-dust" id="startupDust"></div><div class="startup-stage"><div class="startup-emblem"><span class="startup-halo"></span><span class="startup-tile"><img class="startup-mark" src="../../assets/app_icon_1024.png" width="96" height="96" alt=""></span></div><div class="startup-name" id="startupName">曜石笔记</div><div class="startup-eyebrow">Markyva Notes</div><span class="startup-rule"></span><figure class="startup-quote" id="startupQuote"><blockquote id="startupQuoteText"></blockquote><figcaption id="startupQuoteBy"></figcaption></figure></div><div class="startup-foot"><span id="startupDate"></span><span class="startup-hint">轻触任意处进入</span></div></div><section aria-labelledby="todoTitle" class="todo-page hidden" id="todoPage">
+    <header class="todo-header">
+        <button aria-label="返回笔记" class="todo-back" id="todoBack" title="返回笔记" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+        <div class="todo-titles">
+            <div class="todo-kicker"><strong id="todoVaultName">阅读笔记</strong><i aria-hidden="true"></i><span>知识库待办</span></div>
+            <h2 id="todoTitle">待办</h2>
+            <p>散落在笔记里的事，收进一张清单。</p>
+        </div>
+        <div class="todo-header-actions">
+            <span class="todo-updated" id="todoUpdated">更新于 --:--</span>
+            <button aria-label="刷新待办" class="todo-refresh" id="todoRefresh" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg><span>刷新</span></button>
+        </div>
+    </header>
+    <div class="todo-body" id="todoBody">
+        <div class="todo-shell">
+            <aside aria-label="待办概览与筛选" class="todo-rail">
+                <section aria-labelledby="todoOverviewTitle" class="todo-overview">
+                    <div class="todo-eyebrow"><span aria-hidden="true" class="todo-eyebrow-mark"><svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg></span><span id="todoOverviewTitle">未完成</span></div>
+                    <div class="todo-overview-top">
+                        <div class="todo-total"><span aria-live="polite" class="todo-total-number" id="todoTotal">7</span><span class="todo-total-unit">项</span></div>
+                        <p class="todo-overview-note" id="todoOverviewNote">分布在 2 篇笔记里</p>
+                    </div>
+                    <div class="todo-overview-date"><svg aria-hidden="true" viewBox="0 0 24 24"><rect height="16" rx="3" width="18" x="3" y="5"/><path d="M8 3v4M16 3v4M3 10h18"/></svg><span id="todoDate">12月22日 · 周二</span><span class="todo-reading-state" id="todoReadingState">当前库</span></div>
+                </section>
+                <section aria-label="排序与筛选" class="todo-controls" id="todoControls">
+                    <div class="todo-sort-group">
+                        <span class="todo-control-label" id="todoSortLabel">排列</span>
+                        <div aria-labelledby="todoSortLabel" class="todo-sort" role="group">
+                            <button aria-pressed="true" id="todoSortNote" type="button">按笔记</button>
+                            <button aria-pressed="false" id="todoSortDue" type="button">按截止日期</button>
+                        </div>
+                    </div>
+                    <div class="todo-filter-group">
+                        <span class="todo-control-label" id="todoFilterLabel">负责人</span>
+                        <div aria-labelledby="todoFilterLabel" class="todo-filters" id="todoAssignees" role="group"></div>
+                    </div>
+                </section>
+                <p class="todo-foot"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.3 8 10 4.6-1.7 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></svg><span>只改勾选的那一行，其余原文不动。</span></p>
+            </aside>
+            <section aria-labelledby="todoListTitle" class="todo-content">
+                <header class="todo-list-head">
+                    <div class="todo-list-heading"><p class="todo-list-kicker" id="todoModeLabel">按笔记浏览</p><h3 id="todoListTitle">未完成事项</h3></div>
+                    <span aria-live="polite" class="todo-list-meta" id="todoListMeta"></span>
+                </header>
+                <div aria-live="polite" class="todo-banners" id="todoBanners"></div>
+                <div aria-live="polite" class="todo-notice hidden" id="todoNotice" role="status"></div>
+                <div aria-live="polite" class="todo-list" id="todoList"></div>
+            </section>
+        </div>
+    </div>
+    <footer class="todo-demo-bar">
+        <div class="todo-demo-copy"><span class="todo-demo-badge">原型演示</span><span>样例数据 · 不写入任何笔记</span></div>
+        <label class="todo-demo-control"><span>演示状态</span><select aria-label="切换待办演示状态" id="todoDemoSelect"><option value="normal">正常</option><option value="loading">首次读取</option><option value="refresh">刷新中（保留旧列表）</option><option value="partial">部分笔记未读取</option><option value="error">整体读取失败</option><option value="empty">空库</option><option value="noTasks">没有未完成任务</option><option value="conflict">写回冲突（勾选时）</option></select></label>
+    </footer>
+</section>
+</main>
+<dialog aria-labelledby="todoSourceTitle" class="utility-dialog todo-source-dialog" id="todoSourceDialog">
+    <div class="todo-source-head">
+        <div class="todo-source-head-copy"><p class="todo-source-kicker">原文定位 · 原型演示</p><h3 id="todoSourceTitle">原文</h3><p class="todo-source-path" id="todoSourcePath"></p></div>
+        <button aria-label="关闭原文预览" class="todo-back todo-source-close" id="todoSourceClose" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="todo-source-body">
+        <ol aria-label="原笔记行片段" class="todo-source-context" id="todoSourceContext"></ol>
+        <p class="todo-source-note">正式版将从这里返回编辑器并定位到原行；勾选也只改同一个任务，不改文字、日期或负责人。</p>
+    </div>
+    <div class="todo-source-foot"><button class="todo-source-done" id="todoSourceDone" type="button">知道了</button></div>
+</dialog>
+
 <footer class="caption"><span>V2 / 清爽原生 × 安静阅读 · 可体验独立参考面板、专注、源码编辑、章节跳转与摘录撤销</span><span><a href="./设计说明.md">设计说明</a> · <a href="https://developer.huawei.com/consumer/cn/design/concept/" target="_blank" rel="noopener">HarmonyOS 设计参考</a></span></footer></div>
 <div class="toast hidden" id="toast" role="status"><span id="toastText"></span><button id="undo" class="hidden">撤销摘录</button></div>
 <div class="block-bar hidden" id="blockBar" role="group" aria-label="当前块操作"><button type="button" data-block-op="insert-row" aria-label="在当前行下方插入一行">下加行</button><button type="button" data-block-op="insert-col" aria-label="在当前列右侧插入一列">右加列</button><button type="button" data-block-op="del-row" aria-label="删除当前行">删除</button><button type="button" class="more" data-block-op="more" aria-label="打开当前块设置">更多</button></div>
@@ -1985,6 +2288,28 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 <template id="recentErrorTemplate"><div><dt>最近错误</dt><dd><div class="diagnostic-error-lines"><p>2026-11-05 15:16 · 操作：设置 / 复制构建提交号 · 分类：剪贴板失败</p><p>结果：未完成 · 下一步：稍后重试</p><button type="button" id="copyRecentErrors" class="hs-back" aria-label="复制最近错误记录">复制最近错误</button></div></dd></div></template>
 <template id="updateCheckTemplate"><div id="updateCheckGroup" class="update-check-group" data-state="idle"><div class="hs-group"><div class="hs-row update-check-row"><span class="hs-main"><span class="hs-title">检查更新</span><span id="updateCheckStatus" class="hs-sub" role="status" aria-live="polite"></span></span><button id="updateCheckButton" class="hs-btn update-check-action" type="button">检查更新</button></div></div><p id="updateCheckHandoff" class="hs-note hidden">继续操作将由系统升级弹框接管；弹框由系统显示。</p></div></template>
 <template id="updateCheckDemoTemplate"><label class="demo-toggle update-check-demo" title="只切换界面演示状态，不发起联网请求">更新状态<select id="updateCheckDemo" aria-label="更新检查演示状态"><option value="idle">初始</option><option value="checking">检查中</option><option value="available">发现更新</option><option value="latest">无可用更新</option><option value="network">网络失败</option><option value="background">不在前台</option><option value="privacy">未同意市场隐私协议</option><option value="limited">频率受限</option></select></label></template>
+<script>
+/* v2.74 全库待办：在主脚本重写地址栏 / 注册 popstate 前保住复现参数，并提供返回键协调钩子。 */
+var todoOpen=false;
+var todoSort='note';
+var todoAssignee='all';
+var todoScenario='normal';
+(function(){
+  var params=new URLSearchParams(window.location.search);
+  if(params.get('view')==='todo'){
+    todoOpen=true;
+    var scenarios=['normal','loading','refresh','partial','error','empty','noTasks','conflict'];
+    var scenario=params.get('todoDemo');
+    if(scenarios.indexOf(scenario)>=0)todoScenario=scenario;
+    if(params.get('todoSort')==='due')todoSort='due';
+    var assignee=params.get('todoAssignee');
+    if(assignee&&assignee.length<=32)todoAssignee=assignee;
+  }
+  window.addEventListener('popstate',function(){
+    if(typeof window.__todoOnHistory==='function')window.__todoOnHistory();
+  },true);
+})();
+</script>
 <script>
 'use strict';
 /* 启动页预览（见文末 script 与 启动页设计.md）：在下方 syncUrl() 用已知键重写地址、丢弃未知参数之前捕获 ?startup=1，供截图复现；不进 URL 状态机。 */
@@ -3058,7 +3383,7 @@ function changeExperience(value){
  experience=value;render();applySplits();syncUrl();
 }
 
-function render(){const n=note(current);$('editTab').disabled=!current;$('previewTab').disabled=!current;$('shareBtn').disabled=!current;$('editor').disabled=!current;$('noNoteDemo').checked=!current;$('article').innerHTML=renderMarkdown(n.text,true);renderBacklinksPanel('left');$('editor').value=n.text;restoreEditorPosition();$('leftTitle').textContent=notePath(n);$('leftTitle').title=notePath(n);$('leftTitle').classList.toggle('hidden',!current);$('count').textContent=current?n.text.replace(/\s/g,'').length+' 字 · 本地样例':'';renderVaultPicker();renderTree();renderTrash();renderPins();renderFavorites();renderTags();renderStatsMenu();renderReference();renderChapters();setEditing(editing,false);$('leftEmpty').classList.toggle('hidden',!!current);if(!current){$('article').classList.add('hidden');$('editor').classList.add('hidden');}updatePaneChrome();invalidateFollowGeometry();mountPaneImages();}
+function render(){const n=note(current);$('editTab').disabled=!current;$('previewTab').disabled=!current;$('shareBtn').disabled=!current;$('editor').disabled=!current;$('noNoteDemo').checked=!current;$('article').innerHTML=renderMarkdown(n.text,true);renderBacklinksPanel('left');$('editor').value=n.text;restoreEditorPosition();$('leftTitle').textContent=notePath(n);$('leftTitle').title=notePath(n);$('leftTitle').classList.toggle('hidden',!current);$('count').textContent=current?n.text.replace(/\s/g,'').length+' 字 · 本地样例':'';renderVaultPicker();renderTree();renderTrash();renderPins();renderFavorites();renderTags();renderStatsMenu();renderReference();renderChapters();setEditing(editing,false);$('leftEmpty').classList.toggle('hidden',!!current);if(!current){$('article').classList.add('hidden');$('editor').classList.add('hidden');}updatePaneChrome();invalidateFollowGeometry();mountPaneImages();if(typeof renderTodoEntry==='function')renderTodoEntry();}
 function clearReferenceDrag(){draggedReference=null;for(const id of ['leftPane','referencePane','showRef'])$(id).classList.remove('drop-ready');}
 function validReferenceDrag(){return !phone&&draggedReference&&currentNotes().some(n=>n.id===draggedReference);}
 for(const id of ['leftPane','referencePane','showRef']){const target=$(id);target.addEventListener('dragover',event=>{if(!validReferenceDrag())return;event.preventDefault();event.dataTransfer.dropEffect='link';target.classList.add('drop-ready');});target.addEventListener('dragleave',event=>{if(!target.contains(event.relatedTarget))target.classList.remove('drop-ready');});target.addEventListener('drop',event=>{if(!validReferenceDrag())return;event.preventDefault();const noteId=draggedReference;clearReferenceDrag();openInPane(noteId,id==='leftPane'?'left':'right');});}
@@ -3444,7 +3769,7 @@ for(const pane of ['left','right']){
 let restoringUrl=false,urlReady=false,urlWarning=false;
 const urlChoices={preset:['phone','double','wide'],theme:['light','dark'],active:['left','right'],mode:['edit','preview'],side:['files','tags','chapters'],view:['notes','settings','vaults','sync','cloud'],settings:['general','data','feedback','about'],panel:['none','share','trash','format','fileaction','search','history','mismatch'],scope:['note','folder','vault'],stage:['formats','image','file','link','targets'],shareWidth:['phone','wide','pane'],shareTheme:['light','dark']};
 function urlChoice(params,key,choices,fallback){const value=params.get(key);return choices.includes(value)?value:fallback;}
-function stateUrl(){const url=new URL(window.location.href),params=new URLSearchParams();const put=(key,value)=>params.set(key,String(value));put('ui',2);put('experience',experience);put('lz',previewZoom.left);put('rz',previewZoom.right);put('preset',viewportPreset);put('rotate',viewportRotated?1:0);put('theme',document.body.dataset.theme||'light');put('vault',activeVault);put('left',current);put('right',reference);put('active',activePane);put('backlinks',backlinksPane);put('lm',editing?'edit':'preview');put('rm',rightEditing?'edit':'preview');put('dual',referenceEnabled?1:0);put('follow',followEnabled?1:0);put('focus',focused?1:0);put('side',sidebarView);put('nav',phone?($('window').classList.contains('nav-open')?1:0):(!$('window').classList.contains('nav-hidden')?1:0));put('nw',widths.nav.toFixed(4));put('cw',widths.content.toFixed(4));put('view',graphOpen?'graph':settingsOpen?'settings':vaultManagerOpen?'vaults':vaultStatsOpen?'stats':'notes');put('settings',settingsCategory);put('detail',$('settingsPage').classList.contains('detail-open')?1:0);put('history',historyOpen?1:0);if(trashDemo!==null)put('trashDemo',trashDemo?1:0);if(gitShareDemo)put('gitShareDemo',1);put('trashOpen',$('trashFolder').open?1:0);put('favOpen',$('favoritesFolder').open?1:0);put('pinOpen',$('pinFolder').open?1:0);if(activeTagFilter)put('tag',activeTagFilter);if(graphFocus==='local')put('graphFocus','local');const panel=$('shareDialog').open?'share':$('trashDialog').open?'trash':$('historyDialog').open?'history':$('formatDialog').open?'format':$('fileActionDialog').open?'fileaction':$('quickSearchDialog').open?'search':'none';put('panel',panel);if(panel==='share'){put('scope',$('shareScope').value);put('stage',shareStage);if(shareStage==='image'){put('shareWidth',shareWidth);put('shareTheme',shareTheme);}if(shareFolderPath)put('shareFolder',shareFolderPath);}if(panel==='format')put('formatPane',formatTarget?formatTarget.pane:activePane);if(panel==='fileaction'&&fileAction){put('action',fileAction.kind);put('file',fileAction.id);}if($('importVaultDialog').open)put('importSource',importVaultSource);for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters'])put('scroll_'+id,Math.max(0,Math.round($(id).scrollTop||0)));for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])if($(key).open)put(key,1);const collapsed=Object.keys(folderState).filter(key=>key.startsWith(activeVault+'/')&&folderState[key]===false);if(collapsed.length)put('collapsed',JSON.stringify(collapsed));const pinnedNow=pinnedByVault[activeVault];if(pinnedNow&&pinnedNow.length)put('pinned',JSON.stringify(pinnedNow));const heading=headingsFor(note(activeNoteId()).text).findIndex(h=>h.offset===chapterSelected[activeNoteId()]);if(heading>=0)put('chapter',heading);url.search=params.toString();return url;}
+function stateUrl(){const url=new URL(window.location.href),params=new URLSearchParams();const put=(key,value)=>params.set(key,String(value));put('ui',2);put('experience',experience);put('lz',previewZoom.left);put('rz',previewZoom.right);put('preset',viewportPreset);put('rotate',viewportRotated?1:0);put('theme',document.body.dataset.theme||'light');put('vault',activeVault);put('left',current);put('right',reference);put('active',activePane);put('backlinks',backlinksPane);put('lm',editing?'edit':'preview');put('rm',rightEditing?'edit':'preview');put('dual',referenceEnabled?1:0);put('follow',followEnabled?1:0);put('focus',focused?1:0);put('side',sidebarView);put('nav',phone?($('window').classList.contains('nav-open')?1:0):(!$('window').classList.contains('nav-hidden')?1:0));put('nw',widths.nav.toFixed(4));put('cw',widths.content.toFixed(4));put('view',graphOpen?'graph':settingsOpen?'settings':vaultManagerOpen?'vaults':vaultStatsOpen?'stats':'notes');if(todoOpen){put('view','todo');put('todoDemo',todoScenario);if(todoSort!=='note')put('todoSort',todoSort);if(todoAssignee!=='all')put('todoAssignee',todoAssignee);}put('settings',settingsCategory);put('detail',$('settingsPage').classList.contains('detail-open')?1:0);put('history',historyOpen?1:0);if(trashDemo!==null)put('trashDemo',trashDemo?1:0);if(gitShareDemo)put('gitShareDemo',1);put('trashOpen',$('trashFolder').open?1:0);put('favOpen',$('favoritesFolder').open?1:0);put('pinOpen',$('pinFolder').open?1:0);if(activeTagFilter)put('tag',activeTagFilter);if(graphFocus==='local')put('graphFocus','local');const panel=$('shareDialog').open?'share':$('trashDialog').open?'trash':$('historyDialog').open?'history':$('formatDialog').open?'format':$('fileActionDialog').open?'fileaction':$('quickSearchDialog').open?'search':'none';put('panel',panel);if(panel==='share'){put('scope',$('shareScope').value);put('stage',shareStage);if(shareStage==='image'){put('shareWidth',shareWidth);put('shareTheme',shareTheme);}if(shareFolderPath)put('shareFolder',shareFolderPath);}if(panel==='format')put('formatPane',formatTarget?formatTarget.pane:activePane);if(panel==='fileaction'&&fileAction){put('action',fileAction.kind);put('file',fileAction.id);}if($('importVaultDialog').open)put('importSource',importVaultSource);for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters'])put('scroll_'+id,Math.max(0,Math.round($(id).scrollTop||0)));for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])if($(key).open)put(key,1);const collapsed=Object.keys(folderState).filter(key=>key.startsWith(activeVault+'/')&&folderState[key]===false);if(collapsed.length)put('collapsed',JSON.stringify(collapsed));const pinnedNow=pinnedByVault[activeVault];if(pinnedNow&&pinnedNow.length)put('pinned',JSON.stringify(pinnedNow));const heading=headingsFor(note(activeNoteId()).text).findIndex(h=>h.offset===chapterSelected[activeNoteId()]);if(heading>=0)put('chapter',heading);url.search=params.toString();return url;}
 function sanitizePublicUrl(url){const params=url.searchParams,publicVaultIds=SAMPLE_VAULT.vaults.map(v=>v.id),vault=publicVaultIds.includes(activeVault)?activeVault:SAMPLE_VAULT.defaultVault,publicNotes=publicSampleNotes.filter(n=>n.vault===vault),noteIds=new Set(publicNotes.map(n=>n.id)),left=current===''?'':noteIds.has(current)?current:(vault===SAMPLE_VAULT.defaultVault?SAMPLE_VAULT.entryNote:publicNotes[0]?.id||''),right=reference===''?'':noteIds.has(reference)?reference:(vault===SAMPLE_VAULT.defaultVault?SAMPLE_VAULT.referenceNote:publicNotes.find(n=>n.id!==left)?.id||left),folderPaths=new Set();for(const n of publicNotes){const parts=n.folder.split('/').filter(Boolean);for(let i=1;i<=parts.length;i++)folderPaths.add(parts.slice(0,i).join('/'));}params.set('vault',vault);params.set('left',left);params.set('right',right);if(activeVault!==vault){params.delete('collapsed');params.delete('chapter');if(params.get('panel')==='share'||params.get('panel')==='fileaction')params.set('panel','none');}else{try{const collapsed=JSON.parse(params.get('collapsed')||'[]').filter(key=>key.startsWith(vault+'/')&&folderPaths.has(key.slice(vault.length+1)));if(collapsed.length)params.set('collapsed',JSON.stringify(collapsed));else params.delete('collapsed');}catch(_){params.delete('collapsed');}if(params.get('chapter')!==null&&!noteIds.has(activeNoteId()))params.delete('chapter');if(params.get('panel')==='share'&&params.get('scope')==='folder'&&!folderPaths.has(shareFolderPath)){params.set('panel','none');params.delete('shareFolder');}}if(params.get('panel')==='fileaction'&&(!fileAction||!noteIds.has(fileAction.id))){params.set('panel','none');params.delete('action');params.delete('file');}if(params.get('panel')==='share'&&shareFolderPath&&activeVault===vault&&folderPaths.has(shareFolderPath))params.set('shareFolder',shareFolderPath);else params.delete('shareFolder');return url;}
 function syncUrl(method='replace'){if(!urlReady||restoringUrl)return;const url=sanitizePublicUrl(stateUrl());if(url.href===window.location.href)return;try{window.history[method==='push'?'pushState':'replaceState'](null,'',url.href);}catch(_){if(!urlWarning){urlWarning=true;toast('当前浏览器无法更新复现链接，请同时提供截图',false);}}}
 function restoreUrl(){const params=new URLSearchParams(window.location.search);if(params.get('ui')!=='2')return;restoringUrl=true;vaultManagerOpen=false;$('vaultManagerPage').classList.add('hidden');$('window').classList.remove('sync-open');$('gitSyncDialog').classList.add('hidden');$('window').classList.remove('cloud-open');$('cloudSyncPage').classList.add('hidden');vaultStatsOpen=false;$('statsPage').classList.add('hidden');$('window').classList.remove('stats-open');graphOpen=false;$('graphPage').classList.add('hidden');$('window').classList.remove('graph-open');$('window').classList.remove('settings-open');if($('vaultActionDialog').open)$('vaultActionDialog').close();shareFolderPath='';try{trashDemo=params.has('trashDemo')?params.get('trashDemo')==='1':null;gitShareDemo=params.get('gitShareDemo')==='1';$('gitShareDemo').checked=gitShareDemo;syncGitDemoVisibility();previewZoom.left=validPreviewZoom(params.get('lz'));previewZoom.right=validPreviewZoom(params.get('rz'));for(const id of ['importVaultDialog','shareDialog','trashDialog','trashDeleteDialog','trashPreviewDialog','historyDialog','historyPreviewDialog','imageViewerDialog','formatDialog','fileActionDialog','newEntryDialog','quickSearchDialog'])if($(id).open)$(id).close();rememberEditorPosition();rememberRightPosition();const fallbackVault=libraries.length?libraries[0].id:'';activeVault=urlChoice(params,'vault',libraries.map(v=>v.id),fallbackVault);const list=currentNotes(),ids=list.map(n=>n.id);current=params.has('left')&&params.get('left')===''?'':urlChoice(params,'left',ids,ids[0]||'');reference=params.has('right')&&params.get('right')===''?'':urlChoice(params,'right',ids,ids[1]||ids[0]||'');activePane=urlChoice(params,'active',urlChoices.active,'left');backlinksPane=urlChoice(params,'backlinks',['left','right'],'');graphFocus=params.get('graphFocus')==='local'?'local':'global';experience=params.get('experience')==='professional'?'professional':'simple';syncExperienceChoices();editing=params.get('lm')==='edit';rightEditing=params.get('rm')==='edit';referenceEnabled=params.has('dual')?params.get('dual')!=='0':experience==='professional';if(params.has('follow')){followEnabled=params.get('follow')!=='0';try{localStorage.setItem('xt2-follow-editor',String(followEnabled));}catch(_){}}focused=params.get('focus')==='1';viewportPreset=urlChoice(params,'preset',urlChoices.preset,'wide');viewportRotated=params.get('rotate')==='1';document.body.dataset.theme=urlChoice(params,'theme',urlChoices.theme,'light');$('theme').setAttribute('aria-label',document.body.dataset.theme==='dark'?'切换浅色模式':'切换深色模式');widths={nav:1/3,content:.5};for(const [key,param]of [['nav','nw'],['content','cw']]){const raw=params.get(param),value=Number(raw);if(raw!==null&&raw!==''&&Number.isFinite(value)&&value>0&&value<1)widths[key]=value;}for(const key of Object.keys(folderState))if(key.startsWith(activeVault+'/'))delete folderState[key];try{const collapsed=JSON.parse(params.get('collapsed')||'[]');const valid=new Set();for(const n of list){const parts=n.folder.split('/');for(let i=1;i<=parts.length;i++)valid.add(activeVault+'/'+parts.slice(0,i).join('/'));}if(Array.isArray(collapsed))for(const key of collapsed)if(valid.has(key))folderState[key]=false;}catch(_){}trashFolderState[activeVault]=params.get('trashOpen')==='1';if(params.has('favOpen'))favoritesFolderState[activeVault]=params.get('favOpen')==='1';if(params.has('pinOpen'))pinFolderState[activeVault]=params.get('pinOpen')==='1';if(params.has('tag')){const value=params.get('tag');activeTagFilter=tagIndex().has(value)?value:'';}else activeTagFilter='';try{if(params.has('pinned')){const pins=JSON.parse(params.get('pinned'));const validIds=new Set(ids);if(Array.isArray(pins))pinnedByVault[activeVault]=pins.filter(id=>validIds.has(id));}}catch(_){}if(experience==='simple'){professionalSnapshot={editing,rightEditing};editing=false;rightEditing=false;}else professionalSnapshot=null;rememberVault();render();setSidebarView(urlChoice(params,'side',urlChoices.side,'files'));applyViewportGeometry();$('window').classList.toggle('focus',focused);syncFocusButton();const navVisible=params.has('nav')?params.get('nav')==='1':viewport==='wide'||(!phone&&!referenceEnabled);$('window').classList.toggle('nav-open',phone&&navVisible);$('window').classList.toggle('nav-hidden',!phone&&!navVisible);if(!referenceEnabled){activePane='left';$('window').classList.remove('ref-open');}updatePaneChrome();applySplits();closeSettings();settingsCategory=urlChoice(params,'settings',urlChoices.settings,'general');if(params.get('view')==='settings'){openSettings();chooseSettings(settingsCategory,false);$('settingsPage').classList.toggle('detail-open',params.get('detail')==='1');if(settingsCategory==='about'&&params.get('history')==='1')$('openHistory').onclick();}else if(params.get('view')==='vaults'){closeHistory();openVaultManager(false);}else if(params.get('view')==='stats'){closeHistory();openVaultStats(false);}else closeHistory();const rawHeading=params.get('chapter'),headingIndex=Number(rawHeading);if(rawHeading!==null&&Number.isInteger(headingIndex)){const heading=headingsFor(note(activeNoteId()).text)[headingIndex];if(heading){chapterSelected[activeNoteId()]=heading.offset;renderChapters();}}recordRecent(activeNoteId());const panel=urlChoice(params,'panel',urlChoices.panel,'none');if(!settingsOpen&&panel==='share'&&(activeNoteId()||params.get('scope')==='folder')){shareFolderPath=params.get('shareFolder')||'';if(!folderPathsForVault(activeVault).includes(shareFolderPath))shareFolderPath='';$('shareScope').value=urlChoice(params,'scope',urlChoices.scope,'note');shareWidth=urlChoice(params,'shareWidth',urlChoices.shareWidth,shareWidth);shareTheme=urlChoice(params,'shareTheme',urlChoices.shareTheme,shareTheme);renderShareOptions();const stage=urlChoice(params,'stage',urlChoices.stage,'formats');if(stage==='link'&&gitShareDemo)previewShare('link');else if(stage!=='formats'){previewShare(stage==='image'&&$('shareScope').value==='note');if(stage==='targets')$('shareContinue').onclick();}$('shareDialog').showModal();positionSheetDialog($('shareDialog'));layoutSharePaper();}else if(!settingsOpen&&panel==='trash'){renderTrash();$('trashDialog').showModal();}else if(!settingsOpen&&panel==='history'&&current){openHistory(current);}else if(!settingsOpen&&panel==='format'){const pane=urlChoice(params,'formatPane',urlChoices.active,activePane);if((pane==='left'?editing:rightEditing)&&(pane==='left'?current:reference))openFormat(pane);}if(!settingsOpen&&panel==='fileaction'){const id=urlChoice(params,'file',ids,'');if(id)openFileAction(urlChoice(params,'action',['rename','move'],'rename'),id);}if(!settingsOpen&&panel==='search'){$('quickSearchInput').value='';renderQuickSearch();$('quickSearchDialog').showModal();}if(!settingsOpen&&panel==='mismatch')openEditorMismatchDemo();const importSource=urlChoice(params,'importSource',['local','git','zip'],'');if(!settingsOpen&&importSource){openImportVault();importVaultSource=importSource;updateImportVault();}for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])$(key).open=params.get(key)==='1'&&!$(key).classList.contains('hidden');for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters']){const value=Number(params.get('scroll_'+id));if(Number.isFinite(value)&&value>=0)$(id).scrollTop=Math.min(value,Math.max(0,$(id).scrollHeight-$(id).clientHeight));}}finally{restoringUrl=false;}}
@@ -4509,6 +4834,720 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  // 截图复现：?kbd=1 打开快捷键面板，?widgets=1 打开桌面卡片预览（不进复现链接状态机）
  if(params.get('kbd')==='1')setKbdSheet(true);
  if(params.get('widgets')==='1')setWidgetStage(true);
+})();
+</script>
+<script>
+/* v2.74 全库待办设计稿：原型只读样例、只在内存标记完成；不写文件、不写 localStorage。 */
+(()=>{
+'use strict';
+/* TODO_PURE_BEGIN */
+const TODO_TODAY='2026-12-22';
+const TODO_SCENARIOS=['normal','loading','refresh','partial','error','empty','noTasks','conflict'];
+const TODO_DATA={
+  reading:{notes:[
+    {id:'reading-club',title:'读书会',path:'40_阅读/读书会.md',lines:[
+      '# 十二月读书会',
+      '',
+      '这次想聊聊《雪国》里的留白，以及冬天为什么总让人想到很远的地方。',
+      '',
+      '## 会前准备',
+      '- [ ] 整理《雪国》的三处意象笔记 📅 2026-12-20 @林夏',
+      '- [ ] 找一张雪夜的旧照片，贴在摘录旁边 📅 2026-12-23 @周亦',
+      '- [x] 把上次借的《人间词话》还给小许',
+      '- [ ] 给下一次共读选一本短篇集 @周亦',
+      '',
+      '## 会后记录',
+      '读到哪里算哪里，先把喜欢的句子抄下来。'
+    ]},
+    {id:'reading-list',title:'在读清单',path:'40_阅读/在读清单.md',lines:[
+      '# 在读清单',
+      '',
+      '## 这个月慢慢读',
+      '- [x] 读完《局外人》',
+      '',
+      '- [ ] 把《献给阿尔吉侬的花束》读到一半 📅 2026-12-22 @林夏',
+      '- [ ] 摘录《瓦尔登湖》里关于冬日的两句话 📅 2026-12-22 @周亦',
+      '- [ ] 还给图书馆逾期的那本《观看之道》 📅 2026-12-19 @我',
+      '- [ ] 在书架上留一层给明年的新书',
+      '',
+      '## 想读',
+      '《克拉拉与太阳》《夜航西飞》《山茶文具店》'
+    ]}
+  ]},
+  local:{notes:[
+    {id:'local-week',title:'周计划',path:'20_每周/周计划.md',lines:[
+      '# 本周计划',
+      '',
+      '## 要推进的',
+      '- [ ] 给妈妈回一个长电话 📅 2026-12-21 @我',
+      '- [ ] 整理书架最下面那一层 @阿澈',
+      '- [ ] 把阳台的薄荷换个大一点的花盆 📅 2026-12-24 @我',
+      '- [x] 周日去取修好的伞',
+      '',
+      '## 周末',
+      '去河边走一走，顺便买一束花。'
+    ]},
+    {id:'local-week-2026',title:'周计划',path:'20_每周/2026/周计划.md',lines:[
+      '# 周计划',
+      '',
+      '## 给明年的自己',
+      '- [ ] 给明年的自己写一封信 📅 2026-12-22 @我',
+      '- [ ] 整理今年拍的照片，挑十二张冲印 📅 2026-12-28 @阿澈',
+      '- [ ] 更新常用联系人的地址 @阿澈',
+      '- [ ] 学会做一道新的汤 📅 2027-01-03 @我',
+      '',
+      '不急着做完，先把想做的写下来。'
+    ]},
+    {id:'local-grocery',title:'买菜清单',path:'30_生活/买菜清单.md',lines:[
+      '# 买菜清单',
+      '',
+      '周末火锅：',
+      '- [ ] 买一把茼蒿和一盒嫩豆腐 @我',
+      '- [ ] 挑几个不酸的番茄 📅 2026-12-22',
+      '- [ ] 问一下阿澈要不要带芝麻酱 @阿澈',
+      '- [x] 冰箱里的鸡蛋还有一盒',
+      '',
+      '少买一点，吃完再买。'
+    ]}
+  ]},
+  projects:{notes:[
+    {id:'projects-release',title:'发布计划',path:'10_项目/发布计划.md',lines:[
+      '# 发布计划',
+      '',
+      '## 发布前',
+      '- [ ] 和设计确认空态文案 📅 2026-12-22 @林夏',
+      '- [ ] 把升级说明发给参与内测的同事 📅 2026-12-23 @周亦',
+      '- [x] 归档上一版的需求文档',
+      '- [ ] 检查离线场景的恢复路径 @周亦',
+      '',
+      '## 发布后',
+      '记录第一周遇到的问题，周五一起看。'
+    ]},
+    {id:'projects-interview',title:'访谈记录',path:'10_项目/访谈记录.md',lines:[
+      '# 访谈记录',
+      '',
+      '## 待追问',
+      '- [ ] 把访谈录音转成文字稿 📅 2026-12-22 @林夏',
+      '- [ ] 给受访者补发一份纪要 📅 2026-12-26 @周亦',
+      '- [x] 整理三条最意外的反馈',
+      '',
+      '## 备注',
+      '访谈对象编号只留在本库，不写进其他笔记。'
+    ]}
+  ]}
+};
+function todoCompareText(a,b){return a<b?-1:a>b?1:0;}
+function todoValidDate(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const parts=value.split('-').map(Number);
+  const date=new Date(Date.UTC(parts[0],parts[1]-1,parts[2]));
+  return date.getUTCFullYear()===parts[0]&&date.getUTCMonth()===parts[1]-1&&date.getUTCDate()===parts[2];
+}
+function todoReadMarkers(text){
+  const source=String(text==null?'':text);
+  const dueMatch=source.match(/📅\s*(\d{4}-\d{2}-\d{2})/);
+  const due=dueMatch&&todoValidDate(dueMatch[1])?dueMatch[1]:'';
+  const assignees=[];
+  const seen=new Set();
+  const re=/@([\p{L}\p{N}_-]+)/gu;
+  let match;
+  while((match=re.exec(source))!==null){
+    if(!seen.has(match[1])){seen.add(match[1]);assignees.push(match[1]);}
+  }
+  return {due:due,assignees:assignees};
+}
+function todoCollectTasks(notes,completed){
+  const done=completed instanceof Set?completed:new Set(completed||[]);
+  const tasks=[];
+  for(const note of notes||[]){
+    const lines=note.lines||[];
+    for(let index=0;index<lines.length;index++){
+      const line=index+1;
+      const raw=String(lines[index]==null?'':lines[index]).replace(/\r$/,'');
+      const match=raw.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.*\S)\s*$/);
+      if(!match||match[1].toLowerCase()==='x')continue;
+      const text=match[2];
+      const id=note.id+'::'+line;
+      if(done.has(id))continue;
+      const markers=todoReadMarkers(text);
+      tasks.push({id:id,noteId:note.id,title:note.title,path:note.path,line:line,text:text,due:markers.due,assignees:markers.assignees});
+    }
+  }
+  return tasks;
+}
+function todoDueState(due,today){
+  if(!todoValidDate(due)||!todoValidDate(today))return 'none';
+  if(due<today)return 'overdue';
+  if(due===today)return 'today';
+  return 'future';
+}
+function todoDueLabel(due,today){
+  const state=todoDueState(due,today);
+  if(state==='overdue')return '已过期 · '+due;
+  if(state==='today')return '今天 · '+due;
+  if(state==='future')return '截止 · '+due;
+  return '';
+}
+function todoSortByDue(tasks){
+  return tasks.slice().sort(function(a,b){
+    if(a.due&&b.due&&a.due!==b.due)return a.due<b.due?-1:1;
+    if(a.due&&!b.due)return -1;
+    if(!a.due&&b.due)return 1;
+    return todoCompareText(a.path,b.path)||a.line-b.line||todoCompareText(a.id,b.id);
+  });
+}
+function todoGroupByNote(tasks){
+  const groups=new Map();
+  for(const task of tasks){
+    let group=groups.get(task.noteId);
+    if(!group){group={noteId:task.noteId,title:task.title,path:task.path,tasks:[]};groups.set(task.noteId,group);}
+    group.tasks.push(task);
+  }
+  return Array.from(groups.values()).map(function(group){
+    group.tasks.sort(function(a,b){return a.line-b.line||todoCompareText(a.id,b.id);});
+    return group;
+  });
+}
+function todoFilterOptions(tasks){
+  const byName=new Map();
+  let none=0;
+  for(const task of tasks){
+    if(!task.assignees.length){none++;continue;}
+    for(const name of task.assignees)byName.set(name,(byName.get(name)||0)+1);
+  }
+  const options=[{value:'all',label:'全部',count:tasks.length}];
+  const names=Array.from(byName.keys()).sort(function(a,b){
+    return (byName.get(b)-byName.get(a))||todoCompareText(a,b);
+  });
+  for(const name of names)options.push({value:name,label:'@'+name,count:byName.get(name)});
+  options.push({value:'none',label:'未标负责人',count:none});
+  return options;
+}
+function todoFilterTasks(tasks,assignee){
+  if(assignee==='all')return tasks.slice();
+  if(assignee==='none')return tasks.filter(function(task){return !task.assignees.length;});
+  return tasks.filter(function(task){return task.assignees.indexOf(assignee)>=0;});
+}
+function todoTodayLabel(today){
+  if(!todoValidDate(today))return '';
+  const parts=today.split('-').map(Number);
+  const date=new Date(Date.UTC(parts[0],parts[1]-1,parts[2]));
+  const weekdays=['周日','周一','周二','周三','周四','周五','周六'];
+  return parts[1]+'月'+parts[2]+'日 · '+weekdays[date.getUTCDay()];
+}
+function todoScenarioNotes(vaultId,scenario){
+  const bucket=TODO_DATA[vaultId];
+  const notes=bucket?bucket.notes:[];
+  const hasNotes=notes.length>0;
+  if(scenario==='empty')return {notes:[],hasNotes:false,hiddenCount:0};
+  if(scenario==='partial'&&hasNotes)return {notes:notes.slice(0,-1),hasNotes:true,hiddenCount:1};
+  return {notes:notes.slice(),hasNotes:hasNotes,hiddenCount:0};
+}
+function todoBuildView(vaultId,scenario,completed,sort,assignee){
+  const data=todoScenarioNotes(vaultId,scenario);
+  const allTasks=scenario==='noTasks'?[]:todoCollectTasks(data.notes,completed);
+  const options=todoFilterOptions(allTasks);
+  const activeAssignee=options.some(function(option){return option.value===assignee;})?assignee:'all';
+  const filtered=todoFilterTasks(allTasks,activeAssignee);
+  const groups=sort==='due'?[]:todoGroupByNote(filtered);
+  const dueTasks=sort==='due'?todoSortByDue(filtered):[];
+  const noteCount=new Set(allTasks.map(function(task){return task.noteId;})).size;
+  return {hasNotes:data.hasNotes,hiddenCount:data.hiddenCount,notes:data.notes,allTasks:allTasks,options:options,assignee:activeAssignee,filtered:filtered,groups:groups,dueTasks:dueTasks,noteCount:noteCount};
+}
+/* TODO_PURE_END */
+const TODO_ICON_CHECK='<path d="m5 12 4.5 4.5L19 7"/>';
+const TODO_ICON_CALENDAR='<rect height="16" rx="3" width="18" x="3" y="5"/><path d="M8 3v4M16 3v4M3 10h18"/>';
+const TODO_ICON_USER='<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
+const TODO_ICON_NOTE='<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/>';
+const TODO_ICON_CHEVRON='<path d="m9 5 7 7-7 7"/>';
+const TODO_ICON_WARNING='<path d="M12 3 2.8 19h18.4zM12 9v4M12 16.5h.01"/>';
+const TODO_ICON_ERROR='<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 17h.01"/>';
+const TODO_ICON_DONE='<circle cx="12" cy="12" r="9"/><path d="m8 12 2.8 2.8L16.5 9"/>';
+const TODO_ICON_INBOX='<path d="M4 5h16v14H4zM4 14h5l1.5 3h3L15 14h5"/>';
+const TODO_ICON_REFRESH='<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/>';
+const todoWin=$('window');
+const todoPage=$('todoPage');
+const todoDialog=$('todoSourceDialog');
+let todoCompleted=new Set();
+let todoWriting=null;
+let todoRefreshing=false;
+let todoRefreshRecovery='';
+let todoNotice='';
+let todoConflictNotice=false;
+let todoWriteTimer=null;
+let todoRefreshTimer=null;
+let todoReturnFocus=null;
+let todoSourceReturnFocus=null;
+let todoVisibleView=null;
+let todoUpdatedText='';
+function todoSvg(paths){return '<svg aria-hidden="true" viewBox="0 0 24 24">'+paths+'</svg>';}
+function todoVaultName(){
+  const vault=libraries.find(function(item){return item.id===activeVault;});
+  return vault?vault.name:'当前库';
+}
+function todoNowText(){
+  const date=new Date();
+  return '更新于 '+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+}
+function todoShorten(text){
+  return text.length>28?text.slice(0,28)+'…':text;
+}
+function todoApplyVisibility(){
+  todoPage.classList.toggle('hidden',!todoOpen);
+  todoWin.classList.toggle('todo-open',todoOpen);
+  const entry=$('todoEntry');
+  if(entry)entry.setAttribute('aria-expanded',todoOpen?'true':'false');
+}
+function todoBannerHtml(kind,title,description,action,actionLabel){
+  const icons={info:TODO_ICON_REFRESH,warning:TODO_ICON_WARNING,error:TODO_ICON_ERROR};
+  return '<div class="todo-banner is-'+kind+'" role="'+(kind==='error'?'alert':'status')+'">'+todoSvg(icons[kind])+'<div class="todo-banner-copy"><strong>'+esc(title)+'</strong><p>'+esc(description)+'</p></div>'+(action?'<button type="button" class="todo-banner-action" data-todo-action="'+action+'">'+esc(actionLabel)+'</button>':'')+'</div>';
+}
+function todoStateHtml(kind,icon,title,description,action,actionLabel){
+  return '<div class="todo-state is-'+kind+'"><span aria-hidden="true" class="todo-state-icon">'+todoSvg(icon)+'</span><h4>'+esc(title)+'</h4><p>'+esc(description)+'</p>'+(action?'<button type="button" class="todo-state-action" data-todo-action="'+action+'">'+esc(actionLabel)+'</button>':'')+'</div>';
+}
+function todoSkeletonHtml(){
+  let html='<div aria-hidden="true" class="todo-loading"><span class="vh">正在读取当前知识库里的待办…</span>';
+  for(let index=0;index<2;index++){
+    html+='<div class="todo-skeleton-card"><div class="todo-skeleton-head"><span class="todo-skeleton-dot todo-skeleton-shimmer"></span><div class="todo-skeleton-lines"><span class="todo-skeleton-line is-title todo-skeleton-shimmer"></span><span class="todo-skeleton-line is-path todo-skeleton-shimmer"></span></div></div>';
+    for(let row=0;row<2;row++)html+='<div class="todo-skeleton-row"><span class="todo-skeleton-box todo-skeleton-shimmer"></span><div class="todo-skeleton-lines"><span class="todo-skeleton-bar is-wide todo-skeleton-shimmer"></span><span class="todo-skeleton-bar is-mid todo-skeleton-shimmer"></span><span class="todo-skeleton-bar is-narrow todo-skeleton-shimmer"></span></div></div>';
+    html+='</div>';
+  }
+  return html+'</div>';
+}
+function todoFilterButtonHtml(option,active){
+  return '<button type="button" class="todo-filter" data-todo-filter="'+esc(option.value)+'" aria-pressed="'+(option.value===active?'true':'false')+'">'+esc(option.label)+'<span class="todo-filter-count">'+option.count+'</span></button>';
+}
+function todoTaskChecks(){
+  return Array.from(document.querySelectorAll('#todoList [data-todo-check]'));
+}
+function todoFocusTaskAt(index){
+  const checks=todoTaskChecks();
+  const target=checks[Math.min(Math.max(index,0),checks.length-1)]||$('todoBack');
+  if(target){try{target.focus({preventScroll:true});}catch(_){}}
+}
+function todoFocusFilter(value){
+  const filters=Array.from(document.querySelectorAll('#todoAssignees [data-todo-filter]'));
+  const target=filters.find(function(item){return item.getAttribute('data-todo-filter')===value;});
+  if(target){try{target.focus({preventScroll:true});}catch(_){}}
+}
+function todoRenderItem(task,showOrigin){
+  const dueState=todoDueState(task.due,TODO_TODAY);
+  const dueClass=dueState==='none'?'':' is-'+dueState;
+  let meta='<span class="todo-line">第 '+task.line+' 行</span>';
+  if(task.due)meta+='<span class="todo-tag todo-tag-due'+dueClass+'">'+todoSvg(TODO_ICON_CALENDAR)+esc(todoDueLabel(task.due,TODO_TODAY))+'</span>';
+  for(const name of task.assignees)meta+='<span class="todo-tag todo-tag-person">'+todoSvg(TODO_ICON_USER)+'@'+esc(name)+'</span>';
+  if(showOrigin)meta+='<span class="todo-origin">'+todoSvg(TODO_ICON_NOTE)+'<strong>'+esc(task.title)+'</strong><span>'+esc(task.path)+'</span></span>';
+  const writing=todoWriting===task.id;
+  return '<li class="todo-item'+(writing?' is-writing':'')+'" data-task-id="'+esc(task.id)+'"><button type="button" class="todo-check'+(writing?' is-writing':'')+'" role="checkbox" aria-checked="false" aria-label="完成待办：'+esc(task.text)+'。当前未完成" aria-disabled="'+(writing?'true':'false')+'" data-todo-check="'+esc(task.id)+'">'+todoSvg(TODO_ICON_CHECK)+'</button><button type="button" class="todo-open" data-todo-open="'+esc(task.id)+'" aria-label="查看原文：'+esc(task.title)+'，第 '+task.line+' 行"><span class="todo-text">'+esc(task.text)+'</span><span class="todo-meta">'+meta+'</span><span aria-hidden="true" class="todo-row-arrow">'+todoSvg(TODO_ICON_CHEVRON)+'</span></button></li>';
+}
+function todoRenderGroup(group){
+  return '<section class="todo-group" aria-label="'+esc(group.title)+'，'+esc(group.path)+'"><div class="todo-group-head"><span aria-hidden="true" class="todo-group-icon">'+todoSvg(TODO_ICON_NOTE)+'</span><div class="todo-group-copy"><h4>'+esc(group.title)+'</h4><p>'+esc(group.path)+'</p></div><span class="todo-group-count">'+group.tasks.length+' 项</span></div><ol class="todo-group-list">'+group.tasks.map(function(task){return todoRenderItem(task,false);}).join('')+'</ol></section>';
+}
+function todoRenderList(view,loading,error){
+  const host=$('todoList');
+  host.setAttribute('aria-busy',loading?'true':'false');
+  if(loading){host.innerHTML=todoSkeletonHtml();return;}
+  if(error){
+    host.innerHTML=todoStateHtml('error',TODO_ICON_ERROR,'待办暂时没有读出来','读取这个知识库时出了点问题。当前笔记没有改动，可以重新读取。','retry','重新读取');
+    return;
+  }
+  const total=view.allTasks.length;
+  if(total===0){
+    if(!view.hasNotes){
+      host.innerHTML=todoStateHtml('empty',TODO_ICON_NOTE,'这个库还没有笔记','写下第一篇笔记后，散落其中的待办会出现在这里。','back','返回笔记');
+    }else if(todoScenario==='partial'){
+      host.innerHTML=todoStateHtml('warning',TODO_ICON_WARNING,'已读的笔记里没有未完成事项','还有 '+view.hiddenCount+' 篇笔记没有读到。重新读取后再看完整清单。','retry','重试读取');
+    }else{
+      host.innerHTML=todoStateHtml('done',TODO_ICON_DONE,'暂时没有未完成的事','笔记里的待办都完成了，或者还没有写下新的任务。新的待办写下后，会出现在这里。','back','返回笔记');
+    }
+    return;
+  }
+  if(view.filtered.length===0){
+    const label=view.assignee==='none'?'未标负责人':'@'+view.assignee;
+    host.innerHTML=todoStateHtml('filter',TODO_ICON_INBOX,'没有 '+label+' 的待办','换一位负责人看看，或查看全部未完成事项。','show-all','查看全部');
+    return;
+  }
+  if(todoSort==='due'){
+    host.innerHTML='<section class="todo-group todo-group-date" aria-label="按截止日期排列"><ol class="todo-group-list">'+view.dueTasks.map(function(task){return todoRenderItem(task,true);}).join('')+'</ol></section>';
+    return;
+  }
+  host.innerHTML=view.groups.map(todoRenderGroup).join('');
+}
+function renderTodoEntry(){
+  const entry=$('todoEntry');
+  if(!entry)return;
+  const name=todoVaultName();
+  let count='…';
+  let aria='打开待办：'+name+'，正在读取';
+  if(todoScenario==='loading'){
+    count='…';
+    aria='打开待办：'+name+'，正在读取';
+  }else if(todoScenario==='error'){
+    count='—';
+    aria='打开待办：'+name+'，待办暂时不可用';
+  }else if(todoScenario==='partial'){
+    count='…';
+    aria='打开待办：'+name+'，部分笔记未读取';
+  }else if(todoScenario==='empty'||todoScenario==='noTasks'){
+    count='0';
+    aria='打开待办：'+name+'，0 项未完成';
+  }else{
+    const view=todoBuildView(activeVault,'normal',todoCompleted,'note','all');
+    count=String(view.allTasks.length);
+    aria='打开待办：'+name+'，'+count+' 项未完成';
+  }
+  const countEl=$('todoEntryCount');
+  if(countEl)countEl.textContent=count;
+  entry.setAttribute('aria-label',aria);
+  entry.setAttribute('aria-expanded',todoOpen?'true':'false');
+}
+function renderTodo(){
+  if(!todoPage)return;
+  const loading=todoScenario==='loading';
+  const error=todoScenario==='error';
+  const view=todoBuildView(activeVault,todoScenario,todoCompleted,todoSort,todoAssignee);
+  todoVisibleView=view;
+  if(!loading&&!error&&todoAssignee!==view.assignee)todoAssignee=view.assignee;
+  $('todoVaultName').textContent=todoVaultName();
+  $('todoDemoSelect').value=todoScenario;
+  const refresh=$('todoRefresh');
+  refresh.disabled=loading;
+  refresh.setAttribute('aria-disabled',loading||todoRefreshing?'true':'false');
+  refresh.classList.toggle('is-refreshing',loading||todoRefreshing);
+  const refreshLabel=refresh.querySelector('span');
+  if(refreshLabel)refreshLabel.textContent=loading?'正在读取':todoRefreshing?'正在刷新':'刷新';
+  refresh.setAttribute('aria-label',loading?'正在读取待办':todoRefreshing?'正在刷新待办':'刷新待办');
+  $('todoUpdated').textContent=loading?'正在读取…':error?'读取失败':todoRefreshing?'正在刷新…':todoUpdatedText;
+  $('todoReadingState').textContent=loading?'读取中':error?'不可用':todoRefreshing?'刷新中':'当前库';
+  const totalEl=$('todoTotal');
+  if(loading){
+    totalEl.textContent='…';
+    totalEl.setAttribute('aria-label','正在读取未完成数量');
+  }else if(error){
+    totalEl.textContent='—';
+    totalEl.setAttribute('aria-label','暂时无法读取未完成数量');
+  }else{
+    totalEl.textContent=String(view.allTasks.length);
+    totalEl.setAttribute('aria-label',view.allTasks.length+' 项未完成');
+  }
+  $('todoOverviewNote').textContent=loading?'正在读取这个知识库…':error?'清单暂时不可用':view.allTasks.length===0?(view.hasNotes?'目前没有未完成事项':'这个库还没有笔记'):'分布在 '+view.noteCount+' 篇笔记里';
+  $('todoDate').textContent=todoTodayLabel(TODO_TODAY);
+  const total=view.allTasks.length;
+  const sortNote=$('todoSortNote');
+  const sortDue=$('todoSortDue');
+  sortNote.disabled=loading||error||total===0;
+  sortDue.disabled=loading||error||total===0;
+  sortNote.setAttribute('aria-pressed',todoSort==='note'?'true':'false');
+  sortDue.setAttribute('aria-pressed',todoSort==='due'?'true':'false');
+  $('todoModeLabel').textContent=todoSort==='due'?'按截止日期浏览':'按笔记浏览';
+  const showControls=loading||(!error&&total>0);
+  $('todoControls').classList.toggle('hidden',!showControls);
+  const filterHost=$('todoAssignees');
+  if(loading){
+    filterHost.innerHTML='<span aria-hidden="true" class="todo-chip-skeleton todo-skeleton-shimmer"></span><span aria-hidden="true" class="todo-chip-skeleton todo-skeleton-shimmer"></span><span aria-hidden="true" class="todo-chip-skeleton todo-skeleton-shimmer"></span>';
+  }else if(showControls){
+    filterHost.innerHTML=view.options.map(function(option){return todoFilterButtonHtml(option,view.assignee);}).join('');
+  }else{
+    filterHost.innerHTML='';
+  }
+  let meta='';
+  if(loading)meta='正在读取…';
+  else if(error)meta='读取失败';
+  else if(total===0)meta='0 项';
+  else if(view.filtered.length===0)meta='当前筛选 0 项';
+  else if(todoSort==='due')meta=view.filtered.length+' 项 · 最近的在前';
+  else meta=view.filtered.length+' 项 · '+view.groups.length+' 篇笔记';
+  $('todoListMeta').textContent=meta;
+  let banners='';
+  if(todoRefreshing)banners+=todoBannerHtml('info','正在刷新，先为你保留刚才的清单。','已显示的内容仍可查看，完成后会在这里告诉你结果。');
+  if(todoScenario==='partial'&&!loading&&!error)banners+=todoBannerHtml('warning','还有 '+view.hiddenCount+' 篇笔记没有读到','已先列出其余笔记里的 '+view.allTasks.length+' 项待办；这不代表全部。','retry','重试读取');
+  if(todoConflictNotice)banners+=todoBannerHtml('error','这一条没有改成已完成','保存时发现原笔记刚刚有了新改动。为避免覆盖，你的勾选没有写入。','reload','重新读取');
+  $('todoBanners').innerHTML=banners;
+  const noticeEl=$('todoNotice');
+  noticeEl.textContent=todoNotice;
+  noticeEl.classList.toggle('hidden',!todoNotice);
+  todoRenderList(view,loading,error);
+  renderTodoEntry();
+}
+function todoStopTimers(){
+  if(todoWriteTimer){clearTimeout(todoWriteTimer);todoWriteTimer=null;}
+  if(todoRefreshTimer){clearTimeout(todoRefreshTimer);todoRefreshTimer=null;}
+  todoWriting=null;
+  todoRefreshing=false;
+  todoRefreshRecovery='';
+}
+function openTodo(push){
+  if(todoOpen)return;
+  todoReturnFocus=document.activeElement;
+  todoOpen=true;
+  todoApplyVisibility();
+  renderTodo();
+  if(push)syncUrl('push');else syncUrl('replace');
+  const back=$('todoBack');
+  if(back)back.focus({preventScroll:true});
+}
+function todoCloseSource(restoreFocus){
+  if(!todoDialog)return;
+  if(todoDialog.open){
+    if(typeof todoDialog.close==='function')todoDialog.close();else todoDialog.removeAttribute('open');
+  }
+  if(restoreFocus&&todoSourceReturnFocus&&document.contains(todoSourceReturnFocus)){
+    try{todoSourceReturnFocus.focus({preventScroll:true});}catch(_){}
+  }
+  todoSourceReturnFocus=null;
+}
+function closeTodo(push,restoreFocus){
+  if(!todoOpen)return;
+  todoCloseSource(false);
+  todoStopTimers();
+  if(todoScenario==='refresh')todoScenario='normal';
+  todoConflictNotice=false;
+  todoOpen=false;
+  todoApplyVisibility();
+  if(push)syncUrl('push');
+  renderTodoEntry();
+  if(restoreFocus){
+    const target=todoReturnFocus&&document.contains(todoReturnFocus)?todoReturnFocus:$('todoEntry');
+    if(target){try{target.focus({preventScroll:true});}catch(_){}}
+  }
+  todoReturnFocus=null;
+}
+function todoSetSort(value){
+  const next=value==='due'?'due':'note';
+  if(next===todoSort)return;
+  todoSort=next;
+  todoNotice='';
+  renderTodo();
+  syncUrl('push');
+}
+function todoSetAssignee(value){
+  if(value===todoAssignee)return;
+  const active=document.activeElement;
+  const activeFilter=active&&active.closest?active.closest('[data-todo-filter]'):null;
+  const keepFocus=!!activeFilter&&activeFilter.getAttribute('data-todo-filter')===value;
+  todoAssignee=value;
+  todoNotice='';
+  renderTodo();
+  if(keepFocus)todoFocusFilter(value);
+  syncUrl('push');
+}
+function todoFinishRefresh(){
+  todoRefreshTimer=null;
+  const previous=todoScenario;
+  const recovered=todoRefreshRecovery;
+  todoRefreshing=false;
+  todoRefreshRecovery='';
+  if(previous==='refresh'||recovered)todoScenario='normal';
+  todoUpdatedText=todoNowText();
+  const view=todoBuildView(activeVault,todoScenario,todoCompleted,todoSort,todoAssignee);
+  if(previous==='empty')todoNotice='已刷新，这个库还没有笔记。';
+  else if(previous==='noTasks')todoNotice='已刷新，暂时没有未完成的事。';
+  else if(recovered)todoNotice='已重新读取，清单已更新。';
+  else if(view.allTasks.length===0)todoNotice='已刷新，当前库暂时没有未完成事项。';
+  else todoNotice='已刷新，仍是当前库的 '+view.allTasks.length+' 项待办。';
+  renderTodo();
+  syncUrl('replace');
+}
+function todoBeginRefresh(){
+  if(todoRefreshing)return;
+  todoRefreshing=true;
+  renderTodo();
+  if(todoRefreshTimer)clearTimeout(todoRefreshTimer);
+  todoRefreshTimer=setTimeout(todoFinishRefresh,3600);
+}
+function todoStartRefresh(){
+  if(todoRefreshing||todoScenario==='loading')return;
+  todoConflictNotice=false;
+  todoNotice='';
+  todoRefreshRecovery=(todoScenario==='partial'||todoScenario==='error'||todoScenario==='conflict')?todoScenario:'';
+  todoBeginRefresh();
+}
+function todoClickTask(id){
+  if(todoWriting)return;
+  const view=todoVisibleView;
+  if(!view)return;
+  const task=view.filtered.find(function(item){return item.id===id;});
+  if(!task)return;
+  const checksBefore=todoTaskChecks();
+  const active=document.activeElement;
+  const activeCheck=active&&active.closest?active.closest('[data-todo-check]'):null;
+  const focusIndex=activeCheck&&activeCheck.getAttribute('data-todo-check')===id?checksBefore.indexOf(activeCheck):-1;
+  todoNotice='';
+  if(todoScenario==='conflict'){
+    todoConflictNotice=true;
+    renderTodo();
+    return;
+  }
+  todoWriting=id;
+  todoConflictNotice=false;
+  renderTodo();
+  if(focusIndex>=0)todoFocusTaskAt(focusIndex);
+  if(todoWriteTimer)clearTimeout(todoWriteTimer);
+  todoWriteTimer=setTimeout(function(){
+    todoWriteTimer=null;
+    const activeNow=document.activeElement;
+    const stillOnTask=activeNow&&activeNow.getAttribute&&activeNow.getAttribute('data-todo-check')===id;
+    todoCompleted.add(id);
+    todoWriting=null;
+    todoNotice='已完成「'+todoShorten(task.text)+'」。只改了这一行。';
+    renderTodo();
+    if(stillOnTask)todoFocusTaskAt(focusIndex>=0?focusIndex:0);
+    syncUrl('replace');
+  },600);
+}
+function todoOpenSource(id){
+  const view=todoVisibleView;
+  if(!view)return;
+  const task=view.filtered.find(function(item){return item.id===id;});
+  if(!task)return;
+  const note=view.notes.find(function(item){return item.id===task.noteId;});
+  const lines=note?note.lines:[];
+  $('todoSourceTitle').textContent=task.title||task.path;
+  $('todoSourcePath').textContent=task.path+' · 第 '+task.line+' 行';
+  const start=Math.max(1,task.line-2);
+  const end=Math.min(lines.length,task.line+2);
+  let html='';
+  for(let number=start;number<=end;number++){
+    const target=number===task.line;
+    html+='<li class="todo-source-line'+(target?' is-target':'')+'"'+(target?' aria-current="true"':'')+'><span class="todo-source-no">'+number+'</span><code>'+esc(String(lines[number-1]==null?'':lines[number-1]))+'</code></li>';
+  }
+  $('todoSourceContext').innerHTML=html;
+  todoSourceReturnFocus=document.activeElement;
+  if(typeof todoDialog.showModal==='function')todoDialog.showModal();else todoDialog.setAttribute('open','');
+  $('todoSourceDone').focus();
+}
+function todoHandleAction(action){
+  if(action==='back'){closeTodo(true,true);return;}
+  if(action==='show-all'){
+    todoAssignee='all';
+    todoNotice='';
+    renderTodo();
+    syncUrl('push');
+    return;
+  }
+  if(action==='retry'){
+    if(todoScenario==='partial'||todoScenario==='error'){
+      todoScenario='normal';
+      todoConflictNotice=false;
+      todoNotice='已重新读取，清单已更新。';
+      renderTodo();
+      syncUrl('replace');
+    }
+    return;
+  }
+  if(action==='reload'){
+    todoScenario='normal';
+    todoConflictNotice=false;
+    todoNotice='已读取最新内容，再决定是否完成。';
+    renderTodo();
+    syncUrl('replace');
+  }
+}
+function todoSetScenario(value){
+  if(TODO_SCENARIOS.indexOf(value)<0)return;
+  todoStopTimers();
+  todoConflictNotice=false;
+  todoNotice='';
+  todoScenario=value;
+  renderTodo();
+  syncUrl('push');
+  if(value==='refresh')todoBeginRefresh();
+}
+function todoOnHistory(){
+  const params=new URLSearchParams(window.location.search);
+  const want=params.get('view')==='todo';
+  todoStopTimers();
+  todoCloseSource(false);
+  todoConflictNotice=false;
+  todoNotice='';
+  todoOpen=want;
+  if(want){
+    const scenario=params.get('todoDemo');
+    todoScenario=TODO_SCENARIOS.indexOf(scenario)>=0?scenario:'normal';
+    todoSort=params.get('todoSort')==='due'?'due':'note';
+    const assignee=params.get('todoAssignee');
+    todoAssignee=assignee&&assignee.length<=32?assignee:'all';
+  }else{
+    todoSort='note';
+    todoAssignee='all';
+    todoScenario='normal';
+  }
+  todoApplyVisibility();
+  queueMicrotask(function(){
+    if(todoOpen){
+      renderTodo();
+      if(todoScenario==='refresh')todoBeginRefresh();
+      syncUrl('replace');
+    }else{
+      renderTodoEntry();
+    }
+  });
+}
+$('todoEntry').addEventListener('click',function(){openTodo(true);});
+$('todoBack').addEventListener('click',function(){closeTodo(true,true);});
+$('todoRefresh').addEventListener('click',todoStartRefresh);
+$('todoSortNote').addEventListener('click',function(){todoSetSort('note');});
+$('todoSortDue').addEventListener('click',function(){todoSetSort('due');});
+$('todoDemoSelect').addEventListener('change',function(event){todoSetScenario(event.target.value);});
+todoPage.addEventListener('click',function(event){
+  const target=event.target&&event.target.closest?event.target:null;
+  if(!target)return;
+  const action=target.closest('[data-todo-action]');
+  if(action){todoHandleAction(action.getAttribute('data-todo-action'));return;}
+  const filter=target.closest('[data-todo-filter]');
+  if(filter){todoSetAssignee(filter.getAttribute('data-todo-filter'));return;}
+  const check=target.closest('[data-todo-check]');
+  if(check){todoClickTask(check.getAttribute('data-todo-check'));return;}
+  const open=target.closest('[data-todo-open]');
+  if(open)todoOpenSource(open.getAttribute('data-todo-open'));
+});
+$('todoSourceClose').addEventListener('click',function(){todoCloseSource(true);});
+$('todoSourceDone').addEventListener('click',function(){todoCloseSource(true);});
+todoDialog.addEventListener('click',function(event){if(event.target===todoDialog)todoCloseSource(true);});
+todoDialog.addEventListener('cancel',function(event){event.preventDefault();todoCloseSource(true);});
+document.addEventListener('keydown',function(event){
+  if(!todoOpen||event.key!=='Escape')return;
+  if(todoDialog.open){
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    todoCloseSource(true);
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation();
+  closeTodo(true,true);
+},true);
+window.renderTodoEntry=renderTodoEntry;
+window.__todoOnHistory=todoOnHistory;
+window.__todoDesign={
+  parseMarkers:todoReadMarkers,
+  validDate:todoValidDate,
+  collectTasks:todoCollectTasks,
+  dueState:todoDueState,
+  dueLabel:todoDueLabel,
+  sortByDue:todoSortByDue,
+  groupByNote:todoGroupByNote,
+  filterOptions:todoFilterOptions,
+  filterTasks:todoFilterTasks,
+  todayLabel:todoTodayLabel,
+  scenarioNotes:todoScenarioNotes,
+  buildView:todoBuildView,
+  demoData:TODO_DATA,
+  scenarios:TODO_SCENARIOS,
+  today:TODO_TODAY,
+  state:function(){return {open:todoOpen,scenario:todoScenario,sort:todoSort,assignee:todoAssignee,completed:Array.from(todoCompleted),notice:todoNotice,writing:todoWriting,refreshing:todoRefreshing};}
+};
+todoUpdatedText=todoNowText();
+todoApplyVisibility();
+if(todoOpen){
+  renderTodo();
+  if(todoScenario==='refresh')todoBeginRefresh();
+  syncUrl('replace');
+}else{
+  renderTodoEntry();
+}
 })();
 </script>
 </body></html>
