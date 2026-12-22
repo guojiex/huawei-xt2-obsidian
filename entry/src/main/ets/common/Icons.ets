@@ -141,6 +141,15 @@ const P_ENHANCE: string =
  */
 const P_THEME: string = 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z';
 
+/**
+ * v2.92 92.4：库管理云入口的云朵（原型 24 viewBox 路径，弧线已等价换算为三次曲线；
+ * scalePath 会缩放数字但不识别弧线 flag，故自绘兜底不使用 A 命令）。
+ */
+const P_CLOUD: string =
+  'M6.5 18 C 4.10 17.99 2.13 16.10 2.03 13.70 C 1.92 11.30 3.71 9.25 6.10 9.02 ' +
+  'C 7.21 6.01 10.24 4.14 13.43 4.49 C 16.62 4.84 19.16 7.32 19.60 10.50 ' +
+  'C 21.13 11.20 22.07 12.78 21.93 14.46 C 21.80 16.14 20.63 17.56 19.00 18.00 Z';
+
 /** 名字 → 路径；未知名字返回空串（画不出东西，但不会崩） */
 function pathOf(name: string): string {
   if (name === 'menu') {
@@ -245,6 +254,8 @@ function pathOf(name: string): string {
     return P_ENHANCE;
   } else if (name === 'theme') {
     return P_THEME;
+  } else if (name === 'cloud') {
+    return P_CLOUD;
   } else if (name === 'dragHandle') {
     return P_DRAG_HANDLE;
   }

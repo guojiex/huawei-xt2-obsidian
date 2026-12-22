@@ -190,7 +190,10 @@ test('库管理入口只对降级保留 remote 的沙箱本地库显示「升回
     '操作行必须按 local + remote 保留 + 非外部库分流');
   assert.match(managerSource, /vault-manager-upgrade-/, '升回按钮必须有稳定 id 锚点');
   assert.match(managerSource, /onUpgrade/, '组件必须暴露 onUpgrade 回调');
-  assert.match(managerSource, /降级时保留的远端配置/, '说明区必须补升回语义');
+  assert.match(dialogsSource, /升回后恢复 Git 同步/, '升回确认框必须说明恢复的同步能力');
+  assert.match(dialogsSource, /Text\(this\.remote\)/, '升回确认框必须展示保留的远端地址');
+  assert.doesNotMatch(managerSource, /降级时保留的远端配置/,
+    'v2.92 对齐原型后不再在卡片列表下重复技术说明；升回语义由确认框承载');
 });
 
 test('Index 接线：弹窗 → doUpgradeVault → 注册表升回 + 失败阶段 upgrade', () => {

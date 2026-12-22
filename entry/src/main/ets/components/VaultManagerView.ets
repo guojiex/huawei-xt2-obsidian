@@ -6,13 +6,19 @@
  * 卡片列表：当前库高亮；每卡「设为当前 / 改名 / 删除或解除关联」。
  * v1.5：本地目录库与沙箱库并列显示；「导入库」入口由 Index 拉起统一来源对话框。
  *
- * 视觉：token 化 + **内容页限宽 760vp 居中**（需求 4.9 —— 三屏 1061vp 下不把设置项拉成一整行）。
+ * 视觉：v2.92 92.1–92.4 对齐原型 vault manager：内容区限宽 660vp、s6 留白；
+ * 卡片路径/类型/篇数说明、状态纯文字、操作按钮换行、云入口图标与单行摘要。
  */
+import { LengthMetrics } from '@kit.ArkUI';
 import { VaultEntry } from '../model/Vault';
-import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
-import { pageGutter } from '../model/PageGutter';
-import { cloudVaultTag, cloudVaultSubtitle, CloudPillTone } from '../model/CloudUiText';
-import { MIGRATION_TO_CLOUD, migrationEntryAvailability } from '../model/VaultMigration';
+import { Space, Radius, FontSize, Size, Weight, Interaction } from '../common/Tokens';
+import { CloudPillTone } from '../model/CloudUiText';
+import { Icon } from '../common/Icons';
+import { vaultManagerMeta } from '../model/VaultManagerText';
+import {
+  MIGRATION_TO_CLOUD,
+  migrationEntryAvailability
+} from '../model/VaultMigration';
 
 // 数据形态权威定义在 model 层（AGENTS.md 代码风格第 2 条）；ArkTS 的
 // export-from 不会把名字引入本地作用域，故 import 与 re-export 各写一条，
@@ -20,16 +26,16 @@ import { MIGRATION_TO_CLOUD, migrationEntryAvailability } from '../model/VaultMi
 import { VaultManagerShareSummary } from '../model/VaultManagerSummaries';
 export { VaultManagerShareSummary };
 
-/** 小操作按钮的统一样式参数（高度 40 = 可点但有分量，圆角 control） */
+/** 库卡片操作按钮：继承 body 14px，48vp 触控高度、10vp 圆角、--nav 底（原型 button 规则）。 */
 @Extend(Text)
 function actionBtn(tone: ResourceColor) {
-  .fontSize(FontSize.body3)
+  .fontSize(FontSize.body2)
   .fontColor(tone)
   .height(Size.buttonH)
-  .padding({ left: Space.s3, right: Space.s3 })
+  .padding({ left: Space.s4, right: Space.s4 })
   .textAlign(TextAlign.Center)
   .borderRadius(Radius.control)
-  .backgroundColor($r('app.color.bg_secondary'))
+  .backgroundColor($r('app.color.bg_navigation'))
 }
 
 /** 云空间入口卡 pill 的 token 配色（设计 §6：灰 / 蓝 / 红，与 CloudSyncPage 同源语义）。 */
@@ -62,9 +68,6 @@ export struct VaultManagerView {
   @Prop shareSummaries: VaultManagerShareSummary[] = [];
   // v1.57 57.2：导航条避让高度 px（EntryAbility avoidAreaChange 发布，页面侧换算）
   @StorageProp('navIndicatorHeightPx') navIndicatorHeightPx: number = 0;
-  // 一多缩进：断点与窗口高度由 AppStorage 提供，避免为组件再加一层窗口监听
-  @StorageProp('breakpoint') breakpoint: string = 'sm';
-  @StorageProp('windowHeightVp') windowHeightVp: number = 0;
   onSetCurrent: (id: string) => void = (id: string) => {};
   onShare: (id: string, focusId: string) => void = (id: string, focusId: string) => {};
   onRename: (id: string) => void = (id: string) => {};
@@ -124,24 +127,18 @@ export struct VaultManagerView {
     return false;
   }
 
+  private vaultNoteCount(vaultId: string): number {
+    for (let i: number = 0; i < this.shareSummaries.length; i++) {
+      if (this.shareSummaries[i].vaultId === vaultId) {
+        return this.shareSummaries[i].noteCount;
+      }
+    }
+    return -1;
+  }
+
   /** v1.57 57.2：导航条避让高度 vp（页面侧 px2vp，禁止硬编码，qa/2026-11-13 手势条问答）。 */
   private navClearanceVp(): number {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
-  }
-
-  /** 页面级左右留白随断点放大：窄屏沿用 s5，md 24vp，lg 32vp。 */
-  private contentGutter(): number {
-    return pageGutter(this.breakpoint, this.windowHeightVp, Space.s5);
-  }
-
-  @Builder
-  Tag(text: string, active: boolean) {
-    Text(text)
-      .fontSize(FontSize.caption)
-      .fontColor(active ? $r('app.color.brand') : $r('app.color.text_tertiary'))
-      .padding({ left: Space.s2, right: Space.s2 })
-      .borderRadius(Radius.chip)
-      .border({ width: 1, color: active ? $r('app.color.brand') : $r('app.color.line') })
   }
 
   /**
@@ -151,27 +148,36 @@ export struct VaultManagerView {
   @Builder
   CloudEntryCard() {
     Row({ space: Space.s3 }) {
+      Stack() {
+        Icon('cloud', Space.s5, $r('app.color.text_tertiary'), 1.7)
+      }
+      .width(Space.s10)
+      .height(Space.s10)
+      .borderRadius(Radius.full)
+      .backgroundColor($r('app.color.bg_navigation'))
       Column() {
         Text('华为云空间')
           .fontSize(FontSize.body1)
-          .fontWeight(Weight.medium)
+          .fontWeight(Weight.bold)
           .fontColor($r('app.color.text_primary'))
           .width('100%')
         Text(this.cloudEntrySummary)
-          .fontSize(FontSize.body3)
+          .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_tertiary'))
           .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .margin({ top: Space.s1 })
       }
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start)
       Text(this.cloudPillText)
         .fontSize(FontSize.caption)
-        .fontWeight(Weight.medium)
         .fontColor(cloudEntryPillFg(this.cloudPillTone))
-        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .padding({ left: Space.s3, right: Space.s3, top: Space.s1, bottom: Space.s1 })
         .borderRadius(Radius.full)
         .backgroundColor(cloudEntryPillBg(this.cloudPillTone))
+      Icon('chevronRight', Space.s5, $r('app.color.text_tertiary'), 1.7)
     }
     .width('100%')
     .alignItems(VerticalAlign.Center)
@@ -179,7 +185,7 @@ export struct VaultManagerView {
     .borderRadius(Radius.card)
     .border({ width: 1, color: $r('app.color.line') })
     .backgroundColor($r('app.color.bg_card'))
-    .margin({ bottom: Space.s4 })
+    .margin({ top: Space.s4 })
     .id('vault-manager-cloud-entry')
     .onClick(() => {
       this.onOpenCloudSync();
@@ -191,11 +197,10 @@ export struct VaultManagerView {
       Column() {
         // 返回入口已删（2.7c）；标题「笔记库」只保留在顶栏（2.7b）。
         Column() {
-          Text('每个库在应用中独立管理')
-            .fontSize(FontSize.body3)
+          Text('新建空白笔记库，或关联已有本地目录；各库独立管理。')
+            .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_tertiary'))
             .width('100%')
-            .margin({ bottom: Space.s4 })
 
           // v2.38 38.4：云空间入口卡放在库卡列表与新建操作区之前（设计 §2）；关闭态整块不渲染。
           if (this.cloudEntryVisible) {
@@ -204,32 +209,50 @@ export struct VaultManagerView {
 
           // 库卡片列表（当前库高亮，照原型 vcard）
           Column({ space: Space.s3 }) {
+            if (this.vaults.length === 0) {
+              Text('暂无知识库。创建一个本地笔记库后即可开始记录。')
+                .fontSize(FontSize.caption)
+                .fontColor($r('app.color.text_tertiary'))
+                .textAlign(TextAlign.Center)
+                .width('100%')
+                .padding(Space.s4)
+                .borderRadius(Radius.control)
+                .border({ width: 1, color: $r('app.color.line'), style: BorderStyle.Dashed })
+            }
             ForEach(this.vaults, (v: VaultEntry) => {
               Column() {
-                Row({ space: Space.s2 }) {
-                  Text(v.id)
-                    .fontSize(FontSize.body1)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor($r('app.color.text_primary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-                  this.Tag(cloudVaultTag(v),
-                    v.rootKind === 'external' || v.type !== 'git')
+                Row({ space: Space.s3 }) {
+                  Column() {
+                    Text(v.id)
+                      .fontSize(FontSize.body2)
+                      .fontWeight(Weight.semibold)
+                      .fontColor($r('app.color.text_primary'))
+                      .width('100%')
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    Text(vaultManagerMeta(v, this.vaultNoteCount(v.id)))
+                      .fontSize(FontSize.caption)
+                      .fontColor($r('app.color.text_tertiary'))
+                      .width('100%')
+                      .margin({ top: Space.s1 })
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
                   if (v.id === this.currentVaultId) {
-                    this.Tag('当前', false)
+                    Text('当前')
+                      .fontSize(FontSize.caption)
+                      .fontColor($r('app.color.brand'))
+                      .flexShrink(0)
                   }
                 }
                 .width('100%')
-
-                Text(cloudVaultSubtitle(v))
-                  .fontSize(FontSize.body3)
-                  .fontColor($r('app.color.text_tertiary'))
-                  .width('100%')
-                  .margin({ top: Space.s1 })
+                .alignItems(VerticalAlign.Top)
 
                 // 操作行：设为当前（非当前库才有）/ 分享 / 改名 / 删除
-                Row({ space: Space.s2 }) {
+                Flex({
+                  wrap: FlexWrap.Wrap,
+                  space: { main: LengthMetrics.vp(Space.s2), cross: LengthMetrics.vp(Space.s2) }
+                }) {
                   if (v.id !== this.currentVaultId) {
                     Text('设为当前')
                       .actionBtn($r('app.color.text_primary'))
@@ -238,11 +261,10 @@ export struct VaultManagerView {
                       })
                   }
                   Text('分享')
-                    .actionBtn(this.vaultHasNoNotes(v.id)
-                      ? $r('app.color.text_tertiary') : $r('app.color.text_primary'))
-                    .padding({ left: Space.s2, right: Space.s2 })
+                    .actionBtn($r('app.color.text_primary'))
                     .enabled(!this.vaultHasNoNotes(v.id))
                     .focusable(!this.vaultHasNoNotes(v.id))
+                    .opacity(this.vaultHasNoNotes(v.id) ? Interaction.disabledOpacity : 1)
                     .id('vault-manager-share-' + v.id)
                     .accessibilityText(this.vaultHasNoNotes(v.id)
                       ? '分享知识库，已禁用，这个库还没有笔记' : '分享知识库')
@@ -278,11 +300,9 @@ export struct VaultManagerView {
                         this.onMigrate(v.id);
                       })
                   }
-                  Text(v.rootKind === 'external' ? '解除关联' : '删除')
-                    .actionBtn(v.rootKind === 'external'
-                      ? $r('app.color.text_primary') : $r('app.color.danger'))
-                    .backgroundColor(v.rootKind === 'external'
-                      ? $r('app.color.bg_secondary') : $r('app.color.danger_bg'))
+                  Text(v.rootKind === 'external' ? '解除关联'
+                    : (v.type === 'git' ? '移除' : '删除'))
+                    .actionBtn($r('app.color.danger'))
                     .id('vault-manager-delete-' + v.id)
                     .onClick(() => {
                       this.onDelete(v.id);
@@ -290,13 +310,6 @@ export struct VaultManagerView {
                 }
                 .width('100%')
                 .margin({ top: Space.s3 })
-                if (this.vaultHasNoNotes(v.id)) {
-                  Text('这个库还没有笔记')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .width('100%')
-                    .margin({ top: Space.s1 })
-                }
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
@@ -312,7 +325,7 @@ export struct VaultManagerView {
             }, (v: VaultEntry) => v.id)
           }
           .width('100%')
-          .margin({ bottom: Space.s4 })
+          .margin({ top: Space.s4, bottom: Space.s4 })
 
           // 本地库新建与两种来源统一导入入口
           // v1.32 32.10：底部两键等宽并排——「＋ 新建笔记库」主按钮（brand 底 / on_brand 字）、
@@ -345,37 +358,15 @@ export struct VaultManagerView {
               .onClick(() => { this.onImportVault(); })
           }
           .width('100%')
-
-          // 解除关联只移除 App 记录，外部目录和原文件保留
-          Column({ space: Space.s1 }) {
-            Text('本地库改名会改 vaults/ 目录名；外部库改名只改 App 内显示名称。')
-              .fontSize(FontSize.body3)
-              .fontColor($r('app.color.text_tertiary'))
-            Text('删除本地库会清除其内容；解除外部目录关联会保留原目录与文件。')
-              .fontSize(FontSize.body3)
-              .fontColor($r('app.color.text_tertiary'))
-            Text('Git 库可转为本地库；转后不再同步，也可选择同时删除本地 Git 历史。')
-              .fontSize(FontSize.body3)
-              .fontColor($r('app.color.text_tertiary'))
-            Text('降级时保留的远端配置让本地库可随时升回 Git 库，恢复同步入口与远端链接分享。')
-              .fontSize(FontSize.body3)
-              .fontColor($r('app.color.text_tertiary'))
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Start)
-          .padding(Space.s4)
-          .borderRadius(Radius.card)
-          .backgroundColor($r('app.color.bg_secondary'))
-          .margin({ top: Space.s4 })
         }
-        // 需求 4.9：内容页限宽 760vp 居中
+        // v2.92 92.1：库管理内容区对齐原型 --reading-width 660vp，居中。
         .width('100%')
-        .constraintSize({ maxWidth: Size.contentMaxW })
+        .constraintSize({ maxWidth: Size.vaultManagerContentW })
       }
       .width('100%')
       .padding({
-        left: this.contentGutter(), right: this.contentGutter(),
-        top: Space.s5, bottom: Space.s8 + this.navClearanceVp()
+        left: Space.s6, right: Space.s6,
+        top: Space.s6, bottom: Space.s6 + this.navClearanceVp()
       })
     }
     .width('100%')

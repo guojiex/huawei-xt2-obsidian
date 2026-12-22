@@ -58,9 +58,16 @@ export class FontSize {
 
 /** 字重：数字档（ArkUI fontWeight 接受 number），600 = semibold 强调档。 */
 export class Weight {
+  /** v2.92 92.4：原型云入口 `<strong>` 的浏览器粗体（700）。 */
+  static readonly bold: number = 700;
   static readonly semibold: number = 600;
   /** v2 原型 font-weight: 500 档（统计大数字 / 年度标题 / 奖章名）。 */
   static readonly medium: number = 500;
+}
+
+/** 交互态透明度（原型 `button:disabled{opacity:.45}`）。 */
+export class Interaction {
+  static readonly disabledOpacity: number = 0.45;
 }
 
 /** v2.68 66.2 键盘快捷键速查面板：映射原型 :root 的 --kbd-*。 */
@@ -147,6 +154,8 @@ export class Size {
   static readonly skillPromptAreaH: number = 128;
   /** 内容页限宽（4.9）：三屏 1061vp 下不把设置项拉成一整行 */
   static readonly contentMaxW: number = 760;
+  /** v2.92 92.1：库管理内容区对齐原型 `--reading-width`（660vp）。 */
+  static readonly vaultManagerContentW: number = 660;
   /** v1.58 写作统计弹窗宽：原型 min(--import-width * 1.25, 窗口宽 - s8*2) 的宽屏基准。 */
   static readonly statsDialogW: number = 600;
   /** v1.58 58.7：热图小方格边长下限 / 上限与间距（原型 --hc clamp(14, …, 26) / gap 5px）。 */

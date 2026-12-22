@@ -167,9 +167,10 @@ test('local directory card exposes three states and the non-copy/remove boundary
 
 test('existing Git libraries stay listed and can still be selected locally', () => {
   assert.match(vaultManagerSource, /ForEach\(this\.vaults, \(v: VaultEntry\)/);
-  assert.match(vaultManagerSource, /this\.Tag\(v\.rootKind === 'external' \? '本地目录' : \(v\.type === 'git' \? 'Git' : '本地'\)/);
+  assert.match(vaultManagerSource, /import \{ vaultManagerMeta \} from '\.\.\/model\/VaultManagerText'/);
+  assert.match(vaultManagerSource, /Text\(vaultManagerMeta\(v, this\.vaultNoteCount\(v\.id\)\)\)/);
   assert.match(vaultManagerSource, /this\.onSetCurrent\(v\.id\)/);
-  assert.match(vaultManagerSource, /每个库在应用中独立管理/);
+  assert.match(vaultManagerSource, /新建空白笔记库，或关联已有本地目录；各库独立管理。/);
   assert.doesNotMatch(vaultManagerSource, /各自独立同步/);
 });
 
