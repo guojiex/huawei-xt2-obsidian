@@ -12,6 +12,7 @@ import { VaultEntry } from '../model/Vault';
 import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
 import { pageGutter } from '../model/PageGutter';
 import { cloudVaultTag, cloudVaultSubtitle, CloudPillTone } from '../model/CloudUiText';
+import { MIGRATION_TO_CLOUD, migrationEntryAvailability } from '../model/VaultMigration';
 
 // 数据形态权威定义在 model 层（AGENTS.md 代码风格第 2 条）；ArkTS 的
 // export-from 不会把名字引入本地作用域，故 import 与 re-export 各写一条，
@@ -79,6 +80,40 @@ export struct VaultManagerView {
   @Prop cloudPillTone: CloudPillTone = 'neutral';
   @Prop cloudEntrySummary: string = '';
   onOpenCloudSync: () => void = () => {};
+  // v2.93：迁移入口只在云空间特性开启且云状态就绪时出现；Git 库须先转本地库。
+  @Prop cloudFeatureEnabled: boolean = false;
+  @Prop cloudStateReady: boolean = false;
+  @Prop migrationPendingIds: string[] = [];
+  @Prop migrationPendingDirections: string[] = [];
+  onMigrate: (id: string) => void = (id: string) => {};
+
+  private migrationDirection(v: VaultEntry): string {
+    const rootKind: string = v.rootKind !== undefined ? v.rootKind : 'sandbox';
+    return migrationEntryAvailability(rootKind, v.type, this.cloudFeatureEnabled, this.cloudStateReady).direction;
+  }
+
+  private pendingMigrationDirection(v: VaultEntry): string {
+    for (let i: number = 0; i < this.migrationPendingIds.length; i++) {
+      if (this.migrationPendingIds[i] === v.id) {
+        return i < this.migrationPendingDirections.length ? this.migrationPendingDirections[i] : '';
+      }
+    }
+    return '';
+  }
+
+  private migrationLabel(v: VaultEntry): string {
+    if (this.pendingMigrationDirection(v).length > 0) {
+      return '继续迁移';
+    }
+    return this.migrationDirection(v) === MIGRATION_TO_CLOUD ? '迁到云空间' : '迁回本机';
+  }
+
+  private canMigrate(v: VaultEntry): boolean {
+    if (!this.cloudFeatureEnabled || !this.cloudStateReady) {
+      return false;
+    }
+    return this.pendingMigrationDirection(v).length > 0 || this.migrationDirection(v) !== 'none';
+  }
 
   private vaultHasNoNotes(vaultId: string): boolean {
     for (let i: number = 0; i < this.shareSummaries.length; i++) {
@@ -233,6 +268,14 @@ export struct VaultManagerView {
                       .id('vault-manager-upgrade-' + v.id)
                       .onClick(() => {
                         this.onUpgrade(v.id);
+                      })
+                  }
+                  if (this.canMigrate(v)) {
+                    Text(this.migrationLabel(v))
+                      .actionBtn($r('app.color.brand'))
+                      .id('vault-manager-migrate-' + v.id)
+                      .onClick(() => {
+                        this.onMigrate(v.id);
                       })
                   }
                   Text(v.rootKind === 'external' ? '解除关联' : '删除')

@@ -235,6 +235,19 @@ import {
   cloudPillText,
   cloudPillTone
 } from '../model/CloudUiText';
+import { VaultMigrationDialog } from '../components/VaultMigrationDialog';
+import {
+  MIGRATION_TO_CLOUD,
+  MigrationJournal,
+  MigrationSweepPlan,
+  MigrationTreeStats,
+  migrationEntryAvailability
+} from '../model/VaultMigration';
+import {
+  MigrationRunHooks,
+  MigrationRunResult,
+  VaultMigrationService
+} from '../model/VaultMigrationService';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'Index';
@@ -497,6 +510,12 @@ struct Index {
   @State cloudVaultRows: CloudVaultRow[] = [];
   /** 服务懒装配：特性关时永远为 null，不 new 任何设备端口（关闭态零真机依赖）。 */
   private cloudService: CloudSyncService | null = null;
+  /** v2.93：迁移服务与云服务同生命周期，特性关闭时释放引用。 */
+  private migrationService: VaultMigrationService | null = null;
+  private migrationDialogCtl: CustomDialogController | null = null;
+  private migrationSweepTask: Promise<number> | null = null;
+  @State private migrationPendingIds: string[] = [];
+  @State private migrationPendingDirections: string[] = [];
   /** v2.13 13.10：知识图谱入口传入的中心笔记（'' = 全库视角，无中心）。 */
   @State graphEntryCenterPath: string = '';
   @State graphReturnView: string = 'note';
@@ -1431,9 +1450,14 @@ struct Index {
     (this.cloudFeaturePreferenceStore as CloudFeaturePreferenceStore).saveCloudSyncEnabled(enabled);
     setCloudSyncFeatureEnabled(enabled);
     this.cloudFeatureOn = enabled;
-    if (!enabled && this.cloudService !== null) {
-      this.cloudService.detach();
-      this.cloudService = null;
+    if (!enabled) {
+      if (this.cloudService !== null) {
+        this.cloudService.detach();
+        this.cloudService = null;
+      }
+      this.migrationService = null;
+      this.migrationPendingIds = [];
+      this.migrationPendingDirections = [];
     }
     if (enabled) {
       // 用户 m07424：系统侧应用级云同步开关无代开 API，打开应用内开关后必须主动带路，
@@ -1775,6 +1799,8 @@ struct Index {
       }
       this.navigationAnimationsEnabled = true;
       this.workspaceInitialRenderReady = true;
+      // v2.93：首屏恢复完成后再补完上次已提交但未收尾的迁移，避免与启动读盘竞争。
+      void this.sweepCommittedMigrations();
     }
   }
 
@@ -2688,6 +2714,7 @@ struct Index {
     if (this.topView === 'vaults') {
       this.refreshVaultManagerShareSummaries();
     }
+    this.refreshMigrationPending();
   }
 
   private refreshVaultManagerShareSummaries(): void {
@@ -3497,6 +3524,15 @@ struct Index {
     this.vaultManagerReturnView = fromView;
     this.topView = 'vaults';
     this.refreshFromRegistry();
+    if (this.cloudFeatureOn) {
+      const cloud: CloudSyncService | null = this.ensureCloudService();
+      if (cloud !== null) {
+        this.ensureMigrationService();
+        this.cloudSyncSnapshot = cloud.currentSnapshot();
+        this.refreshMigrationPending();
+      }
+    }
+    await this.sweepCommittedMigrations();
   }
 
   /**
@@ -3775,6 +3811,91 @@ struct Index {
     return service;
   }
 
+  /** v2.93：迁移服务与云服务同生命周期，特性关闭时 ensureCloudService 返回 null。 */
+  private ensureMigrationService(): VaultMigrationService | null {
+    if (!this.cloudFeatureOn) {
+      return null;
+    }
+    const cloud: CloudSyncService | null = this.ensureCloudService();
+    if (cloud === null) {
+      return null;
+    }
+    if (this.migrationService === null) {
+      this.migrationService = new VaultMigrationService(
+        VaultRegistry.get().abilityContext(), VaultRegistry.get(), cloud);
+    }
+    return this.migrationService;
+  }
+
+  /** 刷新卡片上的「继续迁移」标记：有 journal 的库不论 pre/post-commit 都显示续跑入口。 */
+  private refreshMigrationPending(): void {
+    const service: VaultMigrationService | null = this.migrationService;
+    const ids: string[] = [];
+    const directions: string[] = [];
+    if (service !== null) {
+      const entries: VaultEntry[] = VaultRegistry.get().list();
+      for (let i: number = 0; i < entries.length; i++) {
+        const journal: MigrationJournal | null = service.journalOf(entries[i].id);
+        if (journal !== null) {
+          ids.push(entries[i].id);
+          directions.push(journal.direction);
+        }
+      }
+    }
+    this.migrationPendingIds = ids;
+    this.migrationPendingDirections = directions;
+  }
+
+  /** 单飞 sweep：启动 / 进库管理 / 迁移弹窗前都可能触发，避免并发重复执行同一批 journal。 */
+  private sweepCommittedMigrations(): Promise<number> {
+    if (this.migrationSweepTask !== null) {
+      return this.migrationSweepTask;
+    }
+    const task: Promise<number> = this.runMigrationSweep();
+    this.migrationSweepTask = task;
+    task.then((): void => {
+      if (this.migrationSweepTask === task) {
+        this.migrationSweepTask = null;
+      }
+    }, (): void => {
+      if (this.migrationSweepTask === task) {
+        this.migrationSweepTask = null;
+      }
+    });
+    return task;
+  }
+
+  private async runMigrationSweep(): Promise<number> {
+    if (!this.cloudFeatureOn) {
+      return 0;
+    }
+    const service: VaultMigrationService | null = this.ensureMigrationService();
+    if (service === null) {
+      return 0;
+    }
+    let completed: number = 0;
+    try {
+      completed = await service.sweepCommitted();
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'migration sweep failed');
+      this.refreshMigrationPending();
+      return 0;
+    }
+    this.refreshMigrationPending();
+    if (completed > 0) {
+      this.refreshFromRegistry();
+      this.refreshCloudVaultRows();
+      if (this.currentVaultId.length > 0) {
+        try {
+          await this.refreshWorkspaceAfterPull();
+        } catch (error) {
+          hilog.warn(DOMAIN, TAG, 'workspace refresh after migration sweep failed');
+        }
+      }
+    }
+    return completed;
+  }
+
   /**
    * 引导用户跳转「系统云空间设置」（v2.38 增补，用户 m07424：开关打开后必须主动带路）。
    * 系统侧应用级云同步开关无代开 API（AN5），只能把用户送到系统页面手动打开。
@@ -3822,6 +3943,127 @@ struct Index {
     }
     await service.triggerSync();
     this.cloudSyncSnapshot = service.currentSnapshot();
+  }
+
+  private migrationEntryById(id: string): VaultEntry | null {
+    const entries: VaultEntry[] = VaultRegistry.get().list();
+    for (let i: number = 0; i < entries.length; i++) {
+      if (entries[i].id === id) {
+        return entries[i];
+      }
+    }
+    return null;
+  }
+
+  /** v2.93：库卡片迁移入口 → 确认 / 进度 / 失败续跑弹窗（迁移引擎只在 service 内运行）。 */
+  private async openMigrationDialog(id: string): Promise<void> {
+    if (!this.cloudFeatureOn) {
+      return;
+    }
+    const pendingIndex: number = this.migrationPendingIds.indexOf(id);
+    const pendingDirection: string = pendingIndex >= 0 &&
+      pendingIndex < this.migrationPendingDirections.length
+      ? this.migrationPendingDirections[pendingIndex] : '';
+    if (!await this.flushWorkspaceSaves()) {
+      promptAction.showToast({ message: '当前笔记未保存，暂不能迁移知识库' });
+      return;
+    }
+    // 打开库管理页时的 sweep 可能仍在收尾；等它结束后再决定是继续弹窗还是已经完成。
+    if (this.migrationSweepTask !== null) {
+      try {
+        await this.migrationSweepTask;
+      } catch (error) {
+        // sweep 自身已捕获错误，这里只防御 Promise 链异常。
+      }
+    }
+    const service: VaultMigrationService | null = this.ensureMigrationService();
+    if (service === null) {
+      return;
+    }
+    const entry: VaultEntry | null = this.migrationEntryById(id);
+    if (entry === null) {
+      return;
+    }
+    const journal: MigrationJournal | null = service.journalOf(id);
+    if (pendingDirection.length > 0 && journal === null) {
+      // 刚被 sweep 自动补完：不要按翻转后的 rootKind 反向再发起一次迁移。
+      promptAction.showToast({
+        message: pendingDirection === MIGRATION_TO_CLOUD ? '已迁移到华为云空间' : '已迁回本机'
+      });
+      this.refreshFromRegistry();
+      this.refreshCloudVaultRows();
+      return;
+    }
+    const cloudReady: boolean = this.cloudFeatureOn && this.cloudSyncSnapshot.status !== 'disabled';
+    const entryRootKind: string = entry.rootKind !== undefined ? entry.rootKind : 'sandbox';
+    const directionFromKind: string = migrationEntryAvailability(
+      entryRootKind, entry.type, this.cloudFeatureOn, cloudReady).direction;
+    const direction: string = journal !== null ? journal.direction
+      : (pendingDirection.length > 0 ? pendingDirection : directionFromKind);
+    if (direction.length === 0 || direction === 'none') {
+      return;
+    }
+    if (journal === null && service.targetOccupied(id, direction)) {
+      promptAction.showToast({ message: '目标位置已有同名内容，请先重命名后再迁移' });
+      return;
+    }
+    const stats: MigrationTreeStats = service.sourceStats(id, direction);
+    const plan: MigrationSweepPlan = service.planFor(id);
+    this.migrationDialogCtl = new CustomDialogController({
+      builder: VaultMigrationDialog({
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        vaultId: id,
+        vaultName: entry.id,
+        migrationDirection: direction,
+        fileCount: stats.fileCount,
+        totalBytes: stats.totalBytes,
+        pendingStage: plan.stage,
+        onRun: (vaultId: string, runDirection: string,
+          hooks: MigrationRunHooks): Promise<MigrationRunResult> => {
+          return service.migrate(vaultId, runDirection, hooks);
+        },
+        onAbandon: async (vaultId: string, cancelled: boolean): Promise<void> => {
+          await service.abandon(vaultId);
+          this.refreshFromRegistry();
+          this.refreshCloudVaultRows();
+          promptAction.showToast({
+            message: cancelled ? '已取消迁移，原库未受影响' : '已放弃迁移，原库未受影响'
+          });
+        },
+        onFailureStage: (vaultId: string): string => {
+          return service.planFor(vaultId).stage;
+        },
+        onCompleted: async (vaultId: string, runDirection: string,
+          result: MigrationRunResult): Promise<void> => {
+          if (result.completed) {
+            await this.finishMigrationSuccess(vaultId, runDirection);
+          }
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: false,
+      customStyle: true
+    });
+    this.migrationDialogCtl.open();
+  }
+
+  private async finishMigrationSuccess(vaultId: string, runDirection: string): Promise<void> {
+    this.refreshMigrationPending();
+    this.refreshVaultManagerShareSummaries();
+    this.refreshFromRegistry();
+    this.refreshCloudVaultRows();
+    if (this.currentVaultId === vaultId) {
+      try {
+        await this.refreshWorkspaceAfterPull();
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'workspace refresh after migration failed');
+      }
+    }
+    promptAction.showToast({
+      message: runDirection === MIGRATION_TO_CLOUD ? '已迁移到华为云空间' : '已迁回本机'
+    });
   }
 
   /** 云同步页「新建云空间库」：回库管理并拉起新建对话框（预选云空间由对话框内状态承接）。 */
@@ -12732,6 +12974,11 @@ struct Index {
       cloudPillText: cloudPillText(this.cloudSyncSnapshot.status),
       cloudPillTone: cloudPillTone(this.cloudSyncSnapshot.status),
       cloudEntrySummary: cloudConnectedSummary(this.cloudSyncSnapshot, this.cloudVaultRows.length),
+      cloudFeatureEnabled: this.cloudFeatureOn,
+      cloudStateReady: this.cloudFeatureOn && this.cloudSyncSnapshot.status !== 'disabled',
+      migrationPendingIds: this.migrationPendingIds,
+      migrationPendingDirections: this.migrationPendingDirections,
+      onMigrate: (id: string): void => { void this.openMigrationDialog(id); },
       onOpenCloudSync: (): void => { this.openCloudSync(); }
     })
   }
