@@ -22,10 +22,9 @@ import {
 import { WikiLinkParser, WikiLinkReference, WikiLinkResolution } from '../model/WikiLinkParser';
 import { WikiLinkService } from '../model/WikiLinkService';
 import { VaultRegistry } from '../model/VaultRegistry';
-import { NoteShareService } from '../model/NoteShareService';
-import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { copyPlainText } from '../common/Clipboard';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
+import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   FormulaPreviewWeb,
@@ -499,7 +498,7 @@ export struct BlockPropertyPanel {
   }
 
   private codeLanguageLabel(language: string): string {
-    return language.length > 0 ? language : '纯文本';
+    return BlockPanelText.codeLanguageLabel(language);
   }
 
   private async copyTextToPasteboard(content: string, label: string): Promise<void> {
@@ -695,26 +694,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelInlineItemLabel(item: PreviewBlockInlineItem): string {
-    let ordinal: number = 0;
-    for (const candidate of this.blockPanelInlineItems) {
-      if (candidate.type === item.type) {
-        ordinal++;
-      }
-      if (candidate.index === item.index) {
-        break;
-      }
-    }
-    let label: string = '链接';
-    if (item.type === 'image') {
-      label = '图片';
-    } else if (item.type === 'inlinecode') {
-      label = '行内代码';
-    } else if (item.type === 'mathInline') {
-      label = '行内公式';
-    } else if (item.type === 'wikilink') {
-      label = '双链';
-    }
-    return `${label} ${ordinal}`;
+    return BlockPanelText.inlineItemLabel(this.blockPanelInlineItems, item);
   }
 
   private async loadBlockPanelFormula(): Promise<void> {
@@ -1115,25 +1095,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelFrontmatterKindLabel(entry: FrontmatterPropertyModel): string {
-    if (entry.key === 'tags') {
-      return '标签';
-    }
-    if (entry.key === 'aliases') {
-      return '别名';
-    }
-    if (entry.kind === 'list') {
-      return '列表';
-    }
-    if (entry.kind === 'bool') {
-      return '开关';
-    }
-    if (entry.kind === 'date') {
-      return '日期';
-    }
-    if (entry.kind === 'complex') {
-      return '嵌套';
-    }
-    return '文本';
+    return BlockPanelText.frontmatterKindLabel(entry);
   }
 
   private saveBlockPanelFrontmatterProperty(
@@ -1218,12 +1180,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelFrontmatterDateSelectable(value: string): boolean {
-    const parts: RegExpExecArray | null = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (parts === null) {
-      return false;
-    }
-    const date: number = Number(parts[1]) * 10000 + Number(parts[2]) * 100 + Number(parts[3]);
-    return date >= 19000131 && date <= 21001231;
+    return BlockPanelText.frontmatterDateSelectable(value);
   }
 
   private openBlockPanelFrontmatterDate(key: string, value: string): void {
@@ -1245,64 +1202,35 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelFrontmatterDateFromValue(value: string): Date {
-    const parts: RegExpExecArray | null = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (parts === null) {
-      return new Date();
-    }
-    return new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+    return BlockPanelText.frontmatterDateFromValue(value);
   }
 
   private blockPanelFrontmatterDateText(value: Date): string {
-    const year: string = String(value.getFullYear());
-    const month: string = String(value.getMonth() + 1).padStart(2, '0');
-    const day: string = String(value.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return BlockPanelText.frontmatterDateText(value);
   }
 
   private blockPanelCalloutTypeOptions(): SelectOption[] {
-    const options: SelectOption[] = [];
-    const model: CalloutSourceModel | null = this.blockPanelCalloutModel;
-    const types: string[] = MarkdownComplexBlockEdit.calloutTypes();
-    const labels: string[] = MarkdownComplexBlockEdit.calloutLabels();
-    if (model !== null && !types.includes(model.type)) {
-      options.push({ value: `保留：${model.type}` });
-    }
-    for (let index = 0; index < types.length; index++) {
-      options.push({ value: labels[index] });
-    }
-    return options;
+    return BlockPanelText.calloutTypeOptions(this.blockPanelCalloutModel);
   }
 
   private blockPanelCalloutTypeIndex(): number {
-    const model: CalloutSourceModel | null = this.blockPanelCalloutModel;
-    if (model === null) {
-      return -1;
-    }
-    const types: string[] = MarkdownComplexBlockEdit.calloutTypes();
-    const index: number = types.indexOf(model.type);
-    return index < 0 ? 0 : index + (types.includes(model.type) ? 0 : 1);
+    return BlockPanelText.calloutTypeIndex(this.blockPanelCalloutModel);
   }
 
   private blockPanelCalloutTypeValue(): string {
-    const options: SelectOption[] = this.blockPanelCalloutTypeOptions();
-    const index: number = this.blockPanelCalloutTypeIndex();
-    return index >= 0 && index < options.length ? options[index].value as string : '';
+    return BlockPanelText.calloutTypeValue(this.blockPanelCalloutModel);
   }
 
   private blockPanelCalloutFoldOptions(): SelectOption[] {
-    return [{ value: '不折叠' }, { value: '默认展开' }, { value: '默认收起' }];
+    return BlockPanelText.calloutFoldOptions();
   }
 
   private blockPanelCalloutFoldValue(): string {
-    const options: SelectOption[] = this.blockPanelCalloutFoldOptions();
-    return options[this.blockPanelCalloutFoldIndex()].value as string;
+    return BlockPanelText.calloutFoldValue(this.blockPanelCalloutFold);
   }
 
   private blockPanelCalloutFoldIndex(): number {
-    if (this.blockPanelCalloutFold === '+') {
-      return 1;
-    }
-    return this.blockPanelCalloutFold === '-' ? 2 : 0;
+    return BlockPanelText.calloutFoldIndex(this.blockPanelCalloutFold);
   }
 
   private async saveBlockPanelCalloutType(index: number): Promise<void> {
@@ -1801,57 +1729,22 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelWikiResolutionMessage(target: string, status: string): string {
-    if (status === 'resolved') {
-      return '';
-    }
-    if (status === 'missing') {
-      return '目标笔记还没有创建；仍可修改显示文字或重新选择目标笔记。';
-    }
-    if (target.indexOf('#') >= 0) {
-      return '标题锚点暂不支持跳转；可改显示文字或重新选择目标笔记。';
-    }
-    return '目标不唯一或路径无效，请重新选择目标。';
+    return BlockPanelText.wikiResolutionMessage(target, status);
   }
 
   private blockPanelWikiSelectOptions(): SelectOption[] {
-    const options: SelectOption[] = [];
-    for (const path of this.blockPanelWikiFiles) {
-      options.push({ value: WikiLinkParser.pathToTarget(path) });
-    }
-    return options;
+    return BlockPanelText.wikiSelectOptions(this.blockPanelWikiFiles);
   }
 
   private blockPanelWikiSelectedIndex(): number {
-    if (this.blockPanelWikiResolutionStatus !== 'resolved') {
-      return -1;
-    }
-    const target: string = WikiLinkParser.pathToTarget(this.blockPanelWikiResolutionPath);
-    const options: SelectOption[] = this.blockPanelWikiSelectOptions();
-    for (let i = 0; i < options.length; i++) {
-      if (options[i].value === target) {
-        return i;
-      }
-    }
-    return -1;
+    return BlockPanelText.wikiSelectedIndex(this.blockPanelWikiResolutionStatus,
+      this.blockPanelWikiResolutionPath, this.blockPanelWikiFiles);
   }
 
   private blockPanelWikiSelectValue(): string {
-    if (!this.blockPanelWikiReady) {
-      return '正在读取双链…';
-    }
-    if (this.blockPanelWikiResolutionStatus === 'resolved') {
-      return WikiLinkParser.pathToTarget(this.blockPanelWikiResolutionPath);
-    }
-    if (this.blockPanelWikiTarget.length === 0) {
-      return '重新选择目标';
-    }
-    if (this.blockPanelWikiResolutionStatus === 'missing') {
-      return `${this.blockPanelWikiTarget}（未创建）`;
-    }
-    if (this.blockPanelWikiTarget.indexOf('#') >= 0) {
-      return `${this.blockPanelWikiTarget}（暂不支持标题锚点）`;
-    }
-    return `${this.blockPanelWikiTarget}（无法解析）`;
+    return BlockPanelText.wikiSelectValue(this.blockPanelWikiReady,
+      this.blockPanelWikiResolutionStatus, this.blockPanelWikiResolutionPath,
+      this.blockPanelWikiTarget);
   }
 
   private async saveBlockPanelWikiField(field: string, value: string): Promise<void> {
@@ -1889,10 +1782,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelWikiDisplayText(): string {
-    if (this.blockPanelWikiAlias.length > 0) {
-      return this.blockPanelWikiAlias;
-    }
-    return noteDisplayNameOfPath(this.blockPanelWikiTarget);
+    return BlockPanelText.wikiDisplayText(this.blockPanelWikiAlias, this.blockPanelWikiTarget);
   }
 
   private async unlinkBlockPanelWiki(): Promise<void> {
@@ -1907,58 +1797,23 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelImageRemote(): boolean {
-    const parts: MarkdownImageParts | null = this.blockPanelImageParts;
-    return parts !== null && NoteShareService.isRemoteImage(parts.destination);
+    return BlockPanelText.imageRemote(this.blockPanelImageParts);
   }
 
   private blockPanelImageWidthOptions(): SelectOption[] {
-    return [
-      { value: '原始' },
-      { value: '小 · 240 px' },
-      { value: '中 · 360 px' },
-      { value: '大 · 480 px' }
-    ];
+    return BlockPanelText.imageWidthOptions();
   }
 
   private blockPanelImageWidthIndex(): number {
-    switch (this.blockPanelImageWidth) {
-      case '':
-        return 0;
-      case '240':
-        return 1;
-      case '360':
-        return 2;
-      case '480':
-        return 3;
-      default:
-        return -1;
-    }
+    return BlockPanelText.imageWidthIndex(this.blockPanelImageWidth);
   }
 
   private blockPanelImageWidthValue(): string {
-    if (this.blockPanelImageWidth.length === 0) {
-      return '原始';
-    }
-    const selected: number = this.blockPanelImageWidthIndex();
-    if (selected >= 0) {
-      return this.blockPanelImageWidthOptions()[selected].value as string;
-    }
-    return '当前 ' + this.blockPanelImageWidth + ' px';
+    return BlockPanelText.imageWidthValue(this.blockPanelImageWidth);
   }
 
   private blockPanelImageWidthForIndex(index: number): string {
-    switch (index) {
-      case 0:
-        return '';
-      case 1:
-        return '240';
-      case 2:
-        return '360';
-      case 3:
-        return '480';
-      default:
-        return '';
-    }
+    return BlockPanelText.imageWidthForIndex(index);
   }
 
   private async saveBlockPanelImageField(field: string, value: string): Promise<void> {
@@ -2164,11 +2019,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockSourceActionLabel(): string {
-    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
-    if (anchor !== null && anchor.type === 'paragraph') {
-      return anchor.inlineIndex < 0 ? '以源码编辑这一段' : '以源码编辑这一项';
-    }
-    return '以源码编辑此块';
+    return BlockPanelText.sourceActionLabel(this.blockPanelAnchor);
   }
 
   // ---- v2.29（AO）：列表块结构化编辑（AO-02）。写回一律走 replaceBlockSource，不直接碰文件。 ----
@@ -2296,45 +2147,16 @@ export struct BlockPropertyPanel {
 
   /** 内联项芯片按其全文档绝对偏移落在哪个列表项（块内累计偏移）上，用于芯片分组展示。 */
   private listItemIndexOfInlineItem(item: PreviewBlockInlineItem): number {
-    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
-    const model: ListSourceModel | null = this.blockPanelListModel;
-    if (anchor === null || model === null) {
-      return -1;
-    }
-    const blockOffset: number = item.from - anchor.from;
-    let cursor: number = 0;
-    for (let index = 0; index < model.items.length; index++) {
-      const listItem: ListItemSourceModel = model.items[index];
-      const markerLength: number = this.listItemMarkerLength(listItem);
-      const lineLength: number = listItem.indent.length + markerLength + listItem.body.length +
-        listItem.ending.length;
-      if (blockOffset >= cursor && blockOffset < cursor + lineLength) {
-        return index;
-      }
-      cursor += lineLength;
-    }
-    return -1;
+    return BlockPanelText.listItemIndexOfInlineItem(this.blockPanelAnchor,
+      this.blockPanelListModel, item);
   }
 
   private listItemMarkerLength(item: ListItemSourceModel): number {
-    // 这里的空格是 Markdown 标记内的语法字符（"- " / "1. " / "- [ ] "），不是 UI 间距。
-    const syntaxSpace: number = 1;
-    if (item.kind === 'task') {
-      return item.bullet.length + syntaxSpace + `[${item.taskChecked ? 'x' : ' '}]`.length + syntaxSpace;
-    }
-    if (item.kind === 'ordered') {
-      return item.orderedMarker.length + syntaxSpace;
-    }
-    return item.bullet.length + syntaxSpace;
+    return BlockPanelText.listItemMarkerLength(item);
   }
 
   private listKindOptions(): ListKindOption[] {
-    const options: ListKindOption[] = [
-      { kind: 'list', label: '无序' },
-      { kind: 'ordered', label: '有序' },
-      { kind: 'task', label: '任务' }
-    ];
-    return options;
+    return BlockPanelText.listKindOptions();
   }
 
   private inlineItemsForListRow(itemIndex: number): PreviewBlockInlineItem[] {
@@ -2404,13 +2226,7 @@ export struct BlockPropertyPanel {
   }
 
   private blockSourceDescription(): string {
-    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
-    if (anchor !== null && anchor.type === 'paragraph') {
-      return anchor.inlineIndex < 0
-        ? '只显示这一段的 Markdown，保存后只替换这一段'
-        : '只显示这一项的 Markdown，保存后只替换这一项';
-    }
-    return '只显示这一块的 Markdown，保存后只替换这一块';
+    return BlockPanelText.sourceDescription(this.blockPanelAnchor);
   }
 
   private async openBlockSourceDrawer(): Promise<void> {
@@ -2571,23 +2387,8 @@ export struct BlockPropertyPanel {
   }
 
   private blockPanelActionLabel(): string {
-    const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
-    if (anchor === null) {
-      return '';
-    }
-    switch (anchor.tapType) {
-      case 'image':
-        return '查看大图';
-      case 'link':
-        return '打开链接';
-      case 'wikilink':
-        return this.blockPanelWikiReady && this.blockPanelWikiResolutionStatus === 'resolved'
-          ? '打开目标笔记' : '';
-      case 'inlinecode':
-        return '转为纯文本';
-      default:
-        return '';
-    }
+    return BlockPanelText.actionLabel(this.blockPanelAnchor, this.blockPanelWikiReady,
+      this.blockPanelWikiResolutionStatus);
   }
 
   private async performBlockPanelAction(): Promise<void> {
@@ -3925,10 +3726,4 @@ export interface PanelImageReplaceContext {
    * 缺省（块面板链路）继续走 picker 内的面板门控，旧行为完全不变。
    */
   validateStillCurrent?: () => boolean;
-}
-
-/** v2.29（AO）：列表类型分段控件选项。 */
-export interface ListKindOption {
-  kind: string;
-  label: string;
 }

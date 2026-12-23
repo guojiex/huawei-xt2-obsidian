@@ -115,6 +115,28 @@ vm.runInNewContext(
     require: () => ({ BridgeCodec: { encode: (value) => value } })
   }
 )
+// 2026-12-23 重构：块属性面板的纯文本 / 选项推导外移 model/BlockPanelText.ets，
+// 组件保留同名薄委托；harness 注入真实模块（依赖用已有桩）。
+const blockPanelTextSource = readSourceFile(
+  new URL('entry/src/main/ets/model/BlockPanelText.ets', root)
+)
+const blockPanelTextModule = { exports: {} }
+vm.runInNewContext(
+  transformSync(
+    blockPanelTextSource.slice(blockPanelTextSource.indexOf('export interface ListKindOption')) +
+    '\nmodule.exports = { BlockPanelText };',
+    { loader: 'ts', format: 'cjs' }
+  ).code,
+  {
+    module: blockPanelTextModule,
+    MarkdownComplexBlockEdit: complexEditModule.exports,
+    WikiLinkParser: wikiParserModule.exports,
+    NoteShareService: {
+      isRemoteImage: (source) => source.startsWith('//') || /^(https?:|data:|blob:)/i.test(source)
+    },
+    noteDisplayNameOfPath: noteDisplayNameModule.exports.noteDisplayNameOfPath
+  }
+)
 const blockPanelTitleForStart = panelSource.indexOf('export function blockPanelTitleFor(anchor: PreviewBlockAnchor): string {')
 const blockPanelTitleForEnd = panelSource.indexOf('\n}', blockPanelTitleForStart) + 2
 const blockPanelTitleForModule = { exports: {} }
@@ -182,6 +204,7 @@ function makeApp() {
     MarkdownInlineParser: inlineParserModule.exports,
     MarkdownComplexBlockEdit: complexEditModule.exports,
     WikiLinkParser: wikiParserModule.exports,
+    BlockPanelText: blockPanelTextModule.exports.BlockPanelText,
     blockPanelTitleFor: blockPanelTitleForModule.exports.blockPanelTitleFor,
     isSameBlockPanelTarget: isSameBlockPanelTargetModule.exports.isSameBlockPanelTarget,
     WikiLinkService: {
@@ -1151,7 +1174,8 @@ test('20.2 property panel binds target selection, alias editing, and unlinking',
   assert.match(builder, /saveBlockPanelWikiField\('target', value\)/)
   assert.match(builder, /this\.BlockPanelWikiAliasField\(\)/)
   assert.match(builder, /this\.unlinkBlockPanelWiki\(\)/)
-  assert.match(panelSource, /标题锚点暂不支持跳转/)
+  // 2026-12-23 起双链提示文案随纯文本推导外移 BlockPanelText。
+  assert.match(blockPanelTextSource, /标题锚点暂不支持跳转/)
 })
 
 test('20.2 missing targets remain editable and changing the alias preserves the target', async () => {
