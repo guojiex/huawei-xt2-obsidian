@@ -173,12 +173,16 @@ test('source 文案与行动标签', () => {
   assert.equal(T.actionLabel({ tapType: 'inlinecode' }, false, ''), '转为纯文本');
 });
 
-test('源级：BlockPropertyPanel 委托 BlockPanelText，旧实现不再留在组件', () => {
+test('源级：属性面板及图片子面板委托 BlockPanelText，旧实现不再留在组件', () => {
   const panel = readSourceFile(
     new URL('../../entry/src/main/ets/components/BlockPropertyPanel.ets', import.meta.url));
+  const imagePanel = readSourceFile(
+    new URL('../../entry/src/main/ets/components/BlockPanelImagePanel.ets', import.meta.url));
   assert.match(panel, /from '\.\.\/model\/BlockPanelText'/);
   assert.ok(panel.includes('BlockPanelText.codeLanguageLabel('));
   assert.ok(panel.includes('BlockPanelText.calloutTypeOptions('));
-  assert.ok(panel.includes('BlockPanelText.imageWidthValue('));
+  assert.ok(imagePanel.includes('BlockPanelText.imageWidthValue('));
+  assert.ok(imagePanel.includes('BlockPanelText.imageWidthIndex('));
+  assert.ok(imagePanel.includes('BlockPanelText.imageWidthForIndex('));
   assert.ok(!panel.includes("return language.length > 0 ? language : '纯文本';"));
 });

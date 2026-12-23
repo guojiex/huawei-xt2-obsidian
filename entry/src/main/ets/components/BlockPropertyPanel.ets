@@ -26,6 +26,7 @@ import { copyPlainText } from '../common/Clipboard';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
 import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
+import { BlockPanelImagePanel } from './BlockPanelImagePanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   FormulaPreviewWeb,
@@ -1810,20 +1811,21 @@ export struct BlockPropertyPanel {
     return BlockPanelText.imageRemote(this.blockPanelImageParts);
   }
 
-  private blockPanelImageWidthOptions(): SelectOption[] {
-    return BlockPanelText.imageWidthOptions();
+  private updateBlockPanelImageDraft(field: string, value: string): void {
+    if (field === 'alt') {
+      this.blockPanelImageAlt = value;
+    } else if (field === 'destination') {
+      this.blockPanelImageDestination = value;
+    }
   }
 
-  private blockPanelImageWidthIndex(): number {
-    return BlockPanelText.imageWidthIndex(this.blockPanelImageWidth);
-  }
-
-  private blockPanelImageWidthValue(): string {
-    return BlockPanelText.imageWidthValue(this.blockPanelImageWidth);
-  }
-
-  private blockPanelImageWidthForIndex(index: number): string {
-    return BlockPanelText.imageWidthForIndex(index);
+  private async saveCurrentBlockPanelImageField(field: string): Promise<void> {
+    if (field !== 'alt' && field !== 'destination') {
+      return;
+    }
+    const nextValue: string = field === 'alt'
+      ? this.blockPanelImageAlt : this.blockPanelImageDestination;
+    await this.saveBlockPanelImageField(field, nextValue);
   }
 
   private async saveBlockPanelImageField(field: string, value: string): Promise<void> {
@@ -2908,93 +2910,34 @@ export struct BlockPropertyPanel {
                   .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
               }
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'image') {
-              if (this.blockPanelActionLabel().length > 0) {
-                Row() {
-                  Text(this.blockPanelActionLabel())
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .layoutWeight(1)
+              BlockPanelImagePanel({
+                actionLabel: this.blockPanelActionLabel(),
+                ready: this.blockPanelImageReady && this.blockPanelImageParts !== null,
+                alt: this.blockPanelImageAlt,
+                destination: this.blockPanelImageDestination,
+                imageWidth: this.blockPanelImageWidth,
+                message: this.blockPanelImageMessage,
+                remote: this.blockPanelImageRemote(),
+                pickerBusy: this.isImagePickerBusy(this.blockPanelPane),
+                onDraftChange: (field: string, value: string): void => {
+                  this.updateBlockPanelImageDraft(field, value);
+                },
+                onCommitField: (field: string): void => {
+                  void this.saveCurrentBlockPanelImageField(field);
+                },
+                onSelectWidth: (width: string): void => {
+                  void this.saveBlockPanelImageField('width', width);
+                },
+                onView: (): void => {
+                  void this.performBlockPanelAction();
+                },
+                onReplace: (): void => {
+                  void this.pickImageForCurrentNote(this.blockPanelPane, true);
+                },
+                onDelete: (): void => {
+                  void this.deleteBlockPanelImage();
                 }
-                .width('100%')
-                .height(Size.touch)
-                .padding({ left: Space.s3, right: Space.s3 })
-                .focusable(true)
-                .accessibilityText('查看大图')
-                .onClick((): void => { void this.performBlockPanelAction(); })
-              }
-              if (this.blockPanelImageReady && this.blockPanelImageParts !== null) {
-                this.BlockPanelImageField('alt', '替代文字', this.blockPanelImageAlt, '描述图片内容')
-                if (this.blockPanelImageRemote()) {
-                  this.BlockPanelImageField(
-                    'destination', '图片地址', this.blockPanelImageDestination, 'https://…');
-                  Text('外链图片只修改地址，不下载或转为本地附件')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .width('100%')
-                    .padding({ left: Space.s3, right: Space.s3, bottom: Space.s2 })
-                }
-                Column({ space: Space.s1 }) {
-                  Text('显示宽度')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                  Select(this.blockPanelImageWidthOptions())
-                    .selected(this.blockPanelImageWidthIndex())
-                    .value(this.blockPanelImageWidthValue())
-                    .fontColor($r('app.color.text_primary'))
-                    .width('100%')
-                    .onSelect((index: number, value: string): void => {
-                      void this.saveBlockPanelImageField('width', this.blockPanelImageWidthForIndex(index));
-                    })
-                  Text(this.blockPanelImageWidthIndex() < 0
-                    ? '当前宽度 ' + this.blockPanelImageWidth + ' px'
-                    : '按 Markdown 写作 ![替代文字|宽度](路径)')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_tertiary'))
-                    .width('100%')
-                }
-                .width('100%')
-                .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                if (!this.blockPanelImageRemote()) {
-                  Row() {
-                    Text('替换图片')
-                      .fontSize(FontSize.body2)
-                      .fontColor($r('app.color.text_primary'))
-                      .layoutWeight(1)
-                    Text('从图库选择')
-                      .fontSize(FontSize.caption)
-                      .fontColor($r('app.color.text_secondary'))
-                  }
-                  .width('100%')
-                  .height(Size.touch)
-                  .padding({ left: Space.s3, right: Space.s3 })
-                  .focusable(true)
-                  .enabled(!this.isImagePickerBusy(this.blockPanelPane))
-                  .accessibilityText('替换图片，从图库选择')
-                  .onClick((): void => { void this.pickImageForCurrentNote(this.blockPanelPane, true); })
-                }
-                Row() {
-                  Text('删除图片')
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.danger'))
-                    .layoutWeight(1)
-                  Text('仅移除引用')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                }
-                .width('100%')
-                .height(Size.touch)
-                .padding({ left: Space.s3, right: Space.s3 })
-                .focusable(true)
-                .accessibilityText('删除图片引用，保留附件文件')
-                .onClick((): void => { void this.deleteBlockPanelImage(); })
-              } else {
-                Text(this.blockPanelImageMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              }
+              })
             } else if (this.blockPanelAnchor !== null &&
               (this.blockPanelAnchor.tapType === 'mathInline' || this.blockPanelAnchor.type === 'formula')) {
               Text('LaTeX')
@@ -3342,43 +3285,6 @@ export struct BlockPropertyPanel {
           .fontColor($r('app.color.text_tertiary'))
           .width('100%')
       }
-    }
-    .width('100%')
-    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-  }
-
-  @Builder
-  BlockPanelImageField(field: string, label: string, value: string, placeholder: string) {
-    Column({ space: Space.s1 }) {
-      Text(label)
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-      Row({ space: Space.s1 }) {
-        TextInput({ text: value, placeholder: placeholder })
-          .height(Size.buttonH)
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .padding({ left: Space.s2, right: Space.s2 })
-          .backgroundColor($r('app.color.bg_secondary'))
-          .borderRadius(Radius.control)
-          .layoutWeight(1)
-          .onChange((nextValue: string): void => {
-            if (field === 'alt') {
-              this.blockPanelImageAlt = nextValue;
-            } else {
-              this.blockPanelImageDestination = nextValue;
-            }
-          })
-        Button('保存')
-          .onClick((): void => {
-            const nextValue: string = field === 'alt'
-              ? this.blockPanelImageAlt : this.blockPanelImageDestination;
-            void this.saveBlockPanelImageField(field, nextValue);
-          })
-      }
-      .width('100%')
     }
     .width('100%')
     .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
