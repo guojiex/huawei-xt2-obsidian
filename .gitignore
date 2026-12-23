@@ -62,3 +62,6 @@ agc_private.json
 __pycache__/
 /tmp/
 /.onemulti/
+
+# Code Scanner cache
+.codescanner/
