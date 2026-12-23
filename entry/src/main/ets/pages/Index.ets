@@ -66,6 +66,7 @@ import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
 import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
 import { WorkspaceStatusBar } from '../components/WorkspaceStatusBar';
 import { WorkspaceUndoBar } from '../components/WorkspaceUndoBar';
+import { WorkspaceEmptyPane } from '../components/WorkspaceEmptyPane';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -118,7 +119,7 @@ import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayNam
 import { imageFileExtension, noteFolderForPath, parentDirectoryOf } from '../common/NotePath';
 import { copyPlainText } from '../common/Clipboard';
 import { staleSaveNoticeKey, tableGridCellFocusId } from '../common/WorkspaceKeys';
-import { imageToolbarItemWidth, paneEmptyPunctHang } from '../common/WorkspaceUi';
+import { imageToolbarItemWidth } from '../common/WorkspaceUi';
 import { shareLayoutWidthVp } from '../common/ShareLayout';
 import { recordArea } from '../common/PopupGeometry';
 import { waitForPreviewReady } from '../common/PreviewReady';
@@ -11585,165 +11586,25 @@ struct Index {
   }
 
   @Builder
-  EmptyPaneAction(pane: string, focusId: string) {
-    Row({ space: Space.s2 }) {
-      Icon('plus', Space.s4, $r('app.color.on_brand'))
-      Text('新建笔记')
-        .fontSize(FontSize.body2)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.on_brand'))
-    }
-    .height(Size.touch)
-    .padding({ left: Space.s6, right: Space.s6 })
-    .borderRadius(Radius.full)
-    .backgroundColor($r('app.color.brand'))
-    .focusable(true)
-    .id(focusId)
-    .onAppear((): void => {
-      if (focusId.length > 0) {
-        this.consumeEmptyPaneFocus(pane, focusId);
-      }
-    })
-    .onClick((): void => {
-      this.setActivePane(pane, true);
-      this.openCreateNoteDialog('', pane);
-    })
-    .accessibilityText('新建笔记')
-  }
-
-  @Builder
-  EmptyPaneRecentNote(pane: string, path: string) {
-    Row({ space: Space.s3 }) {
-      Icon('note', Space.s5, $r('app.color.text_tertiary'))
-      Column({ space: Space.s1 }) {
-        Text(noteDisplayNameOfPath(path))
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(noteFolderForPath(path) +
-          (path === (pane === 'right' ? this.currentFilePath : this.rightFilePath)
-            ? ' · 另一栏已打开' : ''))
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .height(Size.paneEmptyRecentRowH)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .borderRadius(Radius.control)
-    .focusable(true)
-    .onClick((): void => { this.onSelectFile(path, pane, true); })
-    .accessibilityText(noteDisplayNameOfPath(path) + '，' + noteFolderForPath(path) +
-      (path === (pane === 'right' ? this.currentFilePath : this.rightFilePath)
-        ? '，另一栏已打开' : ''))
-  }
-
-  @Builder
   EmptyPane(pane: string) {
-    Scroll() {
-      Column() {
-        Column({ space: Space.s3 }) {
-          Text('曜石笔记')
-            .fontSize(FontSize.caption)
-            .letterSpacing(Size.paneEmptyBrandTracking)
-            .offset({ x: Size.paneEmptyBrandTracking / 2 })
-            .fontColor($r('app.color.text_tertiary'))
-          Text() {
-            Span(this.currentVaultNoteCount === 0 ? '空白，是最好的开始' : '把空间，留给思考')
-            Span('。').letterSpacing(paneEmptyPunctHang(this.paneEmptyTitleSize(pane)))
-          }
-            .fontSize(this.paneEmptyTitleSize(pane))
-            .fontWeight(Size.paneEmptyTitleWeight)
-            .fontColor($r('app.color.text_primary'))
-            .textAlign(TextAlign.Center)
-            .width('100%')
-          if (this.currentVaultNoteCount === 0) {
-            Text() {
-              Span('这个库还没有笔记。新建第一篇，开始写作')
-              Span('。').letterSpacing(paneEmptyPunctHang(FontSize.body2))
-            }
-              .fontSize(FontSize.body2)
-              .fontColor($r('app.color.text_secondary'))
-              .textAlign(TextAlign.Center)
-          } else {
-            Text() {
-              Span(this.isSingleScreenLayout()
-                ? '从文件列表选一篇笔记，或新建一篇' : '从文件列表选一篇，或拖到这一栏打开')
-              Span('。').letterSpacing(paneEmptyPunctHang(FontSize.body2))
-            }
-              .fontSize(FontSize.body2)
-              .fontColor($r('app.color.text_secondary'))
-              .textAlign(TextAlign.Center)
-          }
-          if (this.currentVaultNoteCount === 0) {
-            this.EmptyPaneAction(pane, 'pane-empty-new-' + pane)
-          } else {
-            this.EmptyPaneAction(pane, 'pane-empty-new-' + pane)
-            if (this.paneLastClosedPath(pane).length > 0) {
-              Row({ space: Space.s2 }) {
-                Icon('restore', Space.s4, $r('app.color.text_tertiary'))
-                Text('重新打开「' + noteDisplayNameOfPath(this.paneLastClosedPath(pane)) + '」')
-                  .fontSize(FontSize.body2)
-                  .fontColor($r('app.color.text_secondary'))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .width('100%')
-              .height(Size.touch)
-              .padding({ left: Space.s4, right: Space.s4 })
-              .focusable(true)
-              .id('pane-empty-reopen-' + pane)
-              .onAppear((): void => {
-                this.consumeEmptyPaneFocus(pane, 'pane-empty-reopen-' + pane);
-              })
-              .onClick((): void => { this.onSelectFile(this.paneLastClosedPath(pane), pane, true); })
-              .accessibilityText('重新打开「' + noteDisplayNameOfPath(this.paneLastClosedPath(pane)) + '」')
-            }
-          }
-          if (this.currentVaultNoteCount > 0 && this.paneRecentPaths(pane).length > 0) {
-            Column({ space: Space.s1 }) {
-              Text('最近打开')
-                .fontSize(FontSize.caption)
-                .fontColor($r('app.color.text_tertiary'))
-                .width('100%')
-                .padding({ left: Space.s3, bottom: Space.s1 })
-              ForEach(this.paneRecentPaths(pane), (path: string): void => {
-                this.EmptyPaneRecentNote(pane, path)
-              }, (path: string): string => path)
-            }
-            .width('100%')
-            .margin({ top: Space.s3 })
-            .accessibilityGroup(true)
-            .accessibilityText('最近打开')
-          }
-        }
-        .width('100%')
-        .constraintSize({ maxWidth: Size.paneEmptyMaxW })
-        .alignItems(HorizontalAlign.Center)
-        .accessibilityGroup(true)
-        .accessibilityText((pane === 'right' ? '右栏' : '左栏') +
-          (this.activePane === pane ? '已选择' : '未选择') + '，未打开笔记')
-      }
-      .width('100%')
-      .alignItems(HorizontalAlign.Center)
-      .padding({
-        left: Space.s4,
-        right: Space.s4,
-        top: Math.min(this.windowHeightVp * Size.paneEmptyTopRatio, Size.paneEmptyTopMax),
-        bottom: Space.s8
-      })
-    }
-    .width('100%')
-    .height('100%')
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring)
-    .backgroundColor($r('app.color.bg_card'))
-    .onClick((): void => { this.setActivePane(pane, true); })
+    WorkspaceEmptyPane({
+      pane: pane,
+      noteCount: this.currentVaultNoteCount,
+      singleScreen: this.isSingleScreenLayout(),
+      titleSize: this.paneEmptyTitleSize(pane),
+      topInset: Math.min(this.windowHeightVp * Size.paneEmptyTopRatio, Size.paneEmptyTopMax),
+      active: this.activePane === pane,
+      lastClosedPath: this.paneLastClosedPath(pane),
+      recentPaths: this.paneRecentPaths(pane),
+      otherPanePath: pane === 'right' ? this.currentFilePath : this.rightFilePath,
+      onActivate: (): void => { this.setActivePane(pane, true); },
+      onNewNote: (): void => {
+        this.setActivePane(pane, true);
+        this.openCreateNoteDialog('', pane);
+      },
+      onOpenPath: (path: string): void => { this.onSelectFile(path, pane, true); },
+      onFocusRequest: (focusId: string): void => { this.consumeEmptyPaneFocus(pane, focusId); }
+    })
   }
 
   /** 57.7：导航条避让高度（vp）；布局区不进安全区（AE4），固定内容压条带靠 offset。 */

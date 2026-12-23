@@ -7,6 +7,8 @@ import { readSourceFile } from './lib/source.mjs';
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const emptyPaneSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url));
 
 function extract(startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -59,12 +61,15 @@ test('selecting an empty pane keeps it empty and file-list selection opens in th
 });
 
 test('native empty-pane and right-pane taps preserve empty state and the sidebar follows active pane', () => {
-  const emptyPane = extract('  EmptyPane(pane: string) {', '\n  /** 57.7：导航条避让高度');
+  const emptyPaneAdapter = extract('  EmptyPane(pane: string) {', '\n  /** 57.7：导航条避让高度');
   const rightPane = extract('  RightWorkspacePane() {', '\n  @Builder\n  EditorPane(');
   const navigation = extract('  NoteNavigation(asDrawer: boolean) {', '\n  @Builder\n  LeftWorkspacePane(');
 
-  assert.match(emptyPane, /\.onClick\(\(\): void => \{ this\.setActivePane\(pane, true\); \}\)/);
-  assert.match(emptyPane, /this\.activePane === pane \? '已选择' : '未选择'/);
+  assert.match(emptyPaneAdapter, /WorkspaceEmptyPane\(\{/);
+  assert.match(emptyPaneAdapter, /active: this\.activePane === pane,/);
+  assert.match(emptyPaneAdapter, /onActivate: \(\): void => \{ this\.setActivePane\(pane, true\); \},/);
+  assert.match(emptyPaneSource, /\.onClick\(\(\): void => \{ this\.onActivate\(\); \}\)/);
+  assert.match(emptyPaneSource, /this\.active \? '已选择' : '未选择'/);
   assert.match(rightPane, /this\.rightFilePath\.length === 0 && this\.activePane === 'right'/);
   assert.match(rightPane, /\.height\(Size\.paneSelectionIndicator\)[\s\S]*?\.backgroundColor\(\$r\('app\.color\.brand'\)\)/);
   assert.match(rightPane, /\.onClick\(\(\): void => \{ this\.setActivePane\('right', true\); \}\)/);

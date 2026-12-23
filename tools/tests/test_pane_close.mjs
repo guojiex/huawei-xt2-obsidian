@@ -7,6 +7,8 @@ import { readSourceFile } from './lib/source.mjs';
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const emptyPaneSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url));
 const tokens = readSourceFile(new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
 const start = source.indexOf('  private async closePaneNote(paneName: string): Promise<void> {');
 const end = source.indexOf('\n  private focusEmptyPane(', start);
@@ -410,23 +412,24 @@ test('a requestFocus miss (150003) no longer crashes the close flow', () => {
   assert.doesNotThrow(() => deferredThrow.app.consumeEmptyPaneFocus('right', 'pane-empty-reopen-right'));
 });
 
-test('focusEmptyPane is event-driven and both empty-pane rows carry the onAppear hook', () => {
+test('focusEmptyPane is event-driven and both empty-pane rows route focus through the Index hook', () => {
   // 不再依赖 setTimeout 时序猜测（L-19 结论2 / L-20）
   assert.doesNotMatch(focusMethod, /setTimeout/);
   assert.match(focusMethod, /getAttachedFrameNodeById\(focusId\)/);
   assert.match(source, /private pendingEmptyPaneFocus: string = '';/);
+  assert.match(source, /onFocusRequest: \(focusId: string\): void => \{ this\.consumeEmptyPaneFocus\(pane, focusId\); \}/);
 
-  // reopen 行：id 之后挂 onAppear 消费待聚焦
-  const reopenStart = source.indexOf("              .id('pane-empty-reopen-' + pane)");
+  // reopen 行：id 之后挂 onAppear，把焦点请求交给父组件消费待聚焦
+  const reopenStart = emptyPaneSource.indexOf(".id('pane-empty-reopen-' + this.pane)");
   assert.ok(reopenStart >= 0, 'could not find the reopen row');
-  const reopenRow = source.slice(reopenStart, reopenStart + 400);
-  assert.match(reopenRow, /\.onAppear\(\(\): void => \{\s*this\.consumeEmptyPaneFocus\(pane, 'pane-empty-reopen-' \+ pane\);\s*\}\)/);
+  const reopenRow = emptyPaneSource.slice(reopenStart - 24, reopenStart + 400);
+  assert.match(reopenRow, /\.onAppear\(\(\): void => \{\s*this\.onFocusRequest\('pane-empty-reopen-' \+ this\.pane\);\s*\}\)/);
 
-  // EmptyPaneAction 构建器：带 focusId 的动作挂树时消费待聚焦，无 id 的动作不参与
-  const actionStart = source.indexOf('  EmptyPaneAction(pane: string, focusId: string');
-  const actionEnd = source.indexOf('\n  @Builder', actionStart);
+  // EmptyPaneAction 构建器：带 focusId 的动作挂树时上抛焦点请求，无 id 的动作不参与
+  const actionStart = emptyPaneSource.indexOf('  EmptyPaneAction(focusId: string)');
+  const actionEnd = emptyPaneSource.indexOf('\n  @Builder', actionStart);
   assert.ok(actionStart >= 0 && actionEnd > actionStart, 'could not find EmptyPaneAction builder');
-  const actionBuilder = source.slice(actionStart, actionEnd);
+  const actionBuilder = emptyPaneSource.slice(actionStart, actionEnd);
   assert.match(actionBuilder, /focusId\.length > 0/);
-  assert.match(actionBuilder, /this\.consumeEmptyPaneFocus\(pane, focusId\)/);
+  assert.match(actionBuilder, /this\.onFocusRequest\(focusId\)/);
 });
