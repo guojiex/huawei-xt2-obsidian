@@ -34,6 +34,7 @@ import { BUILTIN_AGENT_PROMPT } from '../model/AgentDefaults';
 import { AgentSession, AgentSkillDefault } from '../model/AgentModels';
 import { VaultEntry } from '../model/Vault';
 import {
+  filterRecentErrors,
   formatRecentError,
   formatRecentErrorsForCopy,
   RecentErrorRecord,
@@ -1511,7 +1512,7 @@ export struct SettingsView {
   @Builder
   RecentErrorSection() {
     Column({ space: Space.s2 }) {
-      Text('最近错误')
+      Text(`最近错误（仅显示最近 ${RecentErrorStore.VISIBLE_DAYS} 天）`)
         .fontSize(FontSize.body2)
         .fontColor($r('app.color.text_tertiary'))
         .width('100%')
@@ -1521,7 +1522,7 @@ export struct SettingsView {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
       } else if (this.recentErrors.length === 0) {
-        Text('暂无错误记录')
+        Text(`暂无最近 ${RecentErrorStore.VISIBLE_DAYS} 天内的错误记录`)
           .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
@@ -1557,7 +1558,7 @@ export struct SettingsView {
     }
     const records: RecentErrorRecord[] | null = this.recentErrorStore.load();
     this.recentErrorsAvailable = this.recentErrorStore.isAvailable() && records !== null;
-    this.recentErrors = records ?? [];
+    this.recentErrors = filterRecentErrors(records ?? [], Date.now());
   }
 
   private recordClipboardFailure(phase: 'build_commit_copy' | 'recent_errors_copy'): void {

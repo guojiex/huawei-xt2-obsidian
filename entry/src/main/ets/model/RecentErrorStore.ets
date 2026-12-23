@@ -59,6 +59,8 @@ const NEXT_STEP_VALUES: string[] = [
 
 export class RecentErrorStore {
   static readonly LIMIT: number = 20;
+  /** 诊断信息「最近错误」的展示 / 复制时间窗（天），滚动计时，不按自然日取整。 */
+  static readonly VISIBLE_DAYS: number = 7;
   static readonly MAX_SERIALIZED_LENGTH: number = 8192;
   static readonly MAX_MESSAGE_LENGTH: number = 300;
   static readonly UNKNOWN_CODE: number = -1;
@@ -231,6 +233,20 @@ export function formatRecentErrorsForCopy(records: RecentErrorRecord[]): string 
     lines.push(formatRecentError(records[i]));
   }
   return lines.join('\n\n');
+}
+
+/** 只挑出最近 VISIBLE_DAYS 天（含两端、排除未来时间）内的记录；不修改入参，也不写存储。 */
+export function filterRecentErrors(records: RecentErrorRecord[], now: number): RecentErrorRecord[] {
+  const windowMs: number = RecentErrorStore.VISIBLE_DAYS * 24 * 60 * 60 * 1000;
+  const cutoff: number = now - windowMs;
+  const recent: RecentErrorRecord[] = [];
+  for (let i: number = 0; i < records.length && i < RecentErrorStore.LIMIT; i++) {
+    const record: RecentErrorRecord = records[i];
+    if (record.timestamp >= cutoff && record.timestamp <= now) {
+      recent.push(record);
+    }
+  }
+  return recent;
 }
 
 export function formatRecentErrorFeedback(operation: RecentErrorOperation, phase: RecentErrorPhase,

@@ -14,6 +14,7 @@ ${storeSource
   .replace(/^export /gm, '')}
 module.exports = {
   RecentErrorStore,
+  filterRecentErrors,
   formatRecentError,
   formatRecentErrorFeedback,
   formatRecentErrorsForCopy,
@@ -26,6 +27,7 @@ const mod = { exports: {} };
 new Function('module', 'exports', harnessCode)(mod, mod.exports);
 const {
   RecentErrorStore,
+  filterRecentErrors,
   formatRecentError,
   formatRecentErrorFeedback,
   formatRecentErrorsForCopy,
@@ -56,6 +58,71 @@ function makeStore(values) {
   };
   return new RecentErrorStore({}, preferences);
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function recordAt(timestamp, phase = 'build_commit_copy') {
+  return {
+    timestamp,
+    operation: 'settings',
+    phase,
+    category: 'clipboard_failure',
+    outcome: 'not_completed',
+    nextStep: 'retry'
+  };
+}
+
+test('shows only records inside the rolling seven-day window, inclusive at both ends', () => {
+  assert.equal(RecentErrorStore.VISIBLE_DAYS, 7);
+  const now = 1800000000000;
+  const records = [
+    recordAt(now + 1),
+    recordAt(now),
+    recordAt(now - 3 * DAY_MS),
+    recordAt(now - 7 * DAY_MS),
+    recordAt(now - 7 * DAY_MS - 1)
+  ];
+  const filtered = filterRecentErrors(records, now);
+  assert.deepEqual(filtered.map((record) => record.timestamp), [
+    now,
+    now - 3 * DAY_MS,
+    now - 7 * DAY_MS
+  ]);
+  assert.equal(records.length, 5);
+  assert.equal(filtered[1], records[2]);
+});
+
+test('recent-error filtering keeps order and the existing twenty-record cap', () => {
+  const now = 1800000000000;
+  const records = [];
+  for (let i = 0; i < RecentErrorStore.LIMIT + 5; i++) {
+    records.push(recordAt(now - i * 1000));
+  }
+  const filtered = filterRecentErrors(records, now);
+  assert.equal(filtered.length, RecentErrorStore.LIMIT);
+  assert.equal(filtered[0], records[0]);
+  assert.equal(filtered[filtered.length - 1], records[RecentErrorStore.LIMIT - 1]);
+});
+
+test('old errors stay persisted but are hidden while a new error still appears', () => {
+  const values = new Map();
+  const now = Date.now();
+  const oldRecord = recordAt(now - 30 * DAY_MS);
+  values.set('latest', JSON.stringify({ schemaVersion: 1, records: [oldRecord] }));
+  const store = makeStore(values);
+  assert.equal(store.load().length, 1);
+
+  assert.equal(store.recordFailure(
+    'settings', 'recent_errors_copy', 'clipboard_failure', 'not_completed', 'retry'
+  ), true);
+  const records = store.load();
+  assert.equal(records.length, 2);
+  assert.deepEqual(filterRecentErrors(records, Date.now()).map((record) => record.phase), [
+    'recent_errors_copy'
+  ]);
+  assert.ok(values.get('latest').includes(String(now - 30 * DAY_MS)));
+  assert.ok(values.get('latest').includes('build_commit_copy'));
+});
 
 test('persists fixed diagnostics across store recreation', () => {
   const values = new Map();
@@ -286,10 +353,46 @@ function injectedExceptionValue(secrets) {
 test('settings displays and copies the same formatted recent records', () => {
   assert.match(settingsSource, /Text\(formatRecentError\(record\)\)/);
   assert.match(settingsSource, /formatRecentErrorsForCopy\(this\.recentErrors\)/);
-  assert.match(settingsSource, /Text\('暂无错误记录'\)/);
+  assert.ok(settingsSource.includes('Text(`最近错误（仅显示最近 ${RecentErrorStore.VISIBLE_DAYS} 天）`)'));
+  assert.ok(settingsSource.includes('Text(`暂无最近 ${RecentErrorStore.VISIBLE_DAYS} 天内的错误记录`)'));
+  assert.ok(settingsSource.includes('filterRecentErrors(records ?? [], Date.now())'));
   assert.match(settingsSource, /最近错误记录暂不可用/);
   assert.match(settingsSource, /已复制最近错误记录/);
   assert.match(settingsSource, /RecentErrorSection\(\)/);
+});
+
+test('settings refresh drops old records from display and copy without clearing the store', async () => {
+  assert.equal(typeof filterRecentErrors, 'function');
+  const now = Date.now();
+  const oldRecord = recordAt(now - 30 * DAY_MS);
+  const recentRecord = recordAt(now - 60 * 1000, 'recent_errors_copy');
+  const loaded = [recentRecord, oldRecord];
+  const settingsModule = { exports: {} };
+  let copied = null;
+  vm.runInContext(settingsMethodsCode, vm.createContext({
+    module: settingsModule,
+    exports: settingsModule.exports,
+    filterRecentErrors,
+    formatRecentErrorsForCopy,
+    formatRecentError,
+    copyPlainText: async (content) => { copied = content; },
+    promptAction: { showToast() {} }
+  }));
+  const page = new settingsModule.exports();
+  page.recentErrorStore = {
+    recordFailure() { return true; },
+    isAvailable() { return true; },
+    load() { return loaded; }
+  };
+
+  page.refreshRecentErrors();
+
+  assert.equal(page.recentErrors.length, 1);
+  assert.equal(page.recentErrors[0].phase, 'recent_errors_copy');
+  assert.equal(loaded.length, 2);
+  await page.copyRecentErrors();
+  assert.ok(copied.includes('复制错误记录'));
+  assert.ok(!copied.includes('复制构建提交号'));
 });
 
 test('recent-error clipboard failure stores only a fixed diagnostic and shows safe feedback', async () => {
@@ -305,6 +408,7 @@ test('recent-error clipboard failure stores only a fixed diagnostic and shows sa
   vm.runInContext(settingsMethodsCode, vm.createContext({
     module: settingsModule,
     exports: settingsModule.exports,
+    filterRecentErrors,
     formatRecentErrorsForCopy,
     formatRecentError,
     copyPlainText: async (_content, _successMessage, failureMessage, onFailure) => {
