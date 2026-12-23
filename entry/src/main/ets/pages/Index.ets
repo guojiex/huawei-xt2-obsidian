@@ -65,6 +65,7 @@ import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
 import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
 import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
 import { WorkspaceStatusBar } from '../components/WorkspaceStatusBar';
+import { WorkspaceUndoBar } from '../components/WorkspaceUndoBar';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -10866,7 +10867,13 @@ struct Index {
               this.StatsPane()
             }
             if (this.undoVisible) {
-              this.UndoBar()
+              WorkspaceUndoBar({
+                message: this.undoMsg,
+                tableUndoAvailable: this.tableEditUndoState !== null,
+                trashUndoAvailable: this.undoSnap !== null,
+                onUndoTableEdit: (): void => { void this.undoTableEdit(); },
+                onUndoTrashRestore: (): void => { void this.undoTrashRestore(); }
+              })
             }
           }
           .layoutWeight(1)
@@ -11930,7 +11937,13 @@ struct Index {
       }
 
       if (this.undoVisible && this.immersivePane.length === 0) {
-        this.UndoBar()
+        WorkspaceUndoBar({
+          message: this.undoMsg,
+          tableUndoAvailable: this.tableEditUndoState !== null,
+          trashUndoAvailable: this.undoSnap !== null,
+          onUndoTableEdit: (): void => { void this.undoTableEdit(); },
+          onUndoTrashRestore: (): void => { void this.undoTrashRestore(); }
+        })
       }
 
       // v2.34 34.3/34.4：沉浸阅读浮层（提示胶囊 + 轻点出现的浮动工具）。
@@ -12180,47 +12193,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-  }
-
-  /**
-   * 撤销条（1.7，照原型 .undo-bar / HdsSnackBar 观感）：
-   * 深底 snack_bg + snack_text 文案 + snack_action 色「撤销」按钮，圆角 --r-snack。
-   * 快照为 null 时只显示文案不显示按钮（纯提示条，原型 showToast 无 undoFn 分支）。
-   */
-  @Builder
-  UndoBar() {
-    Row({ space: Space.s4 }) {
-      Text(this.undoMsg)
-        .fontSize(FontSize.body2)
-        .fontColor($r('app.color.snack_text'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
-      if (this.tableEditUndoState !== null) {
-        Text('撤销')
-          .fontSize(FontSize.body2)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.snack_action'))
-          .onClick((): void => {
-            void this.undoTableEdit();
-          })
-      } else if (this.undoSnap !== null) {
-        Text('撤销')
-          .fontSize(FontSize.body2)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.snack_action'))
-          .onClick(() => {
-            void this.undoTrashRestore();
-          })
-      }
-    }
-    .constraintSize({ maxWidth: '86%' })
-    .padding({ left: Space.s4, right: Space.s4, top: Space.s3, bottom: Space.s3 })
-    .borderRadius(Radius.snack)
-    .backgroundColor($r('app.color.snack_bg'))
-    // 原型 --elev-3 的单层近似（与 VaultMenu 同款）
-    .shadow({ radius: 30, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 10 })
-    .margin({ bottom: Space.s6 })
   }
 
   /**
