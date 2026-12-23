@@ -101,6 +101,10 @@ export struct VaultSidebar {
   @Prop statsChipId: string = 'vault-stats-streak-chip';
   /** 打开当前库快切与全文搜索。 */
   onOpenSearch: () => void = () => {};
+  /** v2.74：全库待办入口的当前库未完成数；-1 = 尚未扫描 / 未知（不显示数字）。 */
+  @Prop todoCount: number = -1;
+  /** v2.74：打开当前库「全库待办」独立页。 */
+  onOpenTodo: () => void = () => {};
   /** 统一导入库入口：本地目录或 Git 仓库。 */
   onImportVault: () => void = () => {};
   /**
@@ -637,6 +641,49 @@ export struct VaultSidebar {
           .accessibilityText('搜索笔记')
           .accessibilityTextHint(this.currentVaultId.length > 0
             ? '打开当前知识库快切与全文搜索' : '暂无知识库')
+
+          // v2.74：全库待办入口。独立页不是第四个侧栏页签：文件 / 标签 / 章节三页签保持原样。
+          Row({ space: Space.s2 }) {
+            Icon('task', Size.treeIcon, $r('app.color.text_tertiary'))
+            Text('待办')
+              .fontSize(FontSize.body2)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (this.todoCount >= 0) {
+              Text(this.todoCount.toString())
+                .fontSize(FontSize.caption)
+                .fontWeight(Weight.medium)
+                .fontColor($r('app.color.text_secondary'))
+                .textAlign(TextAlign.Center)
+                .padding({
+                  left: Space.s2,
+                  right: Space.s2,
+                  top: Space.s1,
+                  bottom: Space.s1
+                })
+                .borderRadius(Radius.full)
+                .backgroundColor($r('app.color.bg_secondary'))
+                .accessibilityText(this.todoCount.toString() + ' 项未完成')
+            }
+          }
+          .width('100%')
+          .height(Size.touch)
+          .padding({ left: Space.s3, right: Space.s3 })
+          .margin({ bottom: Space.s2 })
+          .borderRadius(Radius.control)
+          .backgroundColor($r('app.color.bg_card'))
+          .border({ width: 1, color: $r('app.color.line') })
+          .focusable(true)
+          .enabled(this.currentVaultId.length > 0)
+          .opacity(this.currentVaultId.length > 0 ? 1 : 0.45)
+          .id('vault-sidebar-todo')
+          .onClick((): void => { this.onOpenTodo(); })
+          .accessibilityText('待办' + (this.todoCount >= 0
+            ? '，' + this.todoCount.toString() + ' 项未完成' : ''))
+          .accessibilityTextHint(this.currentVaultId.length > 0
+            ? '打开当前知识库的全库待办' : '暂无知识库')
 
           // v2.64：三页签改为与「新建笔记 / 文件夹」同源的整宽胶囊分段。
           // 外层 48vp 可点热区 + 内层 40vp 视觉胶囊；文件操作独立成行，页签宽度不随 tab 跳动。

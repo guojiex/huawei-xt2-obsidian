@@ -49,6 +49,17 @@ import {
 import { scanVaultStatsFor } from '../model/VaultStatsFlow';
 import { VaultStatsPage } from '../components/VaultStatsPage';
 import { KnowledgeGraphPage } from '../components/KnowledgeGraphPage';
+import {
+  TodoTask,
+  TodoToggleResult,
+  locateTodoTaskOffset,
+  todoLineStartOffset,
+  todoLocalDate,
+  toggleTodoTaskInText
+} from '../model/TodoTasks';
+import { TodoScanOutcome } from '../model/TodoScanService';
+import { scanTodoFor } from '../model/TodoScanFlow';
+import { TodoPage } from '../components/TodoPage';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
 import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
@@ -493,6 +504,23 @@ struct Index {
   @State vaultStatsModel: VaultStatsModel = emptyStatsModel();
   @State vaultStatsScanning: boolean = true;
   @State vaultStatsFailed: boolean = false;
+  // ===== v2.74 全库待办：扫描结果、页面状态与侧栏计数（不落盘、不持久化） =====
+  @State todoTasks: TodoTask[] = [];
+  @State todoHasNotes: boolean = false;
+  @State todoLoading: boolean = false;
+  @State todoRefreshing: boolean = false;
+  @State todoFailedCount: number = 0;
+  @State todoScanFailed: boolean = false;
+  @State todoBusyTaskId: string = '';
+  @State todoErrorMessage: string = '';
+  @State todoNoticeMessage: string = '';
+  @State todoUpdatedLabel: string = '';
+  @State todoToday: string = '';
+  /** 侧栏入口的当前库未完成数；-1 = 尚未扫描 / 未知（不显示数字，不伪装成 0）。 */
+  @State todoCount: number = -1;
+  private todoScanGeneration: number = 0;
+  private todoCountGeneration: number = 0;
+  private todoCountTimer: number = -1;
   @State gitsyncReturnView: string = 'note';
   @State gitsyncEntryId: string = '';
   /**
@@ -2702,11 +2730,34 @@ struct Index {
   /** 从注册表刷新库列表与当前库（切库/新建/改名/删除后调用） */
   private refreshFromRegistry(): void {
     const reg: VaultRegistry = VaultRegistry.get();
+    const previousVaultId: string = this.currentVaultId;
     this.vaults = reg.list();
     if (this.currentVaultId !== reg.currentId()) {
       this.resetSaveFeedback();
     }
     this.currentVaultId = reg.currentId();
+    if (previousVaultId !== this.currentVaultId) {
+      // v2.74：库切换 = 换数据域。作废旧库的扫描 / 计数回包，待办页若开着立刻按新库重扫。
+      this.todoScanGeneration++;
+      this.todoCountGeneration++;
+      this.todoTasks = [];
+      this.todoHasNotes = false;
+      this.todoFailedCount = 0;
+      this.todoScanFailed = false;
+      this.todoLoading = false;
+      this.todoRefreshing = false;
+      this.todoBusyTaskId = '';
+      this.todoUpdatedLabel = '';
+      this.todoErrorMessage = '';
+      this.todoNoticeMessage = '';
+      this.todoCount = -1;
+      if (this.topView === 'todo') {
+        this.todoToday = todoLocalDate(Date.now());
+        void this.scanTodo(this.currentVaultId, false);
+      } else {
+        this.scheduleTodoCountRefresh(1200);
+      }
+    }
     this.refreshCurrentVaultNoteCount();
     void this.refreshGitAheadCommitCount();
     // v2.11：启动 / 切库 / 库列表变化时重载标签页签数据（211.3 改稿二）。
@@ -2786,6 +2837,8 @@ struct Index {
     this.refreshTagRows();
     void this.refreshBacklinks();
     void this.refreshActiveChaptersFromBridge();
+    // v2.74：新建 / 删除 / 改名 / 移动 / 拉取后，侧栏「待办」未完成数延迟对齐当前库。
+    this.scheduleTodoCountRefresh(500);
   }
 
   private startExternalVaultPolling(): void {
@@ -3460,6 +3513,8 @@ struct Index {
       this.returnFromCloudSync();
     } else if (this.topView === 'graph') {
       this.returnFromGraph();
+    } else if (this.topView === 'todo') {
+      this.returnFromTodo();
     } else {
       this.topView = 'note';
     }
@@ -3593,6 +3648,393 @@ struct Index {
     this.releaseGraphSystemBars();
     this.topView = this.graphReturnView;
     this.scheduleWorkspaceSessionSave();
+  }
+
+  // ===== v2.74 全库待办：入口、扫描、写回与回原文定位 =====
+
+  /**
+   * 打开「全库待办」独立页（topView 切换，与统计 / 图谱页同范式；页面自绘页头与返回）。
+   * 进入前冲刷简单模式预览回写与未落盘编辑：扫描读到的必须是最新笔记内容。
+   */
+  private async openTodoPage(): Promise<void> {
+    if (this.topView !== 'note') {
+      return;
+    }
+    if (this.experienceMode === 'simple') {
+      const syncFailure: string = await this.flushSimplePreviewChanges();
+      if (syncFailure.length > 0) {
+        promptAction.showToast({ message: '简单模式的正文尚未同步：' + syncFailure + '，待办未打开' });
+        return;
+      }
+    }
+    if (!await this.flushWorkspaceSaves()) {
+      promptAction.showToast({ message: '笔记状态尚未就绪，待办未打开' });
+      return;
+    }
+    this.moreMenuOpen = false;
+    this.todoBusyTaskId = '';
+    this.clearTodoFeedback();
+    this.todoTasks = [];
+    this.todoHasNotes = false;
+    this.todoFailedCount = 0;
+    this.todoScanFailed = false;
+    this.todoLoading = true;
+    this.todoRefreshing = false;
+    this.todoUpdatedLabel = '';
+    this.todoToday = todoLocalDate(Date.now());
+    this.topView = 'todo';
+    this.scheduleWorkspaceSessionSave();
+    await this.scanTodo(this.currentVaultId, false);
+  }
+
+  /** v2.74：退出全库待办页，回到之前的笔记；作废在途扫描回包。 */
+  private returnFromTodo(): void {
+    this.todoScanGeneration++;
+    this.todoLoading = false;
+    this.todoRefreshing = false;
+    this.todoBusyTaskId = '';
+    this.clearTodoFeedback();
+    this.topView = 'note';
+    this.scheduleWorkspaceSessionSave();
+    this.scheduleTodoCountRefresh(0);
+  }
+
+  /**
+   * 扫描当前库未完成任务并回填页面状态。
+   * 过期 / 跨库结果按 currentVaultId + 代次丢弃；不把旧库或旧代次的结果显示到当前域。
+   * keepList=true 的「刷新」保留旧清单可读（todoRefreshing）；首读走骨架（todoLoading）。
+   */
+  private async scanTodo(vaultId: string, keepList: boolean): Promise<void> {
+    const generation: number = ++this.todoScanGeneration;
+    if (this.topView === 'todo' && vaultId === this.currentVaultId) {
+      if (keepList && this.todoUpdatedLabel.length > 0) {
+        this.todoRefreshing = true;
+      } else {
+        this.todoLoading = true;
+      }
+    }
+    const outcome: TodoScanOutcome = await scanTodoFor(VaultRegistry.get(), vaultId);
+    if (generation !== this.todoScanGeneration || vaultId !== this.currentVaultId) {
+      return;
+    }
+    this.todoLoading = false;
+    this.todoRefreshing = false;
+    if (outcome.failed) {
+      this.todoScanFailed = true;
+      this.todoTasks = [];
+      this.todoHasNotes = false;
+      this.todoFailedCount = 0;
+      this.todoCount = -1;
+      if (this.topView === 'todo') {
+        this.todoUpdatedLabel = '';
+      }
+      return;
+    }
+    this.todoScanFailed = false;
+    this.todoTasks = outcome.tasks;
+    this.todoHasNotes = outcome.totalNotes > 0;
+    this.todoFailedCount = outcome.failedCount;
+    this.todoCount = outcome.tasks.length;
+    if (this.topView === 'todo') {
+      this.todoUpdatedLabel = '更新于 ' + this.todoClockLabel(Date.now());
+    }
+  }
+
+  /** 待办页刷新 / 重试读取入口（刷新中与写回中防重入；保留旧清单）。 */
+  private async refreshTodoPage(): Promise<void> {
+    if (this.topView !== 'todo' || this.todoLoading || this.todoRefreshing ||
+      this.todoBusyTaskId.length > 0) {
+      return;
+    }
+    this.clearTodoFeedback();
+    this.todoToday = todoLocalDate(Date.now());
+    await this.scanTodo(this.currentVaultId, true);
+  }
+
+  /** 进入待办页 / 切换库时清空上一次的写回提示。 */
+  private clearTodoFeedback(): void {
+    this.todoErrorMessage = '';
+    this.todoNoticeMessage = '';
+  }
+
+  private todoShortText(text: string): string {
+    const limit: number = 24;
+    return text.length > limit ? text.substring(0, limit) + '…' : text;
+  }
+
+  private todoClockLabel(nowMs: number): string {
+    const date: Date = new Date(nowMs);
+    return date.getHours().toString().padStart(2, '0') + ':' +
+      date.getMinutes().toString().padStart(2, '0');
+  }
+
+  /** 最新正文 → 1-based 行号（仅用于预览滚动定位）。 */
+  private todoLineAtOffset(content: string, offset: number): number {
+    let line: number = 1;
+    const limit: number = Math.max(0, Math.min(offset, content.length));
+    for (let i: number = 0; i < limit; i++) {
+      if (content.charAt(i) === '\n') {
+        line++;
+      }
+    }
+    return line;
+  }
+
+  /**
+   * 侧栏「待办」入口的未完成数：延迟去抖后在后台扫当前库。
+   * 待办页打开时由页面自己的 scanTodo 负责（这里直接跳过，避免两套回包互相覆盖）。
+   */
+  private scheduleTodoCountRefresh(delayMs: number = 0): void {
+    if (this.todoCountTimer !== -1) {
+      clearTimeout(this.todoCountTimer);
+    }
+    this.todoCountTimer = setTimeout((): void => {
+      this.todoCountTimer = -1;
+      if (this.topView === 'todo') {
+        return;
+      }
+      void this.refreshTodoCount();
+    }, delayMs);
+  }
+
+  private async refreshTodoCount(): Promise<void> {
+    const vaultId: string = this.currentVaultId;
+    if (vaultId.length === 0) {
+      this.todoCount = -1;
+      return;
+    }
+    const generation: number = ++this.todoCountGeneration;
+    const outcome: TodoScanOutcome = await scanTodoFor(VaultRegistry.get(), vaultId);
+    if (generation !== this.todoCountGeneration || vaultId !== this.currentVaultId ||
+      this.topView === 'todo') {
+      return;
+    }
+    this.todoCount = outcome.failed ? -1 : outcome.tasks.length;
+  }
+
+  /** 笔记保存成功后的待办联动：待办页打开时重扫；否则空闲更新侧栏未完成数。 */
+  private onTodoSourceMayHaveChanged(): void {
+    if (this.topView === 'todo') {
+      void this.scanTodo(this.currentVaultId, true);
+    } else {
+      this.scheduleTodoCountRefresh(1800);
+    }
+  }
+
+  /**
+   * 74.3 / D4：从待办页勾选完成。
+   * 先取最新可信正文：来源笔记正被编辑器持有则用编辑器最新 buffer（含未保存编辑），否则读磁盘；
+   * 用纯逻辑只替换那一个 `[ ]` 标记，再经 NoteService.saveNote 的 expectedContent 前置校验
+   * 在既有写队列里落盘（AtomicFile + STALE 冲突保护）。成功后用既有 readAndPush /
+   * readRightAndPush 刷新打开中的编辑器与预览；失败不先改编辑器与列表（任务保持未完成），
+   * 显示原因并重扫列表。
+   */
+  private async toggleTodoFromPage(task: TodoTask): Promise<void> {
+    if (this.topView !== 'todo' || this.todoBusyTaskId.length > 0 || this.currentVaultId.length === 0) {
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const path: string = task.path;
+    this.clearTodoFeedback();
+    this.todoBusyTaskId = task.id;
+    const leftOpen: boolean = this.currentFilePath === path && this.leftSession !== null &&
+      this.leftSession.isFor(vaultId, path) && this.editorBridge.ready;
+    const rightOpen: boolean = this.rightFilePath === path && this.rightSession !== null &&
+      this.rightSession.isFor(vaultId, path) && this.rightEditorBridge.ready;
+    let latestText: string = '';
+    try {
+      if (leftOpen && rightOpen) {
+        latestText = (await this.sharedNoteEditor().getContentSnapshot()).text;
+      } else if (leftOpen) {
+        latestText = (await this.editorBridge.getContentSnapshot()).text;
+      } else if (rightOpen) {
+        latestText = (await this.rightEditorBridge.getContentSnapshot()).text;
+      }
+    } catch (_error) {
+      this.finishTodoToggleFailure('这一条没有改成已完成：未能读取打开中的笔记，未写入任何内容。请稍后重试。', vaultId);
+      return;
+    }
+    if (vaultId !== this.currentVaultId) {
+      this.todoBusyTaskId = '';
+      return;
+    }
+    if (!leftOpen && !rightOpen) {
+      const diskText: string | null = NoteService.tryReadNote(VaultRegistry.get(), vaultId, path);
+      if (diskText === null) {
+        this.finishTodoToggleFailure('这一条没有改成已完成：来源笔记读取失败，未写入任何内容。', vaultId);
+        return;
+      }
+      latestText = diskText;
+    }
+    const toggle: TodoToggleResult = toggleTodoTaskInText(latestText, task);
+    if (!toggle.applied) {
+      this.finishTodoToggleFailure('这一条没有改成已完成：原笔记内容已经变化，请刷新后再试。', vaultId);
+      return;
+    }
+    try {
+      await NoteService.saveNote(VaultRegistry.get(), vaultId, path, toggle.text, latestText);
+    } catch (error) {
+      const message: string = error instanceof Error ? error.message : '';
+      const conflict: boolean = message.indexOf('STALE_CONTENT') >= 0;
+      this.finishTodoToggleFailure(conflict
+        ? '这一条没有改成已完成：保存时发现原笔记刚刚有了新改动。为避免覆盖，你的勾选没有写入。'
+        : '这一条没有改成已完成：保存失败，原笔记未改动。请稍后重试。', vaultId);
+      return;
+    }
+    if (vaultId !== this.currentVaultId) {
+      this.todoBusyTaskId = '';
+      return;
+    }
+    // 保存成功：清理已落盘的恢复草稿、记一次自动历史快照，并刷新打开中的编辑器与预览。
+    await this.clearEditorDraftAfterSave(vaultId, path, toggle.text);
+    if (leftOpen || rightOpen) {
+      // 编辑器最新 buffer 已整段落盘（含本次勾选）：旧基线草稿被本次保存取代，
+      // 清掉它可避免随后重载编辑器时误报「恢复草稿无法安全应用」。
+      try {
+        await NoteDraftService.discardPath(VaultRegistry.get(), vaultId, path);
+      } catch (_error) {
+        // 草稿清理失败不阻断已成功的正式保存；下次打开仍走既有恢复流程。
+      }
+    }
+    void NoteHistoryService.saveSnapshot(VaultRegistry.get(), vaultId, path, toggle.text, 'auto')
+      .catch((error: BusinessError): void => {
+        hilog.warn(DOMAIN, TAG, '待办写回后自动历史留档失败 code=%{public}d', error.code);
+      });
+    this.todoBusyTaskId = '';
+    if (vaultId === this.currentVaultId) {
+      const leftHolds: boolean = this.currentFilePath === path;
+      const rightHolds: boolean = this.rightFilePath === path;
+      if (leftHolds) {
+        await this.readAndPush(path, false);
+      }
+      if (rightHolds) {
+        await this.readRightAndPush(path);
+      }
+    }
+    this.todoNoticeMessage = '已完成「' + this.todoShortText(task.text) + '」；只改了这一行，其余原文未动。';
+    if (this.topView === 'todo' && vaultId === this.currentVaultId) {
+      await this.scanTodo(vaultId, true);
+    } else {
+      this.scheduleTodoCountRefresh(0);
+    }
+  }
+
+  /** 写回失败统一收口：保持未完成（不先移出列表）、显示原因并重扫最新原文。 */
+  private finishTodoToggleFailure(message: string, vaultId: string): void {
+    this.todoBusyTaskId = '';
+    this.todoErrorMessage = message;
+    this.todoNoticeMessage = '';
+    if (vaultId === this.currentVaultId && this.topView === 'todo') {
+      void this.scanTodo(vaultId, true);
+    }
+  }
+
+  /** 等 onSelectFile 的异步加载收尾（打开请求归零且目标路径就位）；失败超时返回 false。 */
+  private async waitForTodoSourceOpen(pane: string, path: string, vaultId: string): Promise<boolean> {
+    for (let i: number = 0; i < 80; i++) {
+      if (this.currentVaultId !== vaultId || this.topView !== 'note') {
+        return false;
+      }
+      if (this.workspaceOpenRequests === 0 && this.paneFilePath(pane) === path) {
+        return true;
+      }
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout(resolve, 50);
+      });
+    }
+    return false;
+  }
+
+  /**
+   * 74.3 / D3：从待办条目回原文。复用既有打开 / 切栏链路（onSelectFile → loadFile / loadRightFile），
+   * 打开后以最新正文（打开中的编辑器 buffer 优先，否则磁盘）重新定位同文案任务并滚动到可见；
+   * 不选中任务文字、不改原文。内容已变 / 唯一性不明时只打开笔记并提示未定位。
+   */
+  private async openTodoTaskSource(task: TodoTask): Promise<void> {
+    if (this.topView !== 'todo' || this.currentVaultId.length === 0 || this.todoBusyTaskId.length > 0) {
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const path: string = task.path;
+    if (!NoteService.exists(VaultRegistry.get(), vaultId, path)) {
+      this.todoErrorMessage = '来源笔记已不在当前库，这条待办可能已经移动或删除。';
+      this.todoNoticeMessage = '';
+      await this.scanTodo(vaultId, true);
+      return;
+    }
+    let pane: string = 'left';
+    if (this.currentFilePath === path) {
+      pane = 'left';
+    } else if (this.rightFilePath === path) {
+      pane = 'right';
+    } else {
+      pane = this.experienceMode === 'simple'
+        ? this.simpleWorkspacePane() : (this.activePane === 'right' ? 'right' : 'left');
+    }
+    // 离开待办页：作废在途扫描回包、清理本页瞬时提示，回之前的笔记工作区。
+    this.todoScanGeneration++;
+    this.todoLoading = false;
+    this.todoRefreshing = false;
+    this.clearTodoFeedback();
+    this.topView = 'note';
+    this.scheduleWorkspaceSessionSave();
+    this.onSelectFile(path, pane, false);
+    const opened: boolean = await this.waitForTodoSourceOpen(pane, path, vaultId);
+    if (!opened) {
+      if (this.currentVaultId === vaultId && this.topView === 'note') {
+        promptAction.showToast({ message: '来源笔记未能打开，请稍后重试' });
+      }
+      return;
+    }
+    // 让出一帧，等编辑器 / 预览接收本次内容并完成首屏排版。
+    await new Promise<void>((resolve: () => void): void => {
+      setTimeout(resolve, 0);
+    });
+    if (this.currentVaultId !== vaultId || this.topView !== 'note') {
+      return;
+    }
+    const editor: EditorBridge = pane === 'right' ? this.rightEditorBridge : this.editorBridge;
+    let content: string = '';
+    let fromEditor: boolean = false;
+    if (editor.ready) {
+      try {
+        content = await editor.getContent();
+        fromEditor = true;
+      } catch (_error) {
+        fromEditor = false;
+      }
+    }
+    if (!fromEditor) {
+      const diskText: string | null = NoteService.tryReadNote(VaultRegistry.get(), vaultId, path);
+      if (diskText === null) {
+        promptAction.showToast({ message: '来源笔记读取失败，未能定位到这条待办' });
+        return;
+      }
+      content = diskText;
+    }
+    const offset: number = locateTodoTaskOffset(content, task);
+    if (offset < 0) {
+      promptAction.showToast({ message: '原文内容已变化，未能定位到这条待办' });
+      return;
+    }
+    const anchorLine: number = this.todoLineAtOffset(content, offset);
+    const lineStart: number = todoLineStartOffset(content, offset);
+    const simpleMode: boolean = this.experienceMode === 'simple';
+    const editorVisible: boolean = simpleMode ? false
+      : (pane === 'right' ? this.rightEditing : this.smMode === 'edit');
+    if (editorVisible) {
+      editor.scrollToOffset(lineStart);
+    } else {
+      const preview: PreviewBridge = pane === 'right' ? this.rightPreviewBridge : this.previewBridge;
+      const target: PreviewFollowAnchor = {
+        line: anchorLine,
+        lineProgress: 0,
+        viewportRatio: 0.4,
+        atStart: false,
+        atEnd: false
+      };
+      preview.scrollToSourceLine(target);
+    }
   }
 
   /** 34.6：知识图谱整页隐藏系统栏，深空表面内容色用 light；先回收旧票防重入。 */
@@ -4413,6 +4855,13 @@ struct Index {
       return;
     }
     void this.refreshGitAheadCommitCount();
+    if (this.topView === 'todo') {
+      // v2.74：从后台回到待办页时刷新，保留旧列表可读，过期回包仍按库 / 代次丢弃。
+      this.todoToday = todoLocalDate(Date.now());
+      void this.scanTodo(this.currentVaultId, true);
+    } else {
+      this.scheduleTodoCountRefresh(800);
+    }
   }
 
   /** 外部入口切换了当前库：落盘旧库编辑后按 switchVault 的恢复序列对齐本页状态。 */
@@ -7199,6 +7648,7 @@ struct Index {
       })) {
         this.showSaveFeedback();
       }
+      this.onTodoSourceMayHaveChanged();
       return true;
     } catch (error) {
       this.handleEditorSaveError(targetVaultId, targetPath, error);
@@ -7608,6 +8058,7 @@ struct Index {
       })) {
         this.showSaveFeedback();
       }
+      this.onTodoSourceMayHaveChanged();
       return true;
     } catch (error) {
       this.handleEditorSaveError(vaultId, path, error);
@@ -10383,6 +10834,16 @@ struct Index {
         .height('100%')
         // v2.26 AL-06/AL-07：if/else 增删组件，纯淡入淡出 + 弹簧，无平移/位移。
         .transition(Motion.fadeTransition)
+      } else if (this.topView === 'todo') {
+        // v2.74：全库待办独立页绕过 Appbar（页头含返回 / 库名 / 刷新，由 TodoPage 自绘并处理安全区）。
+        Column() {
+          this.TodoPane()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_page'))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .transition(Motion.fadeTransition)
       } else if (this.topView !== 'note') {
         Column() {
           this.Appbar()
@@ -11921,6 +12382,7 @@ struct Index {
       revealPath: this.revealPath,
       tagFilter: this.activeTagFilter,
       tagRows: this.tagRows,
+      todoCount: this.todoCount,
       onSwitchVault: (id: string): void => {
         this.switchVaultFromNavigation(id);
       },
@@ -11931,6 +12393,10 @@ struct Index {
       onOpenSearch: (): void => {
         this.closeNoteNavigation();
         this.openQuickSwitcher();
+      },
+      onOpenTodo: (): void => {
+        this.closeNoteNavigation();
+        void this.openTodoPage();
       },
       onImportVault: (): void => {
         void this.openImportVaultDialog('vault-switcher-trigger');
@@ -13055,6 +13521,34 @@ struct Index {
       onBack: (): void => {
         this.returnFromGraph();
       }
+    })
+      .width('100%')
+      .height('100%')
+  }
+
+  /** v2.74：全库待办独立页（自绘页头；扫描 / 写回 / 回原文由 Index 装配，组件纯渲染）。 */
+  @Builder
+  TodoPane() {
+    TodoPage({
+      vaultName: this.currentVaultName(),
+      tasks: this.todoTasks,
+      hasNotes: this.todoHasNotes,
+      loading: this.todoLoading,
+      refreshing: this.todoRefreshing,
+      failedCount: this.todoFailedCount,
+      scanFailed: this.todoScanFailed,
+      busyTaskId: this.todoBusyTaskId,
+      errorMessage: this.todoErrorMessage,
+      noticeMessage: this.todoNoticeMessage,
+      updatedLabel: this.todoUpdatedLabel,
+      today: this.todoToday,
+      singleScreen: this.isSingleScreenLayout(),
+      windowWidthVp: this.windowWidthVp,
+      onBack: (): void => { this.returnFromTodo(); },
+      onRefresh: (): void => { void this.refreshTodoPage(); },
+      onRetryFailed: (): void => { void this.refreshTodoPage(); },
+      onToggle: (task: TodoTask): void => { void this.toggleTodoFromPage(task); },
+      onOpenTask: (task: TodoTask): void => { void this.openTodoTaskSource(task); }
     })
       .width('100%')
       .height('100%')

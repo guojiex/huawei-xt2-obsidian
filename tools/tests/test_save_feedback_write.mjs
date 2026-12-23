@@ -120,7 +120,9 @@ function createHarness(options = {}) {
     },
     handleEditorSaveError() { calls.push('toast:保存失败'); },
     toastRegistryError(prefix) { calls.push(`toast:${prefix}`); },
-    refreshBacklinks() {}
+    refreshBacklinks() {},
+    // v2.74：flushSave / flushRightSave 成功后联动待办页刷新（本文件只测保存反馈，无副作用桩）。
+    onTodoSourceMayHaveChanged() {}
   });
   return { app, calls, expectedVersions };
 }

@@ -93,7 +93,9 @@ test('opening the right pane note into an empty left pane no longer flushes thro
     showEditorMismatchRecovery: () => {
       throw new Error('clean flush must not trigger mismatch recovery');
     },
-    refreshBacklinks: () => {}
+    refreshBacklinks: () => {},
+    // v2.74：flushRightSave 成功后联动待办刷新（本文件只测共享笔记保存守卫，无副作用桩）。
+    onTodoSourceMayHaveChanged: () => {}
   });
 
   // 右栏内容与基线一致（纯查看、无未保存编辑）：右栏自身会话路径直接放行。
@@ -139,7 +141,9 @@ test('right pane with unsaved edits saves its own content when left pane is empt
     showEditorMismatchRecovery: () => {
       throw new Error('dirty save must not trigger mismatch recovery');
     },
-    refreshBacklinks: () => {}
+    refreshBacklinks: () => {},
+    // v2.74：flushRightSave 成功后联动待办刷新（本文件只测共享笔记保存守卫，无副作用桩）。
+    onTodoSourceMayHaveChanged: () => {}
   });
 
   const ok = await app.flushRightSave('README.md', 'vault-1');

@@ -116,6 +116,8 @@ function createHarness(options = {}) {
     clearStaleSaveNotice() {},
     showSaveFeedback() {},
     refreshBacklinks() {},
+    // v2.74：flushSave / flushRightSave 成功后联动待办页刷新（本文件只测保存守卫，无副作用桩）。
+    onTodoSourceMayHaveChanged() {},
     handleEditorSaveError() { calls.push('save-error'); },
     showEditorMismatchRecovery(_vault, path) { calls.push('mismatch:' + path); }
   });
