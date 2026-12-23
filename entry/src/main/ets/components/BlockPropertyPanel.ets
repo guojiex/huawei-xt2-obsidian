@@ -25,6 +25,7 @@ import { VaultRegistry } from '../model/VaultRegistry';
 import { copyPlainText } from '../common/Clipboard';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
+import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   FormulaPreviewWeb,
@@ -103,9 +104,7 @@ export struct BlockPropertyPanel {
   @State blockPanelFrontmatterReady: boolean = false;
   @State blockPanelFrontmatterEntries: FrontmatterPropertyModel[] = [];
   @State blockPanelFrontmatterMessage: string = '';
-  @State blockPanelFrontmatterNewKey: string = '';
-  @State blockPanelFrontmatterNewValue: string = '';
-  @State blockPanelFrontmatterAdding: boolean = false;
+  @State blockPanelFrontmatterResetToken: number = 0;
   @State blockPanelFrontmatterSaving: boolean = false;
   private blockPanelFrontmatterRaw: string = '';
   private blockPanelFrontmatterModel: FrontmatterSourceModel | null = null;
@@ -236,9 +235,7 @@ export struct BlockPropertyPanel {
     this.blockPanelFrontmatterReady = false;
     this.blockPanelFrontmatterEntries = [];
     this.blockPanelFrontmatterMessage = anchor.type === 'frontmatter' ? '正在读取属性…' : '';
-    this.blockPanelFrontmatterNewKey = '';
-    this.blockPanelFrontmatterNewValue = '';
-    this.blockPanelFrontmatterAdding = false;
+    this.blockPanelFrontmatterResetToken += 1;
     this.blockPanelFrontmatterSaving = false;
     this.blockPanelFrontmatterRaw = '';
     this.blockPanelFrontmatterModel = null;
@@ -1158,9 +1155,7 @@ export struct BlockPropertyPanel {
       this.blockPanelFrontmatterMessage = '';
       this.publishBlockPanelFrontmatterSubtitle();
       if (action === 'add') {
-        this.blockPanelFrontmatterNewKey = '';
-        this.blockPanelFrontmatterNewValue = '';
-        this.blockPanelFrontmatterAdding = false;
+        this.blockPanelFrontmatterResetToken += 1;
       }
       return true;
     } finally {
@@ -1177,6 +1172,21 @@ export struct BlockPropertyPanel {
       entries.push(entry);
     }
     this.blockPanelFrontmatterEntries = entries;
+  }
+
+  private commitBlockPanelFrontmatterText(key: string): void {
+    let value: string = '';
+    let found: boolean = false;
+    for (const entry of this.blockPanelFrontmatterEntries) {
+      if (entry.key === key) {
+        found = true;
+        value = entry.text;
+        break;
+      }
+    }
+    if (found) {
+      void this.saveBlockPanelFrontmatterProperty('set', key, value);
+    }
   }
 
   private blockPanelFrontmatterDateSelectable(value: string): boolean {
@@ -2720,7 +2730,26 @@ export struct BlockPropertyPanel {
                   .width('100%')
                   .padding({ left: Space.s4, right: Space.s4, top: Space.s3, bottom: Space.s3 })
               } else {
-                this.BlockPanelFrontmatterPanel()
+                BlockPanelFrontmatter({
+                  entries: this.blockPanelFrontmatterEntries,
+                  message: this.blockPanelFrontmatterMessage,
+                  resetToken: this.blockPanelFrontmatterResetToken,
+                  onDraftChange: (key: string, value: string): void => {
+                    this.updateBlockPanelFrontmatterDraft(key, value);
+                  },
+                  onCommitText: (key: string): void => {
+                    this.commitBlockPanelFrontmatterText(key);
+                  },
+                  onSaveProperty: (action: string, key: string, value: string): void => {
+                    void this.saveBlockPanelFrontmatterProperty(action, key, value);
+                  },
+                  onOpenDate: (key: string, value: string): void => {
+                    this.openBlockPanelFrontmatterDate(key, value);
+                  },
+                  onOpenSource: (): void => {
+                    void this.openBlockSourceDrawer();
+                  }
+                })
               }
             } else if (this.blockPanelAnchor !== null &&
               (this.blockPanelAnchor.tapType === 'footnoteRef' ||
@@ -3277,283 +3306,6 @@ export struct BlockPropertyPanel {
         .width('100%')
         .padding({ left: Size.buttonH })
     }
-  }
-
-  @Builder
-  BlockPanelFrontmatterPanel() {
-    Column() {
-      Column() {
-        if (this.blockPanelFrontmatterEntries.length === 0) {
-          Column({ space: Space.s1 }) {
-            Text('还没有属性')
-              .fontSize(FontSize.body1)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.text_primary'))
-            Text('从下面添加第一个属性')
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.text_tertiary'))
-          }
-          .width('100%')
-          .padding({ left: Space.s5, right: Space.s5, top: Space.s6, bottom: Space.s6 })
-          .alignItems(HorizontalAlign.Center)
-        } else {
-          ForEach(this.blockPanelFrontmatterEntries,
-            (entry: FrontmatterPropertyModel, index: number): void => {
-              this.BlockPanelFrontmatterRow(entry)
-              if (index < this.blockPanelFrontmatterEntries.length - 1) {
-                Divider().color($r('app.color.line'))
-              }
-            }, (entry: FrontmatterPropertyModel): string => entry.key)
-        }
-        Divider().color($r('app.color.line'))
-        if (this.blockPanelFrontmatterAdding) {
-          this.BlockPanelFrontmatterAddForm()
-        } else {
-          Row({ space: Space.s2 }) {
-            Stack() {
-              Text('＋')
-                .fontSize(FontSize.body1)
-                .fontColor($r('app.color.brand'))
-            }
-            .width(Space.s6)
-            .height(Space.s6)
-            .backgroundColor($r('app.color.brand_bg'))
-            .borderRadius(Radius.full)
-            Text('添加属性')
-              .fontSize(FontSize.body1)
-              .fontColor($r('app.color.brand'))
-          }
-          .width('100%')
-          .height(Size.touch)
-          .padding({ left: Space.s4, right: Space.s4 })
-          .focusable(true)
-          .accessibilityText('添加属性')
-          .onClick((): void => { this.blockPanelFrontmatterAdding = true; })
-        }
-      }
-      .width('100%')
-      .backgroundColor($r('app.color.bg_paper'))
-      .borderRadius(Radius.menu)
-      .clip(true)
-      .margin({ left: Space.s4, right: Space.s4 })
-
-      Text('只重写你改动过的属性；其他行（含嵌套结构和注释）逐字保留。')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-        .lineHeight(FontSize.caption * 1.6)
-        .width('100%')
-        .padding({ left: Space.s5, right: Space.s5, top: Space.s3 })
-      if (this.blockPanelFrontmatterMessage.length > 0) {
-        Text(this.blockPanelFrontmatterMessage)
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-      }
-      this.BlockPanelFrontmatterSourceRow()
-    }
-    .width('100%')
-  }
-
-  @Builder
-  BlockPanelFrontmatterSourceRow() {
-    Row({ space: Space.s3 }) {
-      Icon('professionalMode', Space.s5, $r('app.color.brand'))
-      Column({ space: Space.s1 }) {
-        Text('以源码编辑此块')
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.brand'))
-        Text('只显示这一块的 Markdown，保存后只替换这一块')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .lineHeight(FontSize.caption * 1.6)
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .padding({ left: Space.s4, right: Space.s4, top: Space.s3, bottom: Space.s3 })
-    .backgroundColor($r('app.color.bg_paper'))
-    .borderRadius(Radius.menu)
-    .margin({ left: Space.s4, right: Space.s4, top: Space.s4 })
-    .focusable(true)
-    .accessibilityText('以源码编辑此块')
-    .onClick((): void => { void this.openBlockSourceDrawer(); })
-  }
-
-  @Builder
-  BlockPanelFrontmatterRow(entry: FrontmatterPropertyModel) {
-    Row({ space: Space.s2 }) {
-      Column({ space: Space.s1 }) {
-        Text(entry.key)
-          .fontSize(FontSize.body1)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.blockPanelFrontmatterKindLabel(entry))
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .layoutWeight(2)
-      .alignItems(HorizontalAlign.Start)
-
-      if (entry.kind === 'bool') {
-        Row() {
-          Toggle({ type: ToggleType.Switch, isOn: entry.text === 'true' })
-            .onChange((checked: boolean): void => {
-              void this.saveBlockPanelFrontmatterProperty(
-                'set', entry.key, checked ? 'true' : 'false');
-            })
-            .accessibilityText(`${entry.key} ${entry.text === 'true' ? '开启' : '关闭'}`)
-        }
-        .layoutWeight(3)
-        .justifyContent(FlexAlign.End)
-      } else if (entry.kind === 'complex') {
-        Text('保留原值')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .layoutWeight(3)
-          .textAlign(TextAlign.End)
-      } else if (entry.kind === 'date') {
-        Row({ space: Space.s1 }) {
-          Text(entry.text.length > 0 ? entry.text : '选择日期')
-            .fontSize(FontSize.body1)
-            .fontColor(entry.text.length > 0
-              ? $r('app.color.text_primary') : $r('app.color.text_tertiary'))
-            .maxLines(1)
-            .layoutWeight(1)
-            .textAlign(TextAlign.End)
-          Icon('chevronRight', Space.s4, $r('app.color.text_tertiary'))
-        }
-        .layoutWeight(3)
-        .height(Size.touch)
-        .focusable(true)
-        .accessibilityText(`日期 ${entry.text}，点按选择`)
-        .onClick((): void => { this.openBlockPanelFrontmatterDate(entry.key, entry.text); })
-      } else {
-        TextInput({
-          text: entry.text,
-          placeholder: entry.kind === 'list' ? '用顿号或逗号分隔' : '属性值'
-        })
-          .layoutWeight(3)
-          .height(Size.touch)
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .textAlign(TextAlign.End)
-          .padding({ left: Space.s2, right: 0 })
-          .backgroundColor($r('app.color.bg_card_transparent'))
-          .onChange((value: string): void => {
-            this.updateBlockPanelFrontmatterDraft(entry.key, value);
-          })
-          .onSubmit((): void => {
-            void this.saveBlockPanelFrontmatterProperty('set', entry.key, entry.text);
-          })
-          .onBlur((): void => {
-            void this.saveBlockPanelFrontmatterProperty('set', entry.key, entry.text);
-          })
-          .accessibilityText(`${entry.key} ${entry.kind === 'list' ? '列表' : '文本'}`)
-      }
-
-      if (entry.kind !== 'complex') {
-        this.BlockPanelFrontmatterRemoveButton(entry)
-      }
-    }
-    .width('100%')
-    .constraintSize({ minHeight: Size.hsRowMinH + Space.s2 })
-    .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-  }
-
-  @Builder
-  BlockPanelFrontmatterAddForm() {
-    Column({ space: Space.s2 }) {
-      Column({ space: Space.s1 }) {
-        Text('名称')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .width('100%')
-        TextInput({ text: this.blockPanelFrontmatterNewKey, placeholder: '例如 tags' })
-          .height(Space.s10)
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .padding({ left: Space.s3, right: Space.s3 })
-          .backgroundColor($r('app.color.bg_secondary'))
-          .borderRadius(Radius.control)
-          .width('100%')
-          .onChange((value: string): void => { this.blockPanelFrontmatterNewKey = value; })
-          .accessibilityText('新属性名称')
-      }
-      .width('100%')
-      Column({ space: Space.s1 }) {
-        Text('值')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .width('100%')
-        TextInput({ text: this.blockPanelFrontmatterNewValue, placeholder: '写作、语法' })
-          .height(Space.s10)
-          .fontSize(FontSize.body1)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .padding({ left: Space.s3, right: Space.s3 })
-          .backgroundColor($r('app.color.bg_secondary'))
-          .borderRadius(Radius.control)
-          .width('100%')
-          .onChange((value: string): void => { this.blockPanelFrontmatterNewValue = value; })
-          .accessibilityText('新属性值')
-      }
-      .width('100%')
-      Row({ space: Space.s2 }) {
-        Button('取消', { type: ButtonType.Capsule })
-          .height(Space.s10)
-          .padding({ left: Space.s4, right: Space.s4 })
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .backgroundColor($r('app.color.bg_secondary'))
-          .onClick((): void => {
-            this.blockPanelFrontmatterAdding = false;
-            this.blockPanelFrontmatterNewKey = '';
-            this.blockPanelFrontmatterNewValue = '';
-          })
-        Button('添加', { type: ButtonType.Capsule })
-          .height(Space.s10)
-          .padding({ left: Space.s4, right: Space.s4 })
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.on_brand'))
-          .backgroundColor($r('app.color.brand'))
-          .onClick((): void => {
-            void this.saveBlockPanelFrontmatterProperty(
-              'add', this.blockPanelFrontmatterNewKey, this.blockPanelFrontmatterNewValue);
-          })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.End)
-      Text('值写成「a、b」会保存为列表')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%')
-    }
-    .width('100%')
-    .padding({ left: Space.s4, right: Space.s4, top: Space.s3, bottom: Space.s3 })
-  }
-
-  @Builder
-  BlockPanelFrontmatterRemoveButton(entry: FrontmatterPropertyModel) {
-    Button({ type: ButtonType.Normal }) {
-      Icon('trash', Space.s4, $r('app.color.text_tertiary'))
-    }
-    .width(Space.s10)
-    .height(Size.touch)
-    .padding(0)
-    .backgroundColor($r('app.color.bg_card_transparent'))
-    .borderRadius(Radius.full)
-    .accessibilityText(`移除属性 ${entry.key}`)
-    .onClick((): void => {
-      void this.saveBlockPanelFrontmatterProperty('remove', entry.key, '');
-    })
   }
 
   @Builder

@@ -195,6 +195,8 @@ test('21.3 malformed frontmatter is rejected for structured edits and panel sour
 
   const panel = fs.readFileSync(new URL(
     'entry/src/main/ets/components/BlockPropertyPanel.ets', root), 'utf8')
+  const frontmatter = fs.readFileSync(new URL(
+    'entry/src/main/ets/components/BlockPanelFrontmatter.ets', root), 'utf8')
   const preview = fs.readFileSync(new URL('web/mdpreview/src/index.ts', root), 'utf8')
   const renderer = fs.readFileSync(new URL('web/mdpreview/src/renderer.mjs', root), 'utf8')
   assert.match(renderer, /data-preview-frontmatter-entry/)
@@ -202,7 +204,7 @@ test('21.3 malformed frontmatter is rejected for structured edits and panel sour
   assert.match(panel, /anchor\.type === 'frontmatter'[\s\S]*?loadBlockPanelFrontmatter\(\)/)
   assert.match(panel, /anchor\.type !== 'frontmatter'\) \|\|/)
   assert.match(panel, /this\.blockSourceActionLabel\(\)[\s\S]*?openBlockSourceDrawer\(\)/)
-  assert.match(panel, /Toggle\(\{ type: ToggleType\.Switch, isOn: entry\.text === 'true' \}\)/)
+  assert.match(frontmatter, /Toggle\(\{ type: ToggleType\.Switch, isOn: entry\.text === 'true' \}\)/)
   assert.match(panel, /showDatePickerDialog\(/)
 })
 
