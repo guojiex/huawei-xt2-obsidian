@@ -120,8 +120,11 @@ test('工作区可见文字压到物理下沿（57.7，Y-03）', () => {
     'pages/Index.ets navClearanceVp() 必须页面侧 px2vp 换算（官方提醒 UIAbility 早期换算可能异常）');
   assert.ok(/Stack\(\{ alignContent: Alignment\.Bottom \}\) \{\s*\n\s*Column\(\) \{\s*\n\s*this\.Appbar\(\)/.test(idx),
     'pages/Index.ets NoteWorkspaceContent 须为 Bottom Stack{Column[Appbar, NoteBody], Statusbar}（57.7 重构被撤销即文字悬在 2152 上方）');
-  assert.ok(/\.backgroundColor\(\$r\('app\.color\.bg_card'\)\)[\s\S]{0,220}?\.offset\(\{ y: this\.navClearanceVp\(\) \}\)/.test(idx),
-    'pages/Index.ets Statusbar 必须带 .offset({ y: this.navClearanceVp() })（整条压进手势条条带，边界线到 2152、条底贴 2232）');
+  const status = read('components/WorkspaceStatusBar.ets');
+  assert.ok(/\.backgroundColor\(\$r\('app\.color\.bg_card'\)\)[\s\S]{0,220}?\.offset\(\{ y: this\.offsetY \}\)/.test(status),
+    'WorkspaceStatusBar 必须用父级算好的 offsetY（整条压进手势条条带，边界线到 2152、条底贴 2232）');
+  assert.ok(/WorkspaceStatusBar\(\{[\s\S]{0,1200}?offsetY: this\.navClearanceVp\(\)/.test(idx),
+    'pages/Index.ets 必须以页面侧 navClearanceVp() 接线工作区状态栏的 offsetY');
 
   // 文件树：钉底簇 offset 进条带 + 树 List 穿小白条 + 末条让位（Agent 引用树除外）
   const ftv = read('components/FileTreeView.ets');

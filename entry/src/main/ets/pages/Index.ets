@@ -64,6 +64,7 @@ import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
 import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
 import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
+import { WorkspaceStatusBar } from '../components/WorkspaceStatusBar';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -11779,7 +11780,18 @@ struct Index {
 
       // 34.3：沉浸期隐藏底部状态条，避免与沉浸进度条并存。
       Column() {
-        this.Statusbar()
+        WorkspaceStatusBar({
+          saveFeedbackMounted: this.saveFeedbackMounted,
+          saveFeedbackOpacity: this.saveFeedbackOpacity,
+          lintCount: this.activeLintCount(),
+          lintLabel: this.activeLintLabel(),
+          lintA11y: this.activeLintA11y(),
+          charCountText: (this.activePane === 'right' ? this.rightEditorLen : Math.max(0, this.editorLen)).toString() + ' 字',
+          offsetY: this.navClearanceVp(),
+          onOpenLint: (): void => {
+            this.openNoteLintDialog(this.activePane === 'right' ? 'right' : 'left');
+          }
+        })
       }
       .visibility(this.immersivePane.length === 0 ? Visibility.Visible : Visibility.Hidden)
     }
@@ -13663,79 +13675,4 @@ struct Index {
     })
   }
 
-  /** 状态栏：当前库 + 档位 + vp 宽度（spec FR：状态栏联动断点） */
-  @Builder
-  Statusbar() {
-    Row() {
-      this.SaveFeedback()
-      Blank()
-      this.NoteLintStatus()
-      Text((this.activePane === 'right' ? this.rightEditorLen : Math.max(0, this.editorLen)).toString() + ' 字')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(0)
-    }
-    .width('100%')
-    .height(Size.statusbarH)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .alignItems(VerticalAlign.Center)
-    .border({ width: { top: 1 }, color: $r('app.color.line') })
-    .backgroundColor($r('app.color.bg_card'))
-    // 57.7：整条 offset 压进底部手势条条带——边界线到 2152、条底贴物理下沿（2232）。
-    // 键盘弹出时导航条避让高度动态归零（EntryAbility avoidAreaChange），offset 同步收回。
-    .offset({ y: this.navClearanceVp() })
-  }
-
-  /**
-   * v2.65 实时格式检查：状态栏轻量提示。
-   * 无结果不显示；干净时低对比「格式正常」；有问题时 warning 色「N 处格式问题」，点击看明细。
-   */
-  @Builder
-  NoteLintStatus() {
-    if (this.activeLintCount() >= 0) {
-      Row() {
-        Text(this.activeLintLabel())
-          .fontSize(FontSize.caption)
-          .fontColor(this.activeLintCount() === 0 ? $r('app.color.text_tertiary') : $r('app.color.warning'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .height(Size.statusbarH)
-      .padding({ left: Space.s2, right: Space.s2 })
-      .alignItems(VerticalAlign.Center)
-      .margin({ right: Space.s2 })
-      .accessibilityGroup(true)
-      .accessibilityText(this.activeLintA11y())
-      .onClick((): void => {
-        if (this.activeLintCount() > 0) {
-          this.openNoteLintDialog(this.activePane === 'right' ? 'right' : 'left');
-        }
-      })
-    }
-  }
-
-  @Builder
-  SaveFeedback() {
-    if (this.saveFeedbackMounted) {
-      Row({ space: Space.s2 }) {
-        Row()
-          .width(Space.s2)
-          .height(Space.s2)
-          .borderRadius(Radius.full)
-          .backgroundColor($r('app.color.success'))
-        Text('更改已保存在本地')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1)
-      }
-      .opacity(this.saveFeedbackOpacity)
-      // v2.26 AL-07：纯 opacity 反馈条，曲线换弹簧（忽略 duration）。
-      .animation({ curve: Motion.springStandard })
-      .hitTestBehavior(HitTestMode.None)
-    }
-  }
 }

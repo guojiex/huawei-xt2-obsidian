@@ -197,7 +197,14 @@ test('v2.65 contract: lint runs automatically while editing and stays read-only'
   assert.ok(index.includes('this.applyNoteLintContent(\'left\', vaultId, targetPath, text)'));
   assert.ok(index.includes('this.applyNoteLintContent(\'right\', vaultId, targetPath, text)'));
   // 状态栏是唯一入口：有计数才显示，问题数 > 0 时点击打开激活栏的明细。
-  assert.ok(index.includes('this.NoteLintStatus()'));
+  const status = readText('../../entry/src/main/ets/components/WorkspaceStatusBar.ets');
+  assert.ok(index.includes('lintCount: this.activeLintCount(),'));
+  assert.ok(index.includes('lintLabel: this.activeLintLabel(),'));
+  assert.ok(index.includes('lintA11y: this.activeLintA11y(),'));
+  assert.ok(status.includes('if (this.lintCount >= 0)'));
+  assert.ok(status.includes('if (this.lintCount > 0) {\n          this.onOpenLint();'));
+  assert.ok(status.includes('.accessibilityText(this.lintA11y)'));
+  assert.ok(status.includes('this.lintCount === 0 ? $r(\'app.color.text_tertiary\') : $r(\'app.color.warning\')'));
   assert.ok(index.includes('处格式问题'));
   assert.ok(index.includes('格式正常'));
   assert.ok(index.includes("this.openNoteLintDialog(this.activePane === 'right' ? 'right' : 'left')"));
