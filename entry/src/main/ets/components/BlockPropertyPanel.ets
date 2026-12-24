@@ -27,6 +27,7 @@ import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
 import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
 import { BlockPanelImagePanel } from './BlockPanelImagePanel';
+import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   FormulaPreviewWeb,
@@ -1649,6 +1650,14 @@ export struct BlockPropertyPanel {
     }
   }
 
+  private updateBlockPanelLinkDraft(field: string, value: string): void {
+    if (field === 'label') {
+      this.blockPanelLinkLabel = value;
+    } else {
+      this.blockPanelLinkDestination = value;
+    }
+  }
+
   private async unlinkBlockPanelLink(): Promise<void> {
     const parts: MarkdownLinkParts | null = this.blockPanelLinkParts;
     if (parts === null) {
@@ -2798,51 +2807,24 @@ export struct BlockPropertyPanel {
                 }
               }
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'link') {
-              Row() {
-                Column({ space: Space.s1 }) {
-                  Text(this.blockPanelActionLabel())
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .width('100%')
-                  if (this.blockPanelLinkParts !== null) {
-                    Text(this.blockPanelLinkParts.destination)
-                      .fontSize(FontSize.caption)
-                      .fontColor($r('app.color.text_secondary'))
-                      .width('100%')
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                }
-                .layoutWeight(1)
-              }
-              .width('100%')
-              .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              .constraintSize({ minHeight: Size.touch })
-              .focusable(true)
-              .accessibilityText(this.blockPanelActionLabel())
-              .onClick((): void => { void this.performBlockPanelAction(); })
-              if (this.blockPanelLinkReady && this.blockPanelLinkParts !== null) {
-                this.BlockPanelLinkField('显示文字', 'label', this.blockPanelLinkLabel, '链接上显示的文字')
-                this.BlockPanelLinkField('地址', 'destination', this.blockPanelLinkDestination, '链接地址')
-                Row() {
-                  Text('取消链接')
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .layoutWeight(1)
-                }
-                .width('100%')
-                .height(Size.touch)
-                .padding({ left: Space.s3, right: Space.s3 })
-                .focusable(true)
-                .accessibilityText('取消链接，保留显示文字')
-                .onClick((): void => { void this.unlinkBlockPanelLink(); })
-              } else {
-                Text(this.blockPanelLinkMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              }
+              BlockPanelLinkPanel({
+                actionLabel: this.blockPanelActionLabel(),
+                ready: this.blockPanelLinkReady,
+                hasParts: this.blockPanelLinkParts !== null,
+                linkLabel: this.blockPanelLinkLabel,
+                linkDestination: this.blockPanelLinkDestination,
+                destinationPreview: this.blockPanelLinkParts !== null
+                  ? this.blockPanelLinkParts.destination : '',
+                message: this.blockPanelLinkMessage,
+                onDraftChange: (field: string, value: string): void => {
+                  this.updateBlockPanelLinkDraft(field, value);
+                },
+                onCommitField: (field: string): void => {
+                  void this.saveBlockPanelLinkField(field);
+                },
+                onAction: (): void => { void this.performBlockPanelAction(); },
+                onUnlink: (): void => { void this.unlinkBlockPanelLink(); }
+              })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'wikilink') {
               if (this.blockPanelActionLabel().length > 0) {
                 Row() {
@@ -3249,45 +3231,6 @@ export struct BlockPropertyPanel {
         .width('100%')
         .padding({ left: Size.buttonH })
     }
-  }
-
-  @Builder
-  BlockPanelLinkField(label: string, field: string, value: string, placeholder: string) {
-    Column({ space: Space.s1 }) {
-      Text(label)
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-      Row({ space: Space.s1 }) {
-        TextInput({ text: value, placeholder: placeholder })
-          .height(Size.buttonH)
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .padding({ left: Space.s2, right: Space.s2 })
-          .backgroundColor($r('app.color.bg_secondary'))
-          .borderRadius(Radius.control)
-          .layoutWeight(1)
-          .onChange((nextValue: string): void => {
-            if (field === 'label') {
-              this.blockPanelLinkLabel = nextValue;
-            } else {
-              this.blockPanelLinkDestination = nextValue;
-            }
-          })
-        Button('保存')
-          .onClick((): void => { void this.saveBlockPanelLinkField(field); })
-      }
-      .width('100%')
-      if (field === 'destination') {
-        Text('不自动补全协议')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .width('100%')
-      }
-    }
-    .width('100%')
-    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
   }
 
   @Builder
