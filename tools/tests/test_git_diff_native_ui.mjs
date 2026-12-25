@@ -32,6 +32,8 @@ test('native getFileDiffs uses HEAD vs worktree diff and handles all change kind
   assert.match(nativeSrc, /yaoshi_diff_collect_untracked\(&collect, repository, pathspec_strings, pathspec_count\)/);
   // binary + trash filtered
   assert.match(nativeSrc, /GIT_DIFF_FLAG_BINARY/);
+  assert.match(nativeSrc, /f->binary = true;/);
+  assert.match(nativeSrc, /git_blob_is_binary\(blob\)/);
   assert.match(nativeSrc, /is_trash_path\(path\)/);
 });
 
@@ -52,6 +54,7 @@ test('both Index.d.ts declare diff types and getFileDiffs identically', () => {
     assert.match(dts, /origin: '\+' \| '-' \| ' ';/);
     assert.match(dts, /export interface Git2FileDiff \{/);
     assert.match(dts, /truncated: boolean;/);
+    assert.match(dts, /binary: boolean;/);
   }
 });
 
@@ -117,6 +120,11 @@ test('v1.77 native sync page defaults to first diff and groups left pane into ca
   assert.match(dialog, /private autoSelectFirstDiff\(\): void/);
   assert.match(dialog, /this\.diffVersion\+\+;\s*this\.autoSelectFirstDiff\(\);/);
   assert.match(dialog, /this\.expandedDiffPath = change\.path;\s*this\.activeFileDiff = cached;/);
+  // v2.101：二进制文件不渲染逐行差异，只给说明。
+  assert.match(dialog, /if \(cached\.binary\)/);
+  assert.match(dialog, /if \(file\.binary\) \{\s*return '二进制';/);
+  assert.match(dialog, /if \(this\.activeFileDiff\.binary\)/);
+  assert.match(dialog, /非文本文件，不展示逐行差异/);
   // 左栏白卡分组 + 提交者字段标注必填 + 主按钮禁用原因。
   // v2.56：「推送概览」卡更名为「仓库状态」（卡体三状态行零改动）。
   assert.match(dialog, /Text\('仓库状态'\)/);

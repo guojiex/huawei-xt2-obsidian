@@ -245,13 +245,25 @@ export struct GitSyncDialog {
     if (this.expandedDiffPath.length > 0 || this.changes.length === 0) {
       return;
     }
+    let firstBinary: Git2FileDiff | null = null;
     for (const change of this.changes) {
       const cached: Git2FileDiff | null | undefined = this.diffCache.get(change.path);
       if (cached !== undefined && cached !== null) {
+        if (cached.binary) {
+          if (firstBinary === null) {
+            firstBinary = cached;
+          }
+          continue;
+        }
         this.expandedDiffPath = change.path;
         this.activeFileDiff = cached;
         return;
       }
+    }
+    // 全部改动都是二进制文件时选中首个并显示说明，避免右栏落到「无法读取逐行差异」。
+    if (firstBinary !== null) {
+      this.expandedDiffPath = firstBinary.path;
+      this.activeFileDiff = firstBinary;
     }
   }
 
@@ -266,6 +278,9 @@ export struct GitSyncDialog {
     if (file === undefined || file === null) {
       return '';
     }
+    if (file.binary) {
+      return '二进制';
+    }
     let added: number = 0;
     let removed: number = 0;
     for (const line of file.lines) {
@@ -273,6 +288,11 @@ export struct GitSyncDialog {
       else if (line.origin === '-') removed++;
     }
     return '+' + added.toString() + ' −' + removed.toString();
+  }
+
+  private isBinaryDiffPath(path: string): boolean {
+    const file: Git2FileDiff | null | undefined = this.diffCache.get(path);
+    return file !== undefined && file !== null && file.binary;
   }
 
   private async toggleDiff(path: string): Promise<void> {
@@ -1654,7 +1674,9 @@ export struct GitSyncDialog {
       .onClick(() => { if (!this.singleScreen) { void this.toggleDiff(change.path); } })
       .accessibilityText(this.singleScreen
         ? (change.status === 'A' ? '新增：' : change.status === 'D' ? '删除：' : '修改：') + change.path + '，' + this.diffStatOf(change.path)
-        : (this.expandedDiffPath === change.path ? '收起' : '查看') + ' ' + change.path + ' 的逐行差异（右侧显示）')
+        : (this.isBinaryDiffPath(change.path)
+          ? (this.expandedDiffPath === change.path ? '收起' : '查看') + ' ' + change.path + ' 的二进制文件说明（右侧显示）'
+          : (this.expandedDiffPath === change.path ? '收起' : '查看') + ' ' + change.path + ' 的逐行差异（右侧显示）'))
       .accessibilityDescription(this.diffStatOf(change.path))
     }
     .width('100%')
@@ -1763,8 +1785,9 @@ export struct GitSyncDialog {
               .fontColor($r('app.color.text_secondary'))
           }
           .width('100%')
-          Text(this.activeFileDiff.status === 'A' ? '新文件（本次新增）'
-            : this.activeFileDiff.status === 'D' ? '本次删除' : '修改：上次提交 → 当前工作区')
+          Text(this.activeFileDiff.binary ? '二进制文件：不展示逐行差异'
+            : this.activeFileDiff.status === 'A' ? '新文件（本次新增）'
+              : this.activeFileDiff.status === 'D' ? '本次删除' : '修改：上次提交 → 当前工作区')
             .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
@@ -1773,32 +1796,50 @@ export struct GitSyncDialog {
         // v1.87：diff 卡头对齐原型 .sync-diff-head（padding --s3/--s5 + 底部分隔线）。
         .padding({ left: Space.s5, right: Space.s5, top: Space.s3, bottom: Space.s3 })
         .border({ width: { bottom: 1 }, color: $r('app.color.line') })
-        if (this.activeFileDiff.truncated) {
-          Text('此文件差异过大，仅显示前 ' + this.activeFileDiff.lines.length + ' 行')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.warning'))
-            .width('100%')
-            .padding({ left: Space.s3, bottom: Space.s2 })
-        }
-        Scroll() {
-          Column() {
-            ForEach(this.activeFileDiff.lines, (line: Git2DiffLine, index: number): void => {
-              this.DiffLineRow(line, index)
-              // 键值必须含文件路径：ForEach 对相同键值直接复用旧组件、不重跑 itemGenerator，
-              // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容会固化在上一个文件上。
-            }, (line: Git2DiffLine, index: number): string =>
-              this.activeDiffPath() + ':' + index.toString())
+        if (this.activeFileDiff.binary) {
+          Column({ space: Space.s2 }) {
+            Text('非文本文件，不展示逐行差异')
+              .fontSize(FontSize.body3)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
+            Text('图片、附件等非文本文件无法逐行对比，提交时将按完整文件内容同步。')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+              .textAlign(TextAlign.Center)
           }
           .width('100%')
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+          .padding(Space.s5)
+        } else {
+          if (this.activeFileDiff.truncated) {
+            Text('此文件差异过大，仅显示前 ' + this.activeFileDiff.lines.length + ' 行')
+              .fontSize(FontSize.caption)
+              .fontColor($r('app.color.warning'))
+              .width('100%')
+              .padding({ left: Space.s3, bottom: Space.s2 })
+          }
+          Scroll() {
+            Column() {
+              ForEach(this.activeFileDiff.lines, (line: Git2DiffLine, index: number): void => {
+                this.DiffLineRow(line, index)
+                // 键值必须含文件路径：ForEach 对相同键值直接复用旧组件、不重跑 itemGenerator，
+                // 只用 index 时切换文件行号 0..N 键全部相同，右栏内容会固化在上一个文件上。
+              }, (line: Git2DiffLine, index: number): string =>
+                this.activeDiffPath() + ':' + index.toString())
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.Spring)
+          .nestedScroll({
+            scrollForward: NestedScrollMode.SELF_FIRST,
+            scrollBackward: NestedScrollMode.SELF_FIRST
+          })
         }
-        .width('100%')
-        .layoutWeight(1)
-        .scrollBar(BarState.Auto)
-        .edgeEffect(EdgeEffect.Spring)
-        .nestedScroll({
-          scrollForward: NestedScrollMode.SELF_FIRST,
-          scrollBackward: NestedScrollMode.SELF_FIRST
-        })
       }
     }
     .width('100%')

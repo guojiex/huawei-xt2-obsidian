@@ -2329,6 +2329,7 @@ typedef struct {
   size_t line_count;
   size_t line_cap;
   bool truncated;
+  bool binary;         /* non-text file: keep entry but never emit line diff */
 } yaoshi_diff_file_t;
 
 typedef struct {
@@ -2412,7 +2413,7 @@ static int yaoshi_diff_file_cb(const git_diff_delta *delta, float progress, void
   c->current = yaoshi_diff_get_or_create(c, path, status);
   if (c->current != NULL &&
       (delta->flags & GIT_DIFF_FLAG_BINARY) != 0) {
-    c->current->truncated = true; /* binary: no textual lines */
+    c->current->binary = true; /* binary: keep entry, no textual lines */
   }
   return 0;
 }
@@ -2422,6 +2423,7 @@ static int yaoshi_diff_line_cb(const git_diff_delta *delta, const git_diff_hunk 
   (void)delta; (void)hunk;
   yaoshi_diff_collect_t *c = (yaoshi_diff_collect_t *)payload;
   if (c == NULL || line == NULL || c->current == NULL) return 0;
+  if (c->current->binary) return 0;
   char origin = line->origin;
   if (origin != GIT_DIFF_LINE_ADDITION && origin != GIT_DIFF_LINE_DELETION &&
       origin != GIT_DIFF_LINE_CONTEXT) {
@@ -2443,6 +2445,11 @@ static void yaoshi_diff_add_whole_file(yaoshi_diff_collect_t *c, git_repository 
   if (git_blob_create_from_workdir(&oid, repo, path) < 0 ||
       git_blob_lookup(&blob, repo, &oid) < 0) {
     f->truncated = true;
+    git_blob_free(blob);
+    return;
+  }
+  if (git_blob_is_binary(blob)) {
+    f->binary = true;
     git_blob_free(blob);
     return;
   }
@@ -2490,8 +2497,8 @@ static void yaoshi_diff_collect_untracked(yaoshi_diff_collect_t *c, git_reposito
     if (e == NULL || e->index_to_workdir == NULL) continue;
     if ((e->status & GIT_STATUS_WT_NEW) == 0) continue;
     const char *path = e->index_to_workdir->new_file.path;
-    if (path != NULL && (e->index_to_workdir->flags & GIT_DIFF_FLAG_BINARY) == 0)
-      yaoshi_diff_add_whole_file(c, repo, path);
+    /* 二进制未跟踪文件也要保留条目：由 add_whole_file 读 blob 判二进制后只标 binary。 */
+    if (path != NULL) yaoshi_diff_add_whole_file(c, repo, path);
   }
   git_status_list_free(status);
 }
@@ -2650,7 +2657,7 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
     size_t w = 0;
     for (size_t i = 0; i < collect.file_count; i++) {
       yaoshi_diff_file_t *f = &collect.files[i];
-      if (f->line_count == 0 && !f->truncated) {
+      if (f->line_count == 0 && !f->truncated && !f->binary) {
         free(f->path);
         for (size_t j = 0; j < f->line_count; j++) free(f->lines[j].text);
         free(f->lines);
@@ -2678,7 +2685,9 @@ static napi_value get_file_diffs(napi_env env, napi_callback_info info) {
         napi_create_array_with_length(env, f->line_count, &lines_arr) != napi_ok ||
         napi_set_named_property(env, file_obj, "lines", lines_arr) != napi_ok ||
         napi_get_boolean(env, f->truncated, &value) != napi_ok ||
-        napi_set_named_property(env, file_obj, "truncated", value) != napi_ok) {
+        napi_set_named_property(env, file_obj, "truncated", value) != napi_ok ||
+        napi_get_boolean(env, f->binary, &value) != napi_ok ||
+        napi_set_named_property(env, file_obj, "binary", value) != napi_ok) {
       goto build_fail;
     }
     for (size_t j = 0; j < f->line_count; j++) {

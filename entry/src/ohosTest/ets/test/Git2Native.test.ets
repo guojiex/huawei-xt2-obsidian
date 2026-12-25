@@ -159,6 +159,20 @@ function writeText(path: string, value: string): void {
   }
 }
 
+function writeBytes(path: string, bytes: number[]): void {
+  const file: fileIo.File = fileIo.openSync(path,
+    fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+  try {
+    const buffer: Uint8Array = new Uint8Array(bytes.length);
+    for (let i: number = 0; i < bytes.length; i++) {
+      buffer[i] = bytes[i];
+    }
+    fileIo.writeSync(file.fd, buffer.buffer);
+  } finally {
+    fileIo.closeSync(file);
+  }
+}
+
 // v2.10：模拟应用备份恢复出的目录——复制全部工作区文件但不含 .git。
 function copyWorktreeWithoutGit(fromPath: string, toPath: string): void {
   fileIo.mkdirSync(toPath);
@@ -845,6 +859,58 @@ export default function git2NativeTest() {
           expect(modified).assertTrue();
           expect(added).assertTrue();
           expect(deleted).assertTrue();
+        } finally {
+          removeTree(target.path);
+        }
+      });
+
+    it('marks binary files without emitting text diff lines', 0,
+      async (): Promise<void> => {
+        const target = newTarget('binary_diffs');
+        const untrackedImage: string = 'attachments/new.png';
+        const trackedImage: string = 'attachments/tracked.png';
+        const pngBytes: number[] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+          0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01];
+        try {
+          await nativeGit2.clone({
+            url: FIXTURE_URL,
+            targetPath: target.path,
+            branch: 'xt2',
+            username: FIXTURE_USERNAME,
+            password: FIXTURE_PASSWORD,
+          });
+          fileIo.mkdirSync(registry.absoluteIn(target.id, 'attachments'), true);
+          writeBytes(registry.absoluteIn(target.id, trackedImage), pngBytes);
+          await nativeGit2.gitAction({ operation: 'stage', repositoryPath: target.path });
+          await nativeGit2.gitAction({
+            operation: 'commit',
+            repositoryPath: target.path,
+            message: 'add binary fixture',
+            authorName: 'Test',
+            authorEmail: 'test@example.com',
+          });
+          const changedBytes: number[] = pngBytes.slice();
+          changedBytes.push(0x00, 0xff, 0x10, 0x20);
+          writeBytes(registry.absoluteIn(target.id, trackedImage), changedBytes);
+          writeBytes(registry.absoluteIn(target.id, untrackedImage), changedBytes);
+
+          const diffs: Git2FileDiffs = nativeGit2.getFileDiffs(target.path);
+          let foundTracked: boolean = false;
+          let foundUntracked: boolean = false;
+          for (const file of diffs.files) {
+            if (file.path === trackedImage && file.status === 'M' && file.binary) {
+              expect(file.lines.length).assertEqual(0);
+              expect(file.truncated).assertFalse();
+              foundTracked = true;
+            }
+            if (file.path === untrackedImage && file.status === 'A' && file.binary) {
+              expect(file.lines.length).assertEqual(0);
+              expect(file.truncated).assertFalse();
+              foundUntracked = true;
+            }
+          }
+          expect(foundTracked).assertTrue();
+          expect(foundUntracked).assertTrue();
         } finally {
           removeTree(target.path);
         }

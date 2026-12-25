@@ -72,6 +72,8 @@ export interface Git2FileDiff {
   status: 'M' | 'A' | 'D';
   lines: Git2DiffLine[];
   truncated: boolean;
+  /** 图片 / 附件等非文本文件：只保留条目，不提供逐行差异。 */
+  binary: boolean;
 }
 
 export interface Git2FileDiffs {
