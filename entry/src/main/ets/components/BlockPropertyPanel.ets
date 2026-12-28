@@ -28,6 +28,7 @@ import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
 import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
 import { BlockPanelImagePanel } from './BlockPanelImagePanel';
 import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
+import { BlockPanelWikiPanel } from './BlockPanelWikiPanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   FormulaPreviewWeb,
@@ -1767,6 +1768,10 @@ export struct BlockPropertyPanel {
       this.blockPanelWikiTarget);
   }
 
+  private updateBlockPanelWikiAliasDraft(value: string): void {
+    this.blockPanelWikiAlias = value;
+  }
+
   private async saveBlockPanelWikiField(field: string, value: string): Promise<void> {
     if (!this.blockPanelWikiReady || this.blockPanelWikiRaw.length === 0 ||
       (field !== 'target' && field !== 'alias')) {
@@ -2826,71 +2831,27 @@ export struct BlockPropertyPanel {
                 onUnlink: (): void => { void this.unlinkBlockPanelLink(); }
               })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'wikilink') {
-              if (this.blockPanelActionLabel().length > 0) {
-                Row() {
-                  Text(this.blockPanelActionLabel())
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .layoutWeight(1)
-                }
-                .width('100%')
-                .height(Size.touch)
-                .padding({ left: Space.s3, right: Space.s3 })
-                .focusable(true)
-                .accessibilityText(this.blockPanelActionLabel())
-                .onClick((): void => { void this.performBlockPanelAction(); })
-              }
-              if (this.blockPanelWikiReady) {
-                if (this.blockPanelWikiMessage.length > 0) {
-                  Text(this.blockPanelWikiMessage)
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                }
-                Column({ space: Space.s1 }) {
-                  Text('重新选择目标')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                  if (this.blockPanelWikiFiles.length > 0) {
-                    Select(this.blockPanelWikiSelectOptions())
-                      .selected(this.blockPanelWikiSelectedIndex())
-                      .value(this.blockPanelWikiSelectValue())
-                      .fontColor($r('app.color.text_primary'))
-                      .width('100%')
-                      .onSelect((index: number, value: string): void => {
-                        void this.saveBlockPanelWikiField('target', value);
-                      })
-                  } else {
-                    Text(this.blockPanelWikiSelectValue())
-                      .fontSize(FontSize.body2)
-                      .fontColor($r('app.color.text_tertiary'))
-                      .width('100%')
-                  }
-                }
-                .width('100%')
-                .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                this.BlockPanelWikiAliasField()
-                Row() {
-                  Text('移除双链')
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .layoutWeight(1)
-                }
-                .width('100%')
-                .height(Size.touch)
-                .padding({ left: Space.s3, right: Space.s3 })
-                .focusable(true)
-                .accessibilityText('移除双链，保留显示文字')
-                .onClick((): void => { void this.unlinkBlockPanelWiki(); })
-              } else {
-                Text(this.blockPanelWikiMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              }
+              BlockPanelWikiPanel({
+                actionLabel: this.blockPanelActionLabel(),
+                ready: this.blockPanelWikiReady,
+                message: this.blockPanelWikiMessage,
+                files: this.blockPanelWikiFiles,
+                resolutionStatus: this.blockPanelWikiResolutionStatus,
+                resolutionPath: this.blockPanelWikiResolutionPath,
+                target: this.blockPanelWikiTarget,
+                alias: this.blockPanelWikiAlias,
+                onTargetSelect: (value: string): void => {
+                  void this.saveBlockPanelWikiField('target', value);
+                },
+                onAliasDraftChange: (value: string): void => {
+                  this.updateBlockPanelWikiAliasDraft(value);
+                },
+                onAliasCommit: (): void => {
+                  void this.saveBlockPanelWikiField('alias', this.blockPanelWikiAlias);
+                },
+                onAction: (): void => { void this.performBlockPanelAction(); },
+                onUnlink: (): void => { void this.unlinkBlockPanelWiki(); }
+              })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'image') {
               BlockPanelImagePanel({
                 actionLabel: this.blockPanelActionLabel(),
@@ -3231,33 +3192,6 @@ export struct BlockPropertyPanel {
         .width('100%')
         .padding({ left: Size.buttonH })
     }
-  }
-
-  @Builder
-  BlockPanelWikiAliasField() {
-    Column({ space: Space.s1 }) {
-      Text('显示文字')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-      Row({ space: Space.s1 }) {
-        TextInput({ text: this.blockPanelWikiAlias, placeholder: '留空则显示笔记名' })
-          .height(Size.buttonH)
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_tertiary'))
-          .padding({ left: Space.s2, right: Space.s2 })
-          .backgroundColor($r('app.color.bg_secondary'))
-          .borderRadius(Radius.control)
-          .layoutWeight(1)
-          .onChange((nextValue: string): void => { this.blockPanelWikiAlias = nextValue; })
-        Button('保存')
-          .onClick((): void => { void this.saveBlockPanelWikiField('alias', this.blockPanelWikiAlias); })
-      }
-      .width('100%')
-    }
-    .width('100%')
-    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
   }
 
 }
