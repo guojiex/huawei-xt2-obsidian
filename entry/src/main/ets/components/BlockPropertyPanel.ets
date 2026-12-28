@@ -29,9 +29,9 @@ import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
 import { BlockPanelImagePanel } from './BlockPanelImagePanel';
 import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
 import { BlockPanelWikiPanel } from './BlockPanelWikiPanel';
+import { BlockPanelFormulaPanel } from './BlockPanelFormulaPanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
-  FormulaPreviewWeb,
   isSameBlockPanelTarget,
   PreviewBlockAnchor,
   PreviewBlockInlineItem,
@@ -770,6 +770,10 @@ export struct BlockPropertyPanel {
     this.blockPanelFormulaRaw = replacement;
     this.blockPanelFormulaModel = MarkdownComplexBlockEdit.parseFormula(replacement, model.inline);
     this.blockPanelFormulaMessage = '';
+  }
+
+  private updateBlockPanelFormulaDraft(value: string): void {
+    this.blockPanelFormulaValue = value;
   }
 
   private async loadBlockPanelFootnote(): Promise<void> {
@@ -2883,38 +2887,18 @@ export struct BlockPropertyPanel {
               })
             } else if (this.blockPanelAnchor !== null &&
               (this.blockPanelAnchor.tapType === 'mathInline' || this.blockPanelAnchor.type === 'formula')) {
-              Text('LaTeX')
-                .fontSize(FontSize.caption)
-                .fontColor($r('app.color.text_secondary'))
-                .width('100%')
-                .padding({ left: Space.s3, right: Space.s3, top: Space.s2 })
-              TextArea({ text: this.blockPanelFormulaValue })
-                .height(Size.touch * 2)
-                .fontSize(FontSize.body2)
-                .fontColor($r('app.color.text_primary'))
-                .fontFamily('monospace')
-                .backgroundColor($r('app.color.bg_secondary'))
-                .onChange((value: string): void => { this.blockPanelFormulaValue = value; })
-                .accessibilityText('LaTeX 公式')
-              FormulaPreviewWeb({
-                expression: this.blockPanelFormulaValue,
-                displayMode: !this.blockPanelFormulaModel?.inline,
-                onError: (): void => {
+              BlockPanelFormulaPanel({
+                formulaValue: this.blockPanelFormulaValue,
+                formulaMessage: this.blockPanelFormulaMessage,
+                inlineFormula: this.blockPanelFormulaModel !== null && this.blockPanelFormulaModel.inline,
+                onDraftChange: (value: string): void => {
+                  this.updateBlockPanelFormulaDraft(value);
+                },
+                onApply: (): void => { void this.saveBlockPanelFormula(); },
+                onPreviewError: (): void => {
                   this.recordBackgroundFailure('editor_preview', 'bridge', 'unknown', 'status_unknown', 'retry');
                 }
               })
-                .width('100%')
-                .height(Size.touch * 3)
-                .accessibilityText('公式实时预览')
-              if (this.blockPanelFormulaMessage.length > 0) {
-                Text(this.blockPanelFormulaMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3 })
-              }
-              Button('应用')
-                .onClick((): void => { void this.saveBlockPanelFormula(); })
             } else if (this.blockPanelActionLabel().length > 0) {
               Row() {
                 Text(this.blockPanelActionLabel())

@@ -51,10 +51,13 @@ test('21.5 block IDs parse at the paragraph end without rewriting their source',
 test('21.1 native panel uses the bundled preview and exact block replacement path', () => {
   const panel = fs.readFileSync(new URL(
     'entry/src/main/ets/components/BlockPropertyPanel.ets', root), 'utf8')
+  const formulaPanel = fs.readFileSync(new URL(
+    'entry/src/main/ets/components/BlockPanelFormulaPanel.ets', root), 'utf8')
   const preview = fs.readFileSync(new URL(
     'entry/src/main/ets/components/PreviewWebView.ets', root), 'utf8')
 
-  assert.match(panel, /FormulaPreviewWeb\(\{[\s\S]*?displayMode: !this\.blockPanelFormulaModel\?\.inline/)
+  assert.match(formulaPanel, /FormulaPreviewWeb\(\{[\s\S]*?displayMode: !this\.inlineFormula/)
+  assert.match(panel, /BlockPanelFormulaPanel\(\{[\s\S]*?inlineFormula: this\.blockPanelFormulaModel !== null && this\.blockPanelFormulaModel\.inline/)
   assert.match(panel, /MarkdownComplexBlockEdit\.parseFormula\(raw, inline\)/)
   assert.match(panel, /replaceBlockPanelInlineSource\(\s*this\.blockPanelFormulaRaw, replacement/)
   assert.match(preview, /\$rawfile\('mdpreview\/index\.html'\)/)
