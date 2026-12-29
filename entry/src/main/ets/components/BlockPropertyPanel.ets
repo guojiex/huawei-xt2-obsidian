@@ -30,6 +30,7 @@ import { BlockPanelImagePanel } from './BlockPanelImagePanel';
 import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
 import { BlockPanelWikiPanel } from './BlockPanelWikiPanel';
 import { BlockPanelFormulaPanel } from './BlockPanelFormulaPanel';
+import { BlockPanelCalloutPanel } from './BlockPanelCalloutPanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   isSameBlockPanelTarget,
@@ -1279,6 +1280,14 @@ export struct BlockPropertyPanel {
       }
     }
     await this.saveBlockPanelCalloutField('fold', index === 1 ? '+' : index === 2 ? '-' : '');
+  }
+
+  private updateBlockPanelCalloutTitleDraft(value: string): void {
+    this.blockPanelCalloutTitle = value;
+  }
+
+  private commitBlockPanelCalloutTitle(): void {
+    void this.saveBlockPanelCalloutField('title', this.blockPanelCalloutTitle);
   }
 
   private saveBlockPanelCalloutField(field: string, value: string): Promise<boolean> {
@@ -2659,89 +2668,30 @@ export struct BlockPropertyPanel {
               }
               this.BlockPanelBlockIdAction()
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.type === 'callout') {
-              if (this.blockPanelCalloutReady && this.blockPanelCalloutModel !== null) {
-                if (this.blockPanelCalloutModel.knownType) {
-                  Column({ space: Space.s1 }) {
-                    Text('类型')
-                      .fontSize(FontSize.caption)
-                      .fontColor($r('app.color.text_secondary'))
-                      .width('100%')
-                    Select(this.blockPanelCalloutTypeOptions())
-                      .selected(this.blockPanelCalloutTypeIndex())
-                      .value(this.blockPanelCalloutTypeValue())
-                      .fontColor($r('app.color.text_primary'))
-                      .width('100%')
-                      .onSelect((index: number, _value: string): void => {
-                        void this.saveBlockPanelCalloutType(index);
-                      })
-                  }
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                } else {
-                  Text(`类型 · 保留：${this.blockPanelCalloutModel.type}`)
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                    .height(Size.touch)
-                    .padding({ left: Space.s3, right: Space.s3 })
+              BlockPanelCalloutPanel({
+                ready: this.blockPanelCalloutReady,
+                hasModel: this.blockPanelCalloutModel !== null,
+                knownType: this.blockPanelCalloutModel !== null && this.blockPanelCalloutModel.knownType,
+                typeText: this.blockPanelCalloutModel !== null ? this.blockPanelCalloutModel.type : '',
+                typeOptions: this.blockPanelCalloutTypeOptions(),
+                typeIndex: this.blockPanelCalloutTypeIndex(),
+                typeValue: this.blockPanelCalloutTypeValue(),
+                title: this.blockPanelCalloutTitle,
+                fold: this.blockPanelCalloutFold,
+                message: this.blockPanelCalloutMessage,
+                onTitleDraftChange: (value: string): void => {
+                  this.updateBlockPanelCalloutTitleDraft(value);
+                },
+                onTitleCommit: (): void => {
+                  this.commitBlockPanelCalloutTitle();
+                },
+                onSelectType: (index: number): void => {
+                  void this.saveBlockPanelCalloutType(index);
+                },
+                onSelectFold: (index: number): void => {
+                  void this.saveBlockPanelCalloutFold(index);
                 }
-                Column({ space: Space.s1 }) {
-                  Text('标题')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                  TextInput({ text: this.blockPanelCalloutTitle, placeholder: '留空则使用默认标题' })
-                    .height(Size.buttonH)
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .placeholderColor($r('app.color.text_tertiary'))
-                    .padding({ left: Space.s2, right: Space.s2 })
-                    .backgroundColor($r('app.color.bg_secondary'))
-                    .borderRadius(Radius.control)
-                    .width('100%')
-                    .onChange((value: string): void => { this.blockPanelCalloutTitle = value; })
-                    .onSubmit((): void => {
-                      void this.saveBlockPanelCalloutField('title', this.blockPanelCalloutTitle);
-                    })
-                    .onBlur((): void => {
-                      void this.saveBlockPanelCalloutField('title', this.blockPanelCalloutTitle);
-                    })
-                    .accessibilityText('提示块标题')
-                }
-                .width('100%')
-                .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                if (this.blockPanelCalloutModel.knownType) {
-                  Column({ space: Space.s1 }) {
-                    Text('折叠')
-                      .fontSize(FontSize.caption)
-                      .fontColor($r('app.color.text_secondary'))
-                      .width('100%')
-                    Select(this.blockPanelCalloutFoldOptions())
-                      .selected(this.blockPanelCalloutFoldIndex())
-                      .value(this.blockPanelCalloutFoldValue())
-                      .fontColor($r('app.color.text_primary'))
-                      .width('100%')
-                      .onSelect((index: number, _value: string): void => {
-                        void this.saveBlockPanelCalloutFold(index);
-                      })
-                  }
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                }
-              } else {
-                Text(this.blockPanelCalloutMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              }
-              if (this.blockPanelCalloutMessage.length > 0 && this.blockPanelCalloutModel !== null) {
-                Text(this.blockPanelCalloutMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s1, bottom: Space.s2 })
-              }
+              })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.type === 'frontmatter') {
               if (!this.blockPanelFrontmatterReady || this.blockPanelFrontmatterModel === null) {
                 Text(this.blockPanelFrontmatterMessage)

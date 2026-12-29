@@ -12,6 +12,8 @@ const panelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockP
 const imagePanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelImagePanel.ets', root))
 const linkPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelLinkPanel.ets', root))
 const wikiPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelWikiPanel.ets', root))
+const formulaPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelFormulaPanel.ets', root))
+const calloutPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelCalloutPanel.ets', root))
 const previewSource = readSourceFile(new URL('entry/src/main/ets/components/PreviewWebView.ets', root))
 const mdpreviewSource = readSourceFile(new URL('web/mdpreview/src/index.ts', root))
 const anchorChangeStart = source.indexOf('  private onBlockAnchorChange(pane: string, anchor: PreviewBlockAnchor | null): void {')
@@ -632,9 +634,11 @@ test('21.2 unknown callout types keep their type and expose no type or fold cont
 
   assert.equal(content(), '> [!vendor_kind]- New title\n> body\n')
   assert.equal(writes.length, 1)
-  assert.match(panelSource.slice(panelBuilderStart, panelBuilderEnd),
-    /blockPanelCalloutModel\.knownType[\s\S]*?Select\(this\.blockPanelCalloutTypeOptions\(\)\)[\s\S]*?if \(this\.blockPanelCalloutModel\.knownType\)/)
-  assert.match(panelSource.slice(panelBuilderStart, panelBuilderEnd), /类型 · 保留：\$\{this\.blockPanelCalloutModel\.type\}/)
+  const builder = panelSource.slice(panelBuilderStart, panelBuilderEnd)
+  assert.match(builder, /BlockPanelCalloutPanel\(\{/)
+  assert.match(builder, /knownType: this\.blockPanelCalloutModel !== null && this\.blockPanelCalloutModel\.knownType/)
+  assert.match(calloutPanelSource, /if \(this\.knownType\)[\s\S]*?Select\(this\.typeOptions\)[\s\S]*?if \(this\.knownType\)/)
+  assert.match(calloutPanelSource, /类型 · 保留：\$\{this\.typeText\}/)
 })
 
 test('21.3 loads and edits only frontmatter, preserving outside source and undo', async () => {
