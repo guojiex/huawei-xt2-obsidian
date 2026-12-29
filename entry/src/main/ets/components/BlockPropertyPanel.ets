@@ -32,6 +32,7 @@ import { BlockPanelWikiPanel } from './BlockPanelWikiPanel';
 import { BlockPanelFormulaPanel } from './BlockPanelFormulaPanel';
 import { BlockPanelCalloutPanel } from './BlockPanelCalloutPanel';
 import { BlockPanelFootnotePanel } from './BlockPanelFootnotePanel';
+import { BlockPanelTablePanel } from './BlockPanelTablePanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   isSameBlockPanelTarget,
@@ -2493,115 +2494,6 @@ export struct BlockPropertyPanel {
     }
   }
 
-  @Builder
-  TableDirectionOption(axis: string, side: string, label: string, selected: boolean) {
-    Text(label)
-      .fontSize(FontSize.body2)
-      .fontColor(selected ? $r('app.color.brand') : $r('app.color.text_primary'))
-      .width(Size.touch * 1.5)
-      .height(Size.touch)
-      .textAlign(TextAlign.Center)
-      .backgroundColor(selected ? $r('app.color.brand_bg') : $r('app.color.bg_secondary'))
-      .borderRadius(Radius.control)
-      .focusable(true)
-      .onClick((): void => {
-        if (axis === 'row') {
-          this.tableInsertRowSide = side;
-        } else {
-          this.tableInsertColumnSide = side;
-        }
-      })
-      .accessibilityText(`${axis === 'row' ? '行' : '列'}插入方向：${label}`)
-  }
-
-  @Builder
-  TableStructurePanelAction(label: string, icon: string, type: string, side: string, enabled: boolean) {
-    Row({ space: Space.s2 }) {
-      Icon(icon, Space.s5, $r('app.color.text_primary'))
-      Text(label)
-        .fontSize(FontSize.body2)
-        .fontColor($r('app.color.text_primary'))
-        .layoutWeight(1)
-    }
-    .width('100%')
-    .height(Size.touch)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .backgroundColor($r('app.color.bg_secondary'))
-    .borderRadius(Radius.control)
-    .enabled(enabled)
-    .focusable(true)
-    .onClick((): void => {
-      this.applyTableStructureOperation(this.blockPanelPane, type, side);
-    })
-    .accessibilityText(label)
-  }
-
-  @Builder
-  TableStructurePanel() {
-    if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tableStructureEditable) {
-      Column({ space: Space.s2 }) {
-        Text('插入行')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-        Row({ space: Space.s2 }) {
-          this.TableDirectionOption('row', 'up', '上方',
-            this.tableInsertRowSide === 'up')
-          this.TableDirectionOption('row', 'down', '下方',
-            this.tableInsertRowSide === 'down')
-        }
-        .width('100%')
-        this.TableStructurePanelAction('插入行', 'plus', 'insertRow', this.tableInsertRowSide,
-          this.blockPanelAnchor.tableRow > 0 || this.tableInsertRowSide === 'down')
-        if (this.blockPanelAnchor.tableRow === 0 && this.tableInsertRowSide === 'up') {
-          Text('表头上方不能插入行')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-        }
-
-        Text('插入列')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .padding({ top: Space.s2 })
-        Row({ space: Space.s2 }) {
-          this.TableDirectionOption('column', 'left', '左侧',
-            this.tableInsertColumnSide === 'left')
-          this.TableDirectionOption('column', 'right', '右侧',
-            this.tableInsertColumnSide === 'right')
-        }
-        .width('100%')
-        this.TableStructurePanelAction('插入列', 'plus', 'insertColumn', this.tableInsertColumnSide, true)
-
-        Text('删除')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          .padding({ top: Space.s2 })
-        this.TableStructurePanelAction('删除当前行', 'trash', 'deleteRow', 'down',
-          this.blockPanelAnchor.tableRow > 0)
-        if (this.blockPanelAnchor.tableRow === 0) {
-          Text('表头行不能删除')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-        }
-        this.TableStructurePanelAction('删除当前列', 'trash', 'deleteColumn', 'left',
-          this.blockPanelAnchor.tableColumns > 1)
-        if (this.blockPanelAnchor.tableColumns <= 1) {
-          Text('至少保留一列')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .width('100%')
-        }
-      }
-      .width('100%')
-      .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-    }
-  }
-
-
   build() {
     if (this.blockSourceEditing) {
       Column() {
@@ -2651,7 +2543,22 @@ export struct BlockPropertyPanel {
                 .width('100%')
                 .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.type === 'table') {
-              this.TableStructurePanel()
+              BlockPanelTablePanel({
+                editable: this.blockPanelAnchor !== null && this.blockPanelAnchor.tableStructureEditable,
+                tableRow: this.blockPanelAnchor !== null ? this.blockPanelAnchor.tableRow : 0,
+                tableColumns: this.blockPanelAnchor !== null ? this.blockPanelAnchor.tableColumns : 0,
+                rowSide: this.tableInsertRowSide,
+                columnSide: this.tableInsertColumnSide,
+                onRowSideChange: (side: string): void => {
+                  this.tableInsertRowSide = side;
+                },
+                onColumnSideChange: (side: string): void => {
+                  this.tableInsertColumnSide = side;
+                },
+                onApply: (type: string, side: string): void => {
+                  this.applyTableStructureOperation(this.blockPanelPane, type, side);
+                }
+              })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.type === 'paragraph' &&
               this.blockPanelAnchor.tapType === '' && this.blockPanelAnchor.inlineIndex < 0) {
               if (this.blockPanelInlineItems.length > 0) {
