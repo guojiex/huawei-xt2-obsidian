@@ -33,6 +33,7 @@ import { BlockPanelFormulaPanel } from './BlockPanelFormulaPanel';
 import { BlockPanelCalloutPanel } from './BlockPanelCalloutPanel';
 import { BlockPanelFootnotePanel } from './BlockPanelFootnotePanel';
 import { BlockPanelTablePanel } from './BlockPanelTablePanel';
+import { BlockPanelSourcePanel } from './BlockPanelSourcePanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   isSameBlockPanelTarget,
@@ -2343,6 +2344,10 @@ export struct BlockPropertyPanel {
     this.blockSourceOpenRequestId = 0;
   }
 
+  private updateBlockSourceDraft(value: string): void {
+    this.blockSourceDraft = value;
+  }
+
   private cancelBlockSourceDrawer(): void {
     const anchor: PreviewBlockAnchor | null = this.blockPanelAnchor;
     this.resetBlockSourceEditor();
@@ -2496,39 +2501,21 @@ export struct BlockPropertyPanel {
 
   build() {
     if (this.blockSourceEditing) {
-      Column() {
-        Text(this.blockSourceBlockType)
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-        Text(this.blockSourceDescription())
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_tertiary'))
-          .width('100%')
-        TextArea({ text: this.blockSourceDraft })
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.text_primary'))
-          .fontFamily('monospace')
-          .backgroundColor($r('app.color.bg_secondary'))
-          .width('100%')
-          .layoutWeight(1)
-          .constraintSize({ minHeight: Size.touch * 4 })
-          .onChange((value: string): void => { this.blockSourceDraft = value; })
-          .onKeyEvent((event: KeyEvent): boolean => { return this.onBlockSourceEditorKey(event); })
-          .accessibilityText('块源码')
-        Row({ space: Space.s2 }) {
-          Button('取消')
-            .onClick((): void => { this.cancelBlockSourceDrawer(); })
-          Button('保存')
-            .onClick((): void => { void this.saveBlockSourceDrawer(); })
-        }
-        .width('100%')
-        .justifyContent(FlexAlign.End)
-      }
-      .width('100%')
-      .constraintSize({ maxHeight: this.blockPanelMaxHeight })
-      .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-      .onKeyEvent((event: KeyEvent): void => { this.onBlockPropertyPanelKey(event); })
+      BlockPanelSourcePanel({
+        blockType: this.blockSourceBlockType,
+        description: this.blockSourceDescription(),
+        draft: this.blockSourceDraft,
+        maxHeight: this.blockPanelMaxHeight,
+        onDraftChange: (value: string): void => {
+          this.updateBlockSourceDraft(value);
+        },
+        onEditorKey: (event: KeyEvent): boolean => {
+          return this.onBlockSourceEditorKey(event);
+        },
+        onCancel: (): void => { this.cancelBlockSourceDrawer(); },
+        onSave: (): void => { void this.saveBlockSourceDrawer(); },
+        onPanelKey: (event: KeyEvent): void => { this.onBlockPropertyPanelKey(event); }
+      })
     } else {
       Column() {
         Scroll() {
