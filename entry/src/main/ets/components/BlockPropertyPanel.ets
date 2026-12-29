@@ -31,6 +31,7 @@ import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
 import { BlockPanelWikiPanel } from './BlockPanelWikiPanel';
 import { BlockPanelFormulaPanel } from './BlockPanelFormulaPanel';
 import { BlockPanelCalloutPanel } from './BlockPanelCalloutPanel';
+import { BlockPanelFootnotePanel } from './BlockPanelFootnotePanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   isSameBlockPanelTarget,
@@ -996,6 +997,10 @@ export struct BlockPropertyPanel {
     } finally {
       this.blockPanelFootnoteSaving = false;
     }
+  }
+
+  private updateBlockPanelFootnoteBodyDraft(value: string): void {
+    this.blockPanelFootnoteBody = value;
   }
 
   private async jumpBlockPanelFootnote(): Promise<void> {
@@ -2724,47 +2729,20 @@ export struct BlockPropertyPanel {
             } else if (this.blockPanelAnchor !== null &&
               (this.blockPanelAnchor.tapType === 'footnoteRef' ||
               this.blockPanelAnchor.type === 'footnoteDefinition')) {
-              if (!this.blockPanelFootnoteReady) {
-                Text(this.blockPanelFootnoteMessage)
-                  .fontSize(FontSize.caption)
-                  .fontColor($r('app.color.text_secondary'))
-                  .width('100%')
-                  .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-              } else {
-                if (this.blockPanelFootnoteMessage.length > 0) {
-                  Text(this.blockPanelFootnoteMessage)
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-                }
-                if (this.blockPanelFootnoteEditable) {
-                  Text('脚注正文')
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .width('100%')
-                    .padding({ left: Space.s3, right: Space.s3, top: Space.s2 })
-                  TextArea({ text: this.blockPanelFootnoteBody })
-                    .height(Size.touch * 4)
-                    .fontSize(FontSize.body2)
-                    .fontColor($r('app.color.text_primary'))
-                    .fontFamily('monospace')
-                    .backgroundColor($r('app.color.bg_secondary'))
-                    .onChange((value: string): void => {
-                      if (!this.blockPanelFootnoteSaving) {
-                        this.blockPanelFootnoteBody = value;
-                      }
-                    })
-                    .accessibilityText('脚注正文')
-                  Button('应用')
-                    .enabled(!this.blockPanelFootnoteSaving)
-                    .onClick((): void => { void this.saveBlockPanelFootnote(); })
-                }
-                if (this.blockPanelFootnoteJumpFrom >= 0) {
-                  Button(this.blockPanelAnchor.tapType === 'footnoteRef' ? '跳到定义处' : '跳回引用处')
-                    .onClick((): void => { void this.jumpBlockPanelFootnote(); })
-                }
-              }
+              BlockPanelFootnotePanel({
+                ready: this.blockPanelFootnoteReady,
+                editable: this.blockPanelFootnoteEditable,
+                body: this.blockPanelFootnoteBody,
+                message: this.blockPanelFootnoteMessage,
+                saving: this.blockPanelFootnoteSaving,
+                jumpFrom: this.blockPanelFootnoteJumpFrom,
+                isFootnoteRef: this.blockPanelAnchor.tapType === 'footnoteRef',
+                onBodyDraftChange: (value: string): void => {
+                  this.updateBlockPanelFootnoteBodyDraft(value);
+                },
+                onApply: (): void => { void this.saveBlockPanelFootnote(); },
+                onJump: (): void => { void this.jumpBlockPanelFootnote(); }
+              })
             } else if (this.blockPanelAnchor !== null && this.blockPanelAnchor.tapType === 'link') {
               BlockPanelLinkPanel({
                 actionLabel: this.blockPanelActionLabel(),

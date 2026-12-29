@@ -276,6 +276,8 @@ test('21.4 new footnote definitions use the source line ending without a termina
 test('21.4 native panel wires footnote references, definitions, jumps, and guarded writes', () => {
   const panel = fs.readFileSync(new URL(
     'entry/src/main/ets/components/BlockPropertyPanel.ets', root), 'utf8')
+  const footnotePanel = fs.readFileSync(new URL(
+    'entry/src/main/ets/components/BlockPanelFootnotePanel.ets', root), 'utf8')
   const preview = fs.readFileSync(new URL('entry/src/main/ets/components/PreviewWebView.ets', root), 'utf8')
   const renderer = fs.readFileSync(new URL('web/mdpreview/src/renderer.mjs', root), 'utf8')
   const mapping = fs.readFileSync(new URL('web/mdpreview/src/sourceMapping.mjs', root), 'utf8')
@@ -288,7 +290,8 @@ test('21.4 native panel wires footnote references, definitions, jumps, and guard
   assert.match(panel, /source !== this\.blockPanelFootnoteSourceSnapshot/)
   assert.match(panel, /replaceBlockSource\(from, to, expectedSource, replacement, revision, 'input', false\)/)
   assert.match(panel, /scrollToSourceLine\(target\)/)
-  assert.match(panel, /脚注正文/)
+  assert.match(footnotePanel, /脚注正文/)
+  assert.match(panel, /BlockPanelFootnotePanel\(\{/)
   assert.match(preview, /'footnoteRef'/)
   assert.match(renderer, /name: 'footnoteDefinition'/)
   assert.match(renderer, /name: 'footnoteRef'/)
