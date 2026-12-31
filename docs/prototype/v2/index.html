@@ -90,6 +90,18 @@
 .pane-note-title{font-size:var(--caption);line-height:1.6;padding:var(--s1) var(--s4);color:var(--muted);font-weight:400}.window,.window.phone,.window.double{width:min(100%,var(--preview-width,var(--window-width)));height:var(--preview-height,var(--window-height));min-height:0}#viewportLabel{font-size:var(--caption)}#rotateViewport[aria-pressed=true]{color:var(--blue);background:var(--blue-soft)}.window.compact-height .brand{margin-bottom:var(--s1);padding:0}.window.compact-height .sidebar{padding:var(--s2)}.window.compact-height .vault{margin-bottom:0}.window.compact-height .vault summary{padding:var(--s1)}.window.compact-height .tree-help,.window.compact-height .sidebar-bottom{display:none}.window.compact-height .nav-label{padding-top:var(--s1)}
 .nav-head{display:flex;align-items:center;gap:var(--s1);padding-right:var(--s1)}.folder-entry{display:flex;align-items:center;gap:var(--s1)}.folder-entry>.tree-row{flex:1;width:auto;min-width:0}.folder-add{display:grid;place-items:center;flex:none;width:var(--touch);height:var(--touch);padding:var(--s2);color:var(--muted)}.folder-add:hover{color:var(--blue)}.folder-add svg{width:18px;height:18px}.new-entry-kind{display:flex;gap:var(--s2);margin:var(--s3) 0}.new-entry-kind button{flex:1;border:var(--stroke) solid var(--line)}.new-entry-kind button[aria-pressed=true]{color:var(--blue);background:var(--blue-soft);border-color:var(--blue)}.nav-head .nav-label{flex:1;min-width:0;padding-right:0}.nav-icon{display:grid;place-items:center;flex:none;width:var(--touch);height:var(--touch);padding:var(--s2);color:var(--muted);background:transparent;border-radius:var(--small-r)}.nav-icon:hover{color:var(--blue);background:var(--blue-soft)}.nav-icon svg{width:var(--tree-icon);height:var(--tree-icon);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .quick-search-dialog .search-field{display:block;margin:var(--s4) 0 var(--s2)}.quick-search-dialog input{width:100%;min-height:var(--touch);padding:var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--nav);color:var(--ink);font:inherit}.search-results-head{display:flex;justify-content:space-between;gap:var(--s2);padding:var(--s3) 0 var(--s2);color:var(--muted);font-size:var(--caption)}.search-results{max-height:min(52vh,var(--panel-height));overflow:auto}.search-result{display:block;width:100%;margin:var(--s1) 0;padding:var(--s3);text-align:left;background:var(--nav);border-radius:var(--small-r)}.search-result strong,.search-result small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.search-result small,.search-result .search-excerpt{color:var(--muted);font-size:var(--caption)}.search-result .search-excerpt{display:block;margin-top:var(--s1);white-space:normal;overflow-wrap:anywhere}
+/* 设计稿验收清单：showcase 内、设备窗口之外；?review=<id> 直达并用虚线框标出要看的控件 */
+.review-panel{margin:0 0 var(--s6);padding:var(--s4) var(--s5);border:var(--stroke) dashed var(--cb-warn);border-radius:var(--r);background:var(--paper)}
+.review-head h2{margin:0;font-size:var(--body);font-weight:600}.review-head p{margin:var(--s1) 0 var(--s3);color:var(--muted);font-size:var(--small)}
+.review-key{padding:0 var(--s1);outline:calc(var(--stroke) * 2) dashed var(--cb-warn);font-weight:500}
+.review-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--s16) * 5),1fr));gap:var(--s2)}
+.review-list li{display:flex;align-items:center;gap:var(--s2);min-height:var(--touch);padding:var(--s1) var(--s3);border-radius:var(--small-r);background:var(--nav);font-size:var(--small)}
+.review-list li[aria-current=true]{box-shadow:inset 0 0 0 calc(var(--stroke) * 2) var(--cb-warn)}
+.review-list a{color:var(--ink);text-decoration:none}.review-list a:first-child{flex:1;min-width:0}.review-list a:hover{color:var(--blue)}
+.review-list small{color:var(--muted);font-size:var(--caption)}.review-list .review-dark{flex:none;color:var(--muted);font-size:var(--caption)}
+.review-now{margin-top:var(--s3);padding-top:var(--s3);border-top:var(--stroke) solid var(--line);font-size:var(--small)}
+.review-now strong{display:block;margin-bottom:var(--s1)}.review-now ul{margin:0;padding-left:var(--s5);color:var(--muted);line-height:var(--leading)}
+.review-mark{outline:calc(var(--stroke) * 2) dashed var(--cb-warn)!important;outline-offset:var(--s1)}
 /* v2.111 搜索命中段：结果行内「小节 › 命中句」，可展开多处命中；上次打开的结果有标记 */
 .search-item{margin:var(--s1) 0;border-radius:var(--small-r);background:var(--nav)}
 .search-item .search-result{margin:0;background:none}
@@ -1242,7 +1254,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 </style><style id="todoDesignStyle">
 /* v2.74 全库待办设计稿：库级扫描、按笔记 / 截止日期浏览、负责人筛选、只改勾选行。
    所有颜色 / 间距 / 字号引用既有 token；本稿只改原型内存态，不读写笔记，不写入 localStorage。 */
-#todoDesignStyle{--todo-rail:calc(var(--stats-content-width) * .25);--todo-check:calc(var(--s6) + var(--s1));--todo-shell:calc(var(--stats-content-width) + var(--s8));--todo-empty:calc(var(--s16) * 4)}
+#todoPage{--todo-rail:calc(var(--stats-content-width) * .25);--todo-check:calc(var(--s6) + var(--s1));--todo-shell:calc(var(--stats-content-width) + var(--s8));--todo-empty:calc(var(--s16) * 4)}
 .window.todo-open>.sidebar,.window.todo-open>.workspace,.window.todo-open>.split-control{display:none!important}
 .todo-page{width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;background:linear-gradient(135deg,color-mix(in srgb,var(--blue-soft) 38%,var(--nav)),var(--nav) 46%)}
 .todo-header{flex:none;display:flex;align-items:center;gap:var(--s4);padding:var(--s3) var(--s10);background:var(--paper);border-bottom:var(--stroke) solid var(--line)}
@@ -1348,7 +1360,8 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .ask-actions button{min-height:var(--touch);padding:0 var(--s5);border-radius:var(--pill);font-weight:500}
 .ask-actions .primary{background:var(--blue);color:var(--paper)}.ask-actions .primary:disabled{opacity:.4}
 /* v2.112 下次要问：待办页的一个范围；问题行带原话与「必问」开关 */
-.todo-must-only{margin-top:var(--s2);min-height:var(--touch);padding:0 var(--s4);border-radius:var(--pill);border:var(--stroke) solid var(--line);color:var(--muted);font-size:var(--small)}
+.todo-kind{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2)}.todo-kind .todo-sort button{padding:0 var(--s4)}
+.todo-must-only{min-height:var(--touch);padding:0 var(--s4);border-radius:var(--pill);border:var(--stroke) solid var(--line);color:var(--muted);font-size:var(--small)}
 .todo-must-only[aria-pressed=true],.todo-must[aria-pressed=true]{background:var(--blue-soft);border-color:var(--blue);color:var(--blue)}
 .todo-must-only:disabled{opacity:.4}
 .todo-item.is-ask{grid-template-columns:auto minmax(0,1fr) auto}
@@ -1486,6 +1499,11 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 </style>
 </head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
+    <section aria-labelledby="reviewTitle" class="review-panel" id="reviewPanel">
+        <div class="review-head"><h2 id="reviewTitle">待你确认 · 2026-12-31 四批设计稿</h2><p>点一项会带参数重新打开本页并摆好状态；<b class="review-key">虚线框</b>是要看的地方。每项右侧可切深色。</p></div>
+        <ol class="review-list" id="reviewList"></ol>
+        <div aria-live="polite" class="review-now hidden" id="reviewNow"></div>
+    </section>
     <main class="window" data-mode-style="outline" id="window"><div class="sysbar" id="sysbar" aria-hidden="true"><span class="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M4 18v-2M9 18v-5M14 18v-8M19 18V7"/></svg><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M5 10h9v4H5z"/></svg></span></div><div class="sys-indicator" aria-hidden="true"></div><div class="immersive-chrome" id="immersiveChrome"><div class="ic-top" role="toolbar" aria-label="沉浸阅读"><button type="button" class="icon" id="icExit" aria-label="退出沉浸阅读" title="退出（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><div class="ic-title"><strong id="icTitle"></strong><small id="icMeta"></small></div><button type="button" class="ic-text" id="icEdit">编辑</button></div><div class="ic-bottom" role="toolbar" aria-label="阅读设置"><button type="button" class="icon" id="icSmaller" aria-label="缩小字号">A−</button><div class="ic-progress" id="icProgress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="icBar"></i></div><span class="ic-pct" id="icPct">0%</span><button type="button" class="icon" id="icLarger" aria-label="放大字号">A+</button><button type="button" class="icon" id="icTheme" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button></div></div><p class="immersive-hint" id="immersiveHint" aria-live="polite">轻点屏幕显示工具 · Esc 退出</p>
         <section class="vault-lock hidden" id="vaultLock" role="dialog" aria-modal="true" aria-labelledby="vaultLockTitle"><div class="vault-lock-card"><span class="vault-lock-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><h2 id="vaultLockTitle"></h2><p class="vault-lock-sub">输入访问密码以打开这个知识库</p><form class="vault-lock-form" id="vaultLockForm" autocomplete="off"><input id="vaultLockInput" type="password" inputmode="numeric" aria-label="访问密码" placeholder="访问密码" aria-describedby="vaultLockError"><button type="submit" class="primary" id="vaultLockSubmit">解锁</button></form><p class="vault-lock-error" id="vaultLockError" role="alert"></p><div class="vault-lock-links"><button type="button" id="vaultLockBack">返回上一个知识库</button><button type="button" id="vaultLockForgot" aria-expanded="false" aria-controls="vaultLockHelp">忘记密码？</button></div><p class="vault-lock-help hidden" id="vaultLockHelp">访问密码只是门禁，笔记文件没有加密。忘记时可在「管理库」里通过系统锁屏验证移除密码；无法验证时，删除该库后重新导入原目录即可（本地沙箱库删除即丢失，请先导出）。</p><p class="vault-lock-demo"><span class="import-demo-tag">演示</span><span>本页演示密码 <b>2468</b></span><button type="button" id="vaultLockFill">一键填入</button></p></div></section>
         <aside class="sidebar" id="navSidebar">
@@ -2137,14 +2155,6 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                 </section>
                 <section aria-label="排序与筛选" class="todo-controls" id="todoControls">
                     <div class="todo-sort-group">
-                        <span class="todo-control-label" id="todoKindLabel">范围</span>
-                        <div aria-labelledby="todoKindLabel" class="todo-sort" role="group">
-                            <button aria-pressed="true" id="todoKindAll" type="button">全部待办</button>
-                            <button aria-pressed="false" id="todoKindAsk" type="button">下次要问</button>
-                        </div>
-                        <button aria-pressed="false" class="todo-must-only hidden" id="todoMustOnly" type="button">只看必问</button>
-                    </div>
-                    <div class="todo-sort-group">
                         <span class="todo-control-label" id="todoSortLabel">排列</span>
                         <div aria-labelledby="todoSortLabel" class="todo-sort" role="group">
                             <button aria-pressed="true" id="todoSortNote" type="button">按笔记</button>
@@ -2161,6 +2171,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
             <section aria-labelledby="todoListTitle" class="todo-content">
                 <header class="todo-list-head">
                     <div class="todo-list-heading"><p class="todo-list-kicker" id="todoModeLabel">按笔记浏览</p><h3 id="todoListTitle">未完成事项</h3></div>
+                    <div class="todo-kind"><div aria-label="范围" class="todo-sort" role="group"><button aria-pressed="true" id="todoKindAll" type="button">全部待办</button><button aria-pressed="false" id="todoKindAsk" type="button">下次要问</button></div><button aria-pressed="false" class="todo-must-only hidden" id="todoMustOnly" type="button">只看必问</button></div>
                     <span aria-live="polite" class="todo-list-meta" id="todoListMeta"></span>
                 </header>
                 <div aria-live="polite" class="todo-banners" id="todoBanners"></div>
@@ -2364,8 +2375,12 @@ var todoAssignee='all';
 var todoScenario='normal';
 var todoKind='all';
 var todoMustOnly=false;
+var reviewParam='';
+var reviewDark=false;
 (function(){
   var params=new URLSearchParams(window.location.search);
+  reviewParam=params.get('review')||'';
+  reviewDark=params.get('theme')==='dark';
   if(params.get('view')==='todo'){
     todoOpen=true;
     var scenarios=['normal','loading','refresh','partial','error','empty','noTasks','conflict'];
@@ -5087,7 +5102,7 @@ const TODO_DATA={
       '',
       '## 要推进的',
       '- [ ] 给妈妈回一个长电话 📅 2026-12-21 @我',
-      '- [ ] 整理书架最下面那一层 @阿澈',
+      '- [ ] 书架最下面那层的旧杂志还留吗？ @阿澈 #待问',
       '- [ ] 把阳台的薄荷换个大一点的花盆 📅 2026-12-24 @我',
       '- [x] 周日去取修好的伞',
       '',
@@ -5100,7 +5115,8 @@ const TODO_DATA={
       '## 给明年的自己',
       '- [ ] 给明年的自己写一封信 📅 2026-12-22 @我',
       '- [ ] 整理今年拍的照片，挑十二张冲印 📅 2026-12-28 @阿澈',
-      '- [ ] 更新常用联系人的地址 @阿澈',
+      '- [ ] 常用联系人的新地址找谁要？ @阿澈 #待问 #必问',
+      '  > 去年寄的贺卡有两张被退回来了',
       '- [ ] 学会做一道新的汤 📅 2027-01-03 @我',
       '',
       '不急着做完，先把想做的写下来。'
@@ -5788,6 +5804,30 @@ if(todoOpen){
 }else{
   renderTodoEntry();
 }
+})();
+</script>
+<script>
+/* 设计稿验收清单：?review=<id> 把原型摆到待看状态并标出控件。只驱动既有交互，不改任何设计行为。 */
+(function(){
+  const two=()=>{const ids=currentNotes().map(n=>n.id);setViewport('wide');openInPane(ids[0],'left');openInPane(ids[1],'right');return ids;};
+  const REVIEW=[
+    {id:'pin',ver:'v2.109',title:'顶栏「更多」固定参考栏',marks:['#mobilePin'],run(){two();activatePane('right');$('mobileMore').open=true;},look:['右栏激活时，「更多 → 当前笔记」里有「固定为参考栏」。','点它之后再点左栏：这一项应消失（只在右栏激活时出现）。']},
+    {id:'pinned',ver:'v2.109',title:'固定后右栏只读、摘录写明去向',marks:['#refPinChip','#reference'],run(){two();activatePane('right');setRefPinned(true,true);},look:['右栏点正文、表格、任务框：都应改不动。','在右栏选中一句话：菜单应是「摘到《基础排版》｜下次问｜朗读｜全库搜索」（这一步我没能自动验证）。','点「摘到…」后提示应写明「已摘到《篇名》文末 / 光标处」。']},
+    {id:'switch',ver:'v2.109',title:'单屏简单模式切回另一篇',marks:['#switchPane'],run(){two();setViewport('phone');$('mobileMore').open=true;},look:['单屏「更多」里有「切换到笔记：篇名」，点后切到另一篇。']},
+    {id:'pick',ver:'v2.110',title:'只发所选文字',marks:['.share-text-mode','#sharePickNext'],run(){setViewport('wide');$('shareBtn').click();$('shareText').click();document.querySelector('[data-share-text-mode="pick"]').click();},look:['默认一段不选，「核对文字稿」禁用，底部没有「分享文本」。','勾两段 → 核对文字稿：只有这两段，没有属性区、图片、双链路径。','改几个字 → 返回 → 再选文本：改动还在。全部取消勾选：不能继续。','右上切单屏再看一次（底部半模态）。']},
+    {id:'search',ver:'v2.111',title:'搜索看命中段',marks:['.search-more','.search-excerpt'],run(){setViewport('wide');openQuickSearch();const q=$('quickSearchInput');q.value='练习';q.dispatchEvent(new Event('input',{bubbles:true}));},look:['结果行有「小节 › 命中句」，命中词高亮。','点「另有 N 处命中 / 正文有 N 处命中」原位展开；点其中一处 → 打开并定位到该段。','再点顶栏搜索：搜索词还在、展开还在、上次那条有「上次打开」。']},
+    {id:'ask',ver:'v2.112',title:'待办页「下次要问」',marks:['#todoKindAsk','#todoMustOnly','.todo-must'],run(){setViewport('wide');$('todoEntry').click();$('todoKindAsk').click();$('todoKindAsk').scrollIntoView({block:'start'});},look:['范围切到「下次要问」：2 问，第一条带原话引用且已是必问。','点「只看必问」剩 1 条，计数写「其余 1 问仍未答」。','切回「全部待办」仍是 7 项。']},
+    {id:'askdialog',ver:'v2.112',title:'「下次问」弹窗',marks:['#askTarget','#askSave'],run(){const ids=two();activatePane('left');const block=Array.from($('article').querySelectorAll('[data-source-end]')).find(el=>el.textContent.trim().length>8);openAskDialog('left',block?block.textContent.trim():'选中的一句话',block?Number(block.dataset.sourceEnd):-1);},look:['上方是选中的原话，下方一行写明将写到哪篇、哪里。','输入问题 → 记下：该段下面多一行「- [ ] 问题 #待问」和引用的原话；提示可撤销。','真实入口是选中文字后的菜单项「下次问」，这里直接打开了弹窗。']}
+  ];
+  const active=reviewParam,dark=reviewDark;
+  const link=(item,theme)=>'?ui=2&vault=reading&review='+item.id+(theme?'&theme='+theme:'');
+  $('reviewList').innerHTML=REVIEW.map(item=>'<li aria-current="'+(item.id===active)+'"><a href="'+link(item,'')+'"><small>'+item.ver+'</small> '+esc(item.title)+'</a><a class="review-dark" href="'+link(item,'dark')+'">深色</a></li>').join('');
+  const item=REVIEW.find(entry=>entry.id===active);if(!item)return;
+  window.addEventListener('load',()=>setTimeout(()=>{
+    try{item.run();}catch(error){$('reviewNow').classList.remove('hidden');$('reviewNow').textContent='没能自动摆好「'+item.title+'」：'+error.message;return;}
+    const mark=()=>{for(const selector of item.marks)for(const el of document.querySelectorAll(selector))el.classList.add('review-mark');};mark();let rounds=0;const again=setInterval(()=>{mark();if(++rounds>=40)clearInterval(again);},500);
+    $('reviewNow').classList.remove('hidden');$('reviewNow').innerHTML='<strong>现在看：'+item.ver+' '+esc(item.title)+(dark?'（深色）':'')+'</strong><ul>'+item.look.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>';
+  },400));
 })();
 </script>
 </body></html>
