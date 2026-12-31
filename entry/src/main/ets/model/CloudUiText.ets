@@ -237,17 +237,17 @@ export function cloudVaultTag(entry: VaultEntry): string {
 }
 
 /**
- * 库管理卡片副文案（设计 §4 与既有三态）：
- * 云库 `cloud/<id> · 已同步`；外部库沿用原授权说明；沙箱库沿用 vaults/ 前缀。
+ * 库管理卡片副文案（v2.81 去技术词，对齐原型 renderVaultManager）：
+ * 云库「华为云空间 · 已同步」；外部库沿用原授权说明；Git 库「通过 Git 同步」；本机库「仅存在本机」。
  */
 export function cloudVaultSubtitle(entry: VaultEntry): string {
   if (isCloudVault(entry)) {
-    return 'cloud/' + entry.id + ' · 已同步';
+    return '华为云空间 · 已同步';
   }
   if (entry.rootKind === 'external') {
     return '已关联原目录 · 直接读写，不复制文件';
   }
-  return 'vaults/' + entry.id + (entry.type === 'git' ? ' · Git 仓库' : ' · 不参与同步');
+  return entry.type === 'git' ? '通过 Git 同步' : '仅存在本机';
 }
 
 /** 云空间库列表行的路径片段（设计 §3：`cloud/<id>`）。 */
@@ -276,7 +276,7 @@ export function cloudCreateDialogDescription(choice: CloudStorageChoice): string
   if (choice === CLOUD_STORAGE_CLOUD) {
     return '这个库的笔记正文、图片附件与所有改动都会存入华为云空间，登录同一华为账号的设备自动出现并保持同步；应用设置、令牌与本地历史等不上云。';
   }
-  return '在 vaults/ 下新建一个目录，不参与同步，与现有库互不影响。';
+  return '在本机新建一个独立笔记库，不会同步到其他设备，与现有库互不影响。';
 }
 
 /** 目录预览前缀（设计 §4：vaults/<id> vs cloud/<id>；重名后缀由调用方拼）。 */

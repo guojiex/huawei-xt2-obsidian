@@ -676,8 +676,8 @@ export struct ImportVaultDialog {
             .padding(Space.s3)
             .borderRadius(Radius.control)
             .backgroundColor($r('app.color.bg_secondary'))
-          Text('目标知识库：vaults/' + (this.gitRemote.trim().length > 0
-            ? this.onPreviewGitVaultId(this.gitRemote) : '填写地址后预览'))
+          Text('将导入为新库「' + (this.gitRemote.trim().length > 0
+            ? this.onPreviewGitVaultId(this.gitRemote) : '填写地址后预览') + '」')
             .fontSize(FontSize.caption)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')

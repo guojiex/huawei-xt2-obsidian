@@ -121,15 +121,18 @@ test('buildCloudStateCard 是组件唯一消费结构：六态字段齐全且类
   }
 });
 
-test('库标签 / 副文案：云库显示华为云空间与 cloud/ 前缀，其余三态沿用原文案', () => {
+test('库标签 / 副文案：v2.81 去技术词后卡片副文案不再出现库目录路径', () => {
   assert.equal(ui.cloudVaultTag(vault()), '华为云空间');
   assert.equal(ui.cloudVaultTag(vault({ rootKind: 'external' })), '本地目录');
   assert.equal(ui.cloudVaultTag(vault({ rootKind: undefined, type: 'git' })), 'Git');
   assert.equal(ui.cloudVaultTag(vault({ rootKind: undefined, type: 'local' })), '本地');
-  assert.equal(ui.cloudVaultSubtitle(vault()), 'cloud/work · 已同步');
+  assert.equal(ui.cloudVaultSubtitle(vault()), '华为云空间 · 已同步');
   assert.equal(ui.cloudVaultPathLabel(vault()), 'cloud/work');
-  assert.ok(ui.cloudVaultSubtitle(vault({ rootKind: 'external' })).includes('已关联原目录'));
-  assert.ok(ui.cloudVaultSubtitle(vault({ rootKind: undefined, type: 'local' })).startsWith('vaults/'));
+  assert.equal(ui.cloudVaultSubtitle(vault({ rootKind: 'external' })),
+    '已关联原目录 · 直接读写，不复制文件');
+  assert.equal(ui.cloudVaultSubtitle(vault({ rootKind: undefined, type: 'git' })), '通过 Git 同步');
+  assert.equal(ui.cloudVaultSubtitle(vault({ rootKind: undefined, type: 'local' })), '仅存在本机');
+  assert.ok(!ui.cloudVaultSubtitle(vault({ rootKind: undefined, type: 'local' })).includes('vaults/'));
   assert.equal(ui.isCloudVault(vault()), true);
   assert.equal(ui.isCloudVault(vault({ rootKind: 'external' })), false);
 });
@@ -139,7 +142,8 @@ test('新建库存储位置段选：标题/说明/目录前缀随选择切换（
   assert.equal(ui.cloudStorageLabel(ui.CLOUD_STORAGE_CLOUD), '华为云空间');
   assert.equal(ui.cloudCreateDialogTitle(ui.CLOUD_STORAGE_LOCAL), '新建本地笔记库');
   assert.equal(ui.cloudCreateDialogTitle(ui.CLOUD_STORAGE_CLOUD), '新建云空间笔记库');
-  assert.ok(ui.cloudCreateDialogDescription(ui.CLOUD_STORAGE_LOCAL).includes('vaults/'));
+  assert.equal(ui.cloudCreateDialogDescription(ui.CLOUD_STORAGE_LOCAL),
+    '在本机新建一个独立笔记库，不会同步到其他设备，与现有库互不影响。');
   assert.ok(ui.cloudCreateDialogDescription(ui.CLOUD_STORAGE_CLOUD).includes('华为云空间'));
   assert.equal(ui.cloudCreateDirPrefix(ui.CLOUD_STORAGE_LOCAL), 'vaults/');
   assert.equal(ui.cloudCreateDirPrefix(ui.CLOUD_STORAGE_CLOUD), 'cloud/');

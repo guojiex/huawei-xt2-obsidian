@@ -151,10 +151,10 @@ test('96.4 file row shows the pre-judged concrete format (source-level)', () => 
     'file-row pre-judgment must reuse the already-read note snapshot');
   // 原型 v2 对齐的两种具体标签（shareFileLabel 口径）+ fail-open 合并标签
   assert.ok(panel.includes("'ZIP 压缩包'"));
-  assert.ok(panel.includes("'Markdown 文件'"));
+  assert.ok(panel.includes("'原始笔记文件'"));
   assert.ok(panel.includes("'Markdown / ZIP'"), 'fail-open keeps the combined label');
   assert.ok(panel.includes("'保留目录关系，包含引用的本地图片。'"));
-  assert.ok(panel.includes("'保留 Markdown 源码，方便继续编辑。'"));
+  assert.ok(panel.includes("'可用其他笔记应用打开并继续编辑。'"));
   // 行 value 与格式顺序不变（96.2 顺序断言仍适用）
   assert.ok(panel.includes("value: 'file', label: fileOptionLabel"));
   // prepareShare 失败详情标题复用预判标签，不再散写合并标签

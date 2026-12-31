@@ -107,7 +107,7 @@ export struct ShareFlowPanel {
   /** 53.7：PDF 分页预览会话（状态与合成在 model/SharePdfPreviewFlow） */
   private sharePdfPreviewFlow: SharePdfPreviewFlow = new SharePdfPreviewFlow();
   /**
-   * v1.96（96.4）：openShareDialog 预判的「文件」行标签（「ZIP 压缩包 / Markdown 文件」，
+   * v1.96（96.4）：openShareDialog 预判的「文件」行标签（「ZIP 压缩包 / 原始笔记文件」，
    * 读取失败 fail-open 为合并标签）。存成员是因为 prepareShare 失败详情标题要复用同一
    * 预判，避免用户点了「ZIP 压缩包」后失败页还显示「Markdown / ZIP」。
    */
@@ -1098,8 +1098,8 @@ export struct ShareFlowPanel {
           fileOptionLabel = 'ZIP 压缩包';
           fileOptionDetail = '保留目录关系，包含引用的本地图片。';
         } else {
-          fileOptionLabel = 'Markdown 文件';
-          fileOptionDetail = '保留 Markdown 源码，方便继续编辑。';
+          fileOptionLabel = '原始笔记文件';
+          fileOptionDetail = '可用其他笔记应用打开并继续编辑。';
         }
         // 只记数值不记内容（埋点红线硬约束 16）；真机漏判排查用。
         hilog.info(DOMAIN, 'ShareDbg',

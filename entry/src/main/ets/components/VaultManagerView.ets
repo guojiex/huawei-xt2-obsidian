@@ -277,7 +277,7 @@ export struct VaultManagerView {
                       this.onRename(v.id);
                     })
                   if (v.type === 'git' && v.rootKind !== 'external') {
-                    Text('转为本地库')
+                    Text('停止同步')
                       .actionBtn($r('app.color.text_primary'))
                       .id('vault-manager-downgrade-' + v.id)
                       .onClick(() => {
@@ -285,7 +285,7 @@ export struct VaultManagerView {
                       })
                   }
                   if (v.type === 'local' && v.remote !== undefined && v.rootKind !== 'external') {
-                    Text('升回 Git 库')
+                    Text('恢复同步')
                       .actionBtn($r('app.color.text_primary'))
                       .id('vault-manager-upgrade-' + v.id)
                       .onClick(() => {

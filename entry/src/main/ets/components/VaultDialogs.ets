@@ -20,7 +20,6 @@ import {
   CloudStorageChoice,
   cloudCreateDialogDescription,
   cloudCreateDialogTitle,
-  cloudCreateDirPrefix,
   cloudStorageLabel
 } from '../model/CloudUiText';
 import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
@@ -68,18 +67,17 @@ export struct CreateVaultDialog {
     return this.storage === CLOUD_STORAGE_CLOUD;
   }
 
-  /** 实时预览：消毒结果 + 目标路径（重名自动加后缀，原型行为），前缀随存储位置切换。 */
+  /** 实时预览：消毒结果 + 库名（重名自动加后缀，原型行为），不展示库目录路径。 */
   private hintText(): string {
     const s: string = this.sanitized();
     if (s.length === 0) {
       return BAD_NAME_HINT;
     }
     const id: string = VaultRegistry.get().uniqueVaultId(s, '');
-    const prefix: string = cloudCreateDirPrefix(this.storage);
     if (id !== s) {
-      return '目录：' + prefix + id + '（与现有库重名，已自动加后缀）';
+      return '名称：' + id + '（与现有库重名，已自动改为「' + id + '」）';
     }
-    return '目录：' + prefix + id;
+    return '名称：' + id;
   }
 
   private confirm(): void {
@@ -182,7 +180,7 @@ export struct CreateVaultDialog {
   }
 }
 
-/** 改名对话框：同新建结构，预填现名；预览 vaults/旧 → vaults/新 */
+/** 改名对话框：同新建结构，预填现名；预览「旧 → 新」 */
 @CustomDialog
 export struct RenameVaultDialog {
   controller?: CustomDialogController;
@@ -206,9 +204,9 @@ export struct RenameVaultDialog {
     }
     const id: string = VaultRegistry.get().uniqueVaultId(s, this.initialName);
     if (id !== s) {
-      return 'vaults/' + this.initialName + ' → vaults/' + id + '（与现有库重名，已自动加后缀）';
+      return this.initialName + ' → ' + id + '（与现有库重名，已自动改为「' + id + '」）';
     }
-    return 'vaults/' + this.initialName + ' → vaults/' + id;
+    return this.initialName + ' → ' + id;
   }
 
   private confirm(): void {
@@ -277,7 +275,7 @@ export struct RenameVaultDialog {
 
 /**
  * 删除确认对话框（spec FR-011）：
- * 标题「删除本地笔记？」+ 不可逆/无法恢复明示 + vaults/<id> 路径展示；
+ * 标题「删除本地笔记？」+ 不可逆/无法恢复明示 + 库名展示；
  * 不出现「建议先导出备份」（zip 导出未实现）。
  */
 @CustomDialog
@@ -301,11 +299,11 @@ export struct DeleteVaultDialog {
     Column() {
       Text(this.isExternal
         ? '仅移除曜石笔记中的关联和本地私有数据；原目录与其中的文件会保留。其他应用仍可使用原目录。'
-        : '将永久删除该库的全部笔记，以及该库的 Agent 对话（含归档和未发送草稿）、运行记录及撤销数据；不会删除远端 Git 仓库。此操作无法撤销。正在运行的 Agent 会阻止删除。')
+        : '将永久删除该库的全部笔记，以及该库的 AI 对话记录（含草稿）与撤销记录；不会删除远端 Git 仓库。此操作无法撤销。正在进行的 AI 对话会阻止删除。')
         .fontSize(FontSize.body3)
         .fontColor($r('app.color.text_secondary'))
         .margin({ top: Space.s2, bottom: Space.s3 })
-      Text(this.isExternal ? this.vaultId : 'vaults/' + this.vaultId)
+      Text(this.vaultId)
         .fontSize(FontSize.caption)
         .fontColor($r('app.color.text_tertiary'))
         .width('100%')
@@ -348,7 +346,7 @@ export struct DeleteVaultDialog {
 }
 
 /**
- * 转为本地库确认对话框（v2.12）：默认软降级（保留 .git 本地历史）；
+ * 停止同步确认对话框（v2.12，v2.81 改词）：默认软降级（保留 .git 本地历史）；
  * 勾选后 best-effort 删除 .git。文案铁律（FR-011）：删除部分明示不可恢复，
  * 不出现备份话术。
  */
@@ -373,7 +371,7 @@ export struct DowngradeVaultDialog {
   @Builder
   DialogContent() {
     Column() {
-      Text('转为本地库后将停止同步：不再出现在同步入口，也不再有待推送角标；笔记内容保持不变。')
+      Text('停止同步后笔记内容保持不变：不再出现在同步入口，也不再有待推送角标。')
         .fontSize(FontSize.body3)
         .fontColor($r('app.color.text_secondary'))
         .margin({ top: Space.s2, bottom: Space.s3 })
@@ -417,7 +415,7 @@ export struct DowngradeVaultDialog {
       UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
         this.controller?.close();
       })
-      UtilityDialogAction(UIUtils.makeBinding<string>(() => '转为本地库'), 'primary',
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '停止同步'), 'primary',
         this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
           this.confirm();
         })
@@ -428,8 +426,8 @@ export struct DowngradeVaultDialog {
 
   build() {
     UtilityDialogShell({
-      title: '转为本地库？',
-      closeLabel: '关闭转为本地库确认',
+      title: '停止同步？',
+      closeLabel: '关闭停止同步确认',
       singleScreen: this.singleScreen,
       windowWidthVp: this.windowWidthVp,
       windowHeightVp: this.windowHeightVp,
@@ -441,7 +439,7 @@ export struct DowngradeVaultDialog {
 }
 
 /**
- * 升回 Git 库确认对话框（v2.18）：v2.12 软降级的库（remote 字段保留）弹回 type='git'。
+ * 恢复同步确认对话框（v2.18，v2.81 改词）：v2.12 软降级的库（remote 字段保留）弹回 type='git'。
  * 只翻注册表；笔记文件与 mtime 零改动。文案明示 .git 已删时需先重新关联远端。
  */
 @CustomDialog
@@ -464,12 +462,12 @@ export struct UpgradeVaultDialog {
   @Builder
   DialogContent() {
     Column() {
-      Text('升回后恢复 Git 同步：重新出现在同步入口，待推送角标与分享的远端链接一并恢复；笔记内容保持不变。'
+      Text('恢复同步后：重新出现在同步入口，待推送角标与分享的远端链接一并恢复；笔记内容保持不变。'
         + '若降级时清理过本地 Git 历史（.git），首次同步前需在同步页重新关联远端；远端仓库不受影响。')
         .fontSize(FontSize.body3)
         .fontColor($r('app.color.text_secondary'))
         .margin({ top: Space.s2, bottom: Space.s3 })
-      Text('vaults/' + this.vaultId)
+      Text(this.vaultId)
         .fontSize(FontSize.caption)
         .fontColor($r('app.color.text_tertiary'))
         .width('100%')
@@ -497,7 +495,7 @@ export struct UpgradeVaultDialog {
       UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
         this.controller?.close();
       })
-      UtilityDialogAction(UIUtils.makeBinding<string>(() => '升回 Git 库'), 'primary',
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '恢复同步'), 'primary',
         this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
           this.confirm();
         })
@@ -508,8 +506,8 @@ export struct UpgradeVaultDialog {
 
   build() {
     UtilityDialogShell({
-      title: '升回 Git 库？',
-      closeLabel: '关闭升回 Git 库确认',
+      title: '恢复同步？',
+      closeLabel: '关闭恢复同步确认',
       singleScreen: this.singleScreen,
       windowWidthVp: this.windowWidthVp,
       windowHeightVp: this.windowHeightVp,

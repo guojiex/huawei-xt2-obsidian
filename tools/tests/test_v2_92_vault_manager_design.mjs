@@ -29,22 +29,22 @@ function loadModule(source) {
 const text = loadModule(readSourceFile(new URL(
   '../../entry/src/main/ets/model/VaultManagerText.ets', import.meta.url)));
 
-test('92.2 卡片说明按路径 · 类型 · 篇数展示，外部库不伪造绝对路径', () => {
+test('92.2 卡片说明按状态 · 篇数展示；v2.81 后不显示库目录路径', () => {
   const base = { vaultKey: 'k', createdAt: 0 };
   assert.equal(text.vaultManagerMeta({ ...base, id: 'work', type: 'local' }, 3),
-    'vaults/work · 本地 · 3 篇笔记');
+    '仅存在本机 · 3 篇笔记');
   assert.equal(text.vaultManagerMeta({ ...base, id: 'repo', type: 'git' }, 0),
-    'vaults/repo · Git 仓库 · 0 篇笔记');
+    '通过 Git 同步 · 0 篇笔记');
   assert.equal(text.vaultManagerMeta({ ...base, id: 'cloud-work', type: 'local', rootKind: 'cloud' }, 8),
-    'cloud/cloud-work · 华为云空间 · 8 篇笔记');
+    '华为云空间 · 已同步 · 8 篇笔记');
   const external = text.vaultManagerMeta({
     ...base, id: 'external-work', type: 'local', rootKind: 'external', rootUri: 'file://docs/secret-path'
   }, 2);
-  assert.equal(external, '已关联原目录 · 本地目录 · 2 篇笔记');
+  assert.equal(external, '已关联原目录 · 直接读写，不复制文件 · 2 篇笔记');
   assert.ok(!external.includes('file://docs'));
   assert.ok(!external.includes('secret-path'));
   assert.equal(text.vaultManagerMeta({ ...base, id: 'work', type: 'local' }, -1),
-    'vaults/work · 本地', '篇数取不到时不能冒充 0 篇');
+    '仅存在本机', '篇数取不到时不能冒充 0 篇');
 });
 
 test('92.1 布局对齐原型：660vp 居中、s6 留白、保留导航条避让', () => {

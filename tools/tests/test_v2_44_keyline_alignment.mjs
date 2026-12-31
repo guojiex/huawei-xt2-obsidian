@@ -47,7 +47,9 @@ test('PaneHead 左 s3 让胶囊边框落 K=16vp，右侧保留断点 gutter', ()
 test('PaneTitle 路径文字保持 Space.s4 关键线基准，本版零改动', () => {
   const paneTitleStart = index.indexOf('  PaneTitle($$: PaneHeadParam) {');
   assert.ok(paneTitleStart >= 0);
-  const paneTitle = index.slice(paneTitleStart, paneTitleStart + 2400);
+  const paneTitleEnd = index.indexOf('\n  @Builder', paneTitleStart);
+  assert.ok(paneTitleEnd > paneTitleStart);
+  const paneTitle = index.slice(paneTitleStart, paneTitleEnd);
   assert.match(paneTitle, /\.padding\(\{\s*left:\s*Space\.s4,\s*right:\s*Space\.s1\s*\}\)/,
     '路径文字左缘恒 16vp，是统一关键线 K 的锚点');
 });

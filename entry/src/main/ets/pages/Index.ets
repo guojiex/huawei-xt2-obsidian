@@ -30,6 +30,7 @@ import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
 import { QuickNoteDiscardInput, quickNoteDir, quickNoteName, shouldDiscardQuickNote } from '../model/QuickNoteLogic';
+import { paneLocationText, paneTitleAccessibility } from '../model/PaneTitleText';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
 import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/WikiLinkParser';
@@ -732,6 +733,8 @@ struct Index {
   @State appThemeMode: AppThemeMode = 'system';
   @State followPreviewEnabled: boolean = true;
   @State experienceMode: EditorExperienceMode = DEFAULT_EDITOR_EXPERIENCE;
+  /** v2.81 81.2：简单模式栏头长按位置气泡的所在栏（空串 = 都不显示）。 */
+  @State paneLocationPopupPane: string = '';
   /**
    * v2.36：格式栏七颗动作的「可见且有序」序列（Aa 固定首位不进本数组）。
    * 空数组是合法的全隐藏态；设置页完整七行由 ALL_FORMAT_DOCK_ACTIONS 补全隐藏项得到。
@@ -9773,15 +9776,15 @@ struct Index {
         phase = 'rename';
         detail = '改名结果未确认；请检查知识库列表和当前库后再决定是否重试。';
         break;
-      case '转为本地库失败':
+      case '停止同步失败':
         operation = 'vault';
         phase = 'downgrade';
-        detail = '转为本地库结果未确认；该库仍保持 Git 态，请检查知识库列表后再决定是否重试。';
+        detail = '停止同步结果未确认；该库仍保持 Git 态，请检查知识库列表后再决定是否重试。';
         break;
-      case '升回失败':
+      case '恢复同步失败':
         operation = 'vault';
         phase = 'upgrade';
-        detail = '升回结果未确认；该库仍保持本地库状态，请检查知识库列表后再决定是否重试。';
+        detail = '恢复同步结果未确认；该库仍保持本机库状态，请检查知识库列表后再决定是否重试。';
         break;
       case '新建笔记失败':
         operation = 'file';
@@ -11407,16 +11410,16 @@ struct Index {
       const cleaned: boolean = VaultRegistry.get().downgradeGitVaultToLocal(id, removeGit);
       this.refreshFromRegistry();
       if (cleaned) {
-        promptAction.showToast({ message: '已转为本地库' });
+        promptAction.showToast({ message: '已停止同步' });
       } else {
-        promptAction.showToast({ message: '已转为本地库；本地 Git 历史清理失败，已保留' });
+        promptAction.showToast({ message: '已停止同步；本地 Git 历史清理失败，已保留' });
       }
     } catch (error) {
-      this.toastRegistryError('转为本地库失败', error, 'vault', 'downgrade');
+      this.toastRegistryError('停止同步失败', error, 'vault', 'downgrade');
     }
   }
 
-  /** v2.18：打开「升回 Git 库」确认弹窗（v2.12 软降级库专用）。 */
+  /** v2.18：打开「恢复同步」确认弹窗（v2.12 软降级库专用）。 */
   private openUpgradeDialog(id: string): void {
     const target: VaultEntry | undefined = this.vaults.find((v: VaultEntry): boolean => v.id === id);
     this.upgradeDialogCtl = new CustomDialogController({
@@ -11442,9 +11445,9 @@ struct Index {
     try {
       VaultRegistry.get().upgradeLocalVaultToGit(id);
       this.refreshFromRegistry();
-      promptAction.showToast({ message: '已升回 Git 库' });
+      promptAction.showToast({ message: '已恢复同步' });
     } catch (error) {
-      this.toastRegistryError('升回失败', error, 'vault', 'upgrade');
+      this.toastRegistryError('恢复同步失败', error, 'vault', 'upgrade');
     }
   }
 
@@ -11679,16 +11682,49 @@ struct Index {
     .backgroundColor($r('app.color.bg_card'))
   }
 
+  /** v2.81 81.2（D2）：简单模式栏头长按弹出的只读位置气泡，无操作按钮。 */
+  @Builder
+  PaneLocationHint(pane: string) {
+    Text(paneLocationText(this.paneFilePath(pane)))
+      .fontSize(FontSize.caption)
+      .fontColor($r('app.color.text_primary'))
+      .padding(Space.s2)
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius(Radius.control)
+      .border({ width: 1, color: $r('app.color.line') })
+  }
+
   @Builder
   PaneTitle($$: PaneHeadParam) {
     if (this.paneFilePath($$.pane).length > 0) {
       Row() {
-        Text(this.paneFilePath($$.pane))
+        Text(this.experienceMode === 'simple'
+          ? noteDisplayNameOfPath(this.paneFilePath($$.pane)) : this.paneFilePath($$.pane))
           .fontSize(FontSize.caption)
           .fontColor($r('app.color.text_tertiary'))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+          .accessibilityText(this.experienceMode === 'simple'
+            ? paneTitleAccessibility(noteDisplayNameOfPath(this.paneFilePath($$.pane)),
+              this.paneFilePath($$.pane)) : '')
+          .gesture(LongPressGesture().onAction((): void => {
+            if (this.experienceMode === 'simple') {
+              this.paneLocationPopupPane = $$.pane;
+            }
+          }))
+          .bindPopup(this.paneLocationPopupPane === $$.pane && this.experienceMode === 'simple', {
+            builder: this.PaneLocationHint($$.pane),
+            placement: Placement.Bottom,
+            enableArrow: false,
+            mask: false,
+            autoCancel: true,
+            popupColor: Color.Transparent,
+            onWillDismiss: (action: DismissPopupAction): void => {
+              action.dismiss();
+              this.paneLocationPopupPane = '';
+            }
+          })
         Row() {
           // v2.34 34.2：栏「⋯」菜单（双栏时对该栏生效，含沉浸阅读等栏级动作）。
           // 单屏无栏级语义，对齐原型 .window.phone #leftMore/#rightMore{display:none}，

@@ -69,8 +69,9 @@ test('new-vault dialog offers a storage location segment (local default, cloud o
   assert.match(html, /需先在系统设置中开启华为云空间同步/);
   assert.match(html, /libraries\.push\(\{id,name:id,type:cloud\?'cloud':'local',dir:\(cloud\?'cloud\/':'vaults\/'\)\+id,files:0\}\)/);
   assert.match(html, /v\.type==='cloud'\?'华为云空间':'本地'/);
-  // 目录提示按位置切换。
-  assert.match(html, /'目录：'\+\(vaultCreateLocation==='cloud'\?'cloud\/':'vaults\/'\)\+candidate/);
+  // v2.81：新建预览只显示库名，不再展示 vaults/ 目录路径。
+  assert.match(html, /hint=valid\?'名称：'\+candidate/);
+  assert.doesNotMatch(html, /'目录：'\+\(vaultCreateLocation==='cloud'\?'cloud\/':'vaults\/'\)\+candidate/);
 });
 
 test('v1.99 CSS only references tokens, never scattered colors', () => {

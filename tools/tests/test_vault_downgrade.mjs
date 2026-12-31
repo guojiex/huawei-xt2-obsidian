@@ -233,7 +233,7 @@ test('降级弹窗：默认不勾选删除，勾选警示不可恢复，不出�
   assert.doesNotMatch(dialogBody, /备份/, '删除确认文案不得出现备份话术（FR-011 铁律）');
 });
 
-test('库管理入口只对沙箱 Git 库显示「转为本地库」', () => {
+test('库管理入口只对沙箱 Git 库显示「停止同步」', () => {
   assert.match(managerSource,
     /if \(v\.type === 'git' && v\.rootKind !== 'external'\)/,
     '操作行必须按 git + 非外部库分流');

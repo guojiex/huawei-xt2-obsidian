@@ -186,7 +186,8 @@ test('Git source collects provider credentials inside the dialog and documents s
   assert.match(dialogSource, /accessibilityText\(this\.showGitToken \? '隐藏访问令牌' : '显示访问令牌'\)/);
   assert.match(dialogSource, /GitHub 与 Gitee 均使用令牌（Basic 认证）；移除库只删除手机副本，远端仓库保留。/);
   assert.match(dialogSource, /成功后存入本机安全存储，关闭弹窗会清空输入。不会写入地址、日志或普通设置，可在 Git 同步窗口更换。/);
-  assert.match(dialogSource, /目标知识库：vaults\/' \+ \(this\.gitRemote\.trim\(\)\.length > 0\s*\? this\.onPreviewGitVaultId\(this\.gitRemote\) : '填写地址后预览'\)/);
+  assert.match(dialogSource, /Text\('将导入为新库「' \+ \(this\.gitRemote\.trim\(\)\.length > 0\s*\? this\.onPreviewGitVaultId\(this\.gitRemote\) : '填写地址后预览'\) \+ '」'\)/);
+  assert.doesNotMatch(dialogSource, /目标知识库：vaults\//, 'v2.81 后导入预览不再展示库目录路径');
   assert.match(dialogSource, /UtilityDialogAction\(UIUtils\.makeBinding<string>\(\(\) => this\.working \? '正在导入…'\s*: this\.gitRetryAvailable \? '重试导入' : '导入 Git 仓库'\), 'primary',\s*this\.singleScreen, UIUtils\.makeBinding<boolean>\(\(\) => this\.gitRemote\.trim\(\)\.length > 0 && !this\.working\)/);
   assert.match(dialogSource, /username: username,\s*token: this\.gitToken/);
   // v1.68 起导入不再经 SyncPage 交接：表单提交直接走同窗导入服务。

@@ -155,13 +155,13 @@ test('file preparation failure is shown in the detail and retries preparation in
   assert.equal(dialog.preparing, false);
 });
 
-// 分享面板设计 §2/§4：文件详情＝「ZIP 分享 / Markdown 分享」标题 + 文件名 +
+// 分享面板设计 §2/§4：文件详情＝「ZIP 分享 / 原始笔记文件」标题 + 文件名 +
 // 带图标清单 + 数量信息；外壳同导入库（UtilityDialogShell），底部＝返回 · 分享文件。
 test('file detail follows the share panel design: shell, stage, list card, meta, and actions', () => {
   // 外壳与头部
   assert.match(dialogSource, /UtilityDialogShell\(\{/);
   assert.match(dialogSource, /title: this\.detailTitle\(\)/);
-  assert.match(dialogSource, /return this\.format === 'ZIP' \? 'ZIP 分享' : 'Markdown 分享';/);
+  assert.match(dialogSource, /return this\.format === 'ZIP' \? 'ZIP 分享' : '原始笔记文件';/);
   assert.match(dialogSource, /headerIcon: 'doc'/);
   assert.match(dialogSource, /closeLabel: '关闭文件预览'/);
   assert.match(dialogSource, /preferredWidthVp: Size\.shareW/);
@@ -178,8 +178,8 @@ test('file detail follows the share panel design: shell, stage, list card, meta,
   assert.match(dialogSource, /\.border\(\{ width: 1, color: \$r\('app\.color\.line'\) \}\)/);
   assert.match(dialogSource, /\.borderRadius\(Radius\.menu\)/);
   assert.match(dialogSource, /constraintSize\(\{ minHeight: Space\.s10 \}\)/);
-  // 数量信息（#shareMeta）：首段 1 个 ZIP / 1 个 Markdown 文件
-  assert.match(dialogSource, /return this\.format === 'ZIP' \? '1 个 ZIP' : '1 个 Markdown 文件';/);
+  // 数量信息（#shareMeta）：首段 1 个 ZIP / 1 个笔记文件
+  assert.match(dialogSource, /return this\.format === 'ZIP' \? '1 个 ZIP' : '1 个笔记文件';/);
   assert.match(dialogSource, /this\.noteCount\.toString\(\) \+ ' 篇笔记'/);
   assert.match(dialogSource, /this\.imageCount\.toString\(\) \+ ' 张图片'/);
   // 底部操作：返回 · 分享文件（失败时重试生成），胶囊样式走 UtilityDialogAction；

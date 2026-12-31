@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 // ---------------------------------------------------------------------------
-// v2.18「本地库升回 Git 库」行为回归。
+// v2.18「本地库升回 Git 库」行为回归（v2.81 用户可见文案改为「恢复同步」）。
 // 注册表侧走 esbuild + node:vm 真执行（test_vault_downgrade.mjs 同款 harness）：
 // 升回只翻 type='git'、前置 local+remote、persist(true) 失败回滚、不触碰库目录。
 // UI 侧（UpgradeVaultDialog 文案、库管理入口条件、Index 接线、错误阶段、原型锚点）
@@ -178,19 +178,19 @@ test('升回弹窗：说明分流文案、路径行、按钮，不出现备份�
   assert.match(dialogBody, /笔记内容保持不变/, '必须声明笔记内容不变');
   assert.match(dialogBody, /远端仓库不受影响/, '必须声明远端仓库不受影响');
   assert.match(dialogBody, /首次同步前需在同步页重新关联远端/, '必须明示 .git 已删分流');
-  assert.match(dialogBody, /vaults\/' \+ this\.vaultId/, '必须有 vaults/<id> 路径行');
+  assert.match(dialogBody, /Text\(this\.vaultId\)/, '必须显示库名（v2.81 后不再是 vaults/<id> 路径行）');
   assert.match(dialogBody, /'取消'/, '必须有取消按钮');
-  assert.match(dialogBody, /'升回 Git 库'/, '确认按钮文案必须是「升回 Git 库」');
+  assert.match(dialogBody, /'恢复同步'/, '确认按钮文案必须是「恢复同步」');
   assert.doesNotMatch(dialogBody, /备份/, '升回确认文案不得出现备份话术（FR-011 铁律）');
 });
 
-test('库管理入口只对降级保留 remote 的沙箱本地库显示「升回 Git 库」', () => {
+test('库管理入口只对降级保留 remote 的沙箱本地库显示「恢复同步」', () => {
   assert.match(managerSource,
     /if \(v\.type === 'local' && v\.remote !== undefined && v\.rootKind !== 'external'\)/,
     '操作行必须按 local + remote 保留 + 非外部库分流');
   assert.match(managerSource, /vault-manager-upgrade-/, '升回按钮必须有稳定 id 锚点');
   assert.match(managerSource, /onUpgrade/, '组件必须暴露 onUpgrade 回调');
-  assert.match(dialogsSource, /升回后恢复 Git 同步/, '升回确认框必须说明恢复的同步能力');
+  assert.match(dialogsSource, /恢复同步后：重新出现在同步入口/, '升回确认框必须说明恢复的同步能力');
   assert.match(dialogsSource, /Text\(this\.remote\)/, '升回确认框必须展示保留的远端地址');
   assert.doesNotMatch(managerSource, /降级时保留的远端配置/,
     'v2.92 对齐原型后不再在卡片列表下重复技术说明；升回语义由确认框承载');
@@ -200,10 +200,10 @@ test('Index 接线：弹窗 → doUpgradeVault → 注册表升回 + 失败阶�
   assert.match(indexSource, /UpgradeVaultDialog/, 'Index 必须导入并拉起升回弹窗');
   assert.match(indexSource, /upgradeLocalVaultToGit/, 'Index 必须调用注册表升回方法');
   assert.match(indexSource, /onUpgrade: \(id: string\): void =>/, 'Index 必须接线 onUpgrade');
-  assert.match(indexSource, /'升回失败', error, 'vault', 'upgrade'/,
+  assert.match(indexSource, /'恢复同步失败', error, 'vault', 'upgrade'/,
     '升回失败必须走 toastRegistryError 并标 upgrade 阶段');
   assert.match(indexSource, /phase = 'upgrade'/, 'toastRegistryError 必须有升回分支');
-  assert.match(indexSource, /已升回 Git 库/, '成功 toast 文案');
+  assert.match(indexSource, /已恢复同步/, '成功 toast 文案');
 });
 
 test('RecentErrorStore：upgrade 阶段入枚举、白名单与中文标签', () => {
@@ -216,8 +216,8 @@ test('原型同步：降级标记 downgraded 演示态 + 升回按钮/弹窗/确
   assert.match(prototype, /vault\.downgraded=true/, '降级确认必须标记 downgraded 演示态');
   assert.match(prototype, /data-vault-action="upgrade"/, '原型卡片必须有升回按钮');
   assert.match(prototype, /v\.type==='local'&&v\.downgraded/, '升回按钮只对降级演示态本地库显示');
-  assert.match(prototype, /'升回 Git 库？'/, '原型弹窗标题');
+  assert.match(prototype, /'恢复同步？'/, '原型弹窗标题');
   assert.match(prototype, /vault\.type='git';delete vault\.downgraded/,
     '原型确认必须翻回 git 并清掉降级标记');
-  assert.match(prototype, /已升回 Git 库；恢复同步/, '原型 toast 文案');
+  assert.match(prototype, /toast\('已恢复同步'/, '原型 toast 文案');
 });

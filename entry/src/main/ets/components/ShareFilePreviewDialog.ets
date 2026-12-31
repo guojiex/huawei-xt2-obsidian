@@ -36,7 +36,7 @@ export struct ShareFilePreviewDialog {
 
   // §2：文件详情标题按实际格式「ZIP 分享 / Markdown 分享」
   private detailTitle(): string {
-    return this.format === 'ZIP' ? 'ZIP 分享' : 'Markdown 分享';
+    return this.format === 'ZIP' ? 'ZIP 分享' : '原始笔记文件';
   }
 
   // 摘要行（标题下）：名称 · N 篇笔记 · M 张本地配图
@@ -51,9 +51,9 @@ export struct ShareFilePreviewDialog {
     return summary;
   }
 
-  // §2 数量信息首段：1 个 ZIP / 1 个 Markdown 文件
+  // §2 数量信息首段：1 个 ZIP / 1 个笔记文件
   private metaLead(): string {
-    return this.format === 'ZIP' ? '1 个 ZIP' : '1 个 Markdown 文件';
+    return this.format === 'ZIP' ? '1 个 ZIP' : '1 个笔记文件';
   }
 
   private entryIcon(path: string): string {
