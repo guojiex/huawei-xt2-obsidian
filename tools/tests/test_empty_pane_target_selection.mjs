@@ -46,7 +46,10 @@ test('selecting an empty pane keeps it empty and file-list selection opens in th
     refreshActiveChaptersFromBridge() {},
     refreshBacklinks() {},
     loadFile(path) { opened.push('left:' + path); },
-    loadRightFile(path) { opened.push('right:' + path); }
+    loadRightFile(path) { opened.push('right:' + path); },
+    // v2.82 82.3：onSelectFile 离开点的一键空笔记清理，与空栏选择行为无关。
+    paneFilePath(pane) { return pane === 'right' ? this.rightFilePath : this.currentFilePath; },
+    discardQuickNoteIfBlank: async () => {}
   });
 
   app.setActivePane('right', true);

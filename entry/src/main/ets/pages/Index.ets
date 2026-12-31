@@ -24,11 +24,12 @@ import { Breakpoint } from '../model/Breakpoint';
 import { FocusRequest } from '../common/FocusRequest';
 import { SAMPLE_VAULT_ID, VaultEntry } from '../model/Vault';
 import { VaultRegistry } from '../model/VaultRegistry';
-import { VaultAccess, VaultDirChild } from '../model/VaultAccess';
+import { VaultAccess, VaultDirChild, VaultFileStat } from '../model/VaultAccess';
 import { snapshotFingerprint, snapshotHasFile } from '../model/ExternalVaultSnapshot';
 import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
+import { QuickNoteDiscardInput, quickNoteDir, quickNoteName, shouldDiscardQuickNote } from '../model/QuickNoteLogic';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
 import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/WikiLinkParser';
@@ -490,6 +491,10 @@ struct Index {
   @State leftLastClosedPath: string = '';
   @State rightLastClosedPath: string = '';
   @State private quickSwitchTargetPane: string = 'left';
+  // v2.82 82.2：一键新建防重入（创建进行中按钮不响应，一次点击最多建一篇）。
+  @State private quickNoteCreating: boolean = false;
+  // v2.82 82.3：本会话经顶栏一键新建的路径，仅内存、不持久化、不做启动补删。
+  private quickNotePaths: string[] = [];
   @State paneCloseHovered: string = '';
   private recentOpenStore: RecentOpenStore | null = null;
   private recentErrorStore: RecentErrorStore | null = null;
@@ -4873,6 +4878,12 @@ struct Index {
       if (!await this.flushWorkspaceSaves()) {
         return;
       }
+      // v2.82 82.3：外部入口切库同属「切换库」离开点，此刻 currentVaultId 仍是旧库。
+      const leavingVaultId: string = this.currentVaultId;
+      const leavingLeft: string = this.currentFilePath;
+      const leavingRight: string = this.rightFilePath;
+      await this.discardQuickNoteIfBlank(leavingVaultId, leavingLeft);
+      await this.discardQuickNoteIfBlank(leavingVaultId, leavingRight);
       this.ensureWorkspaceSessionStore();
       // v1.47 47.4：与 switchVault 一致，切库后恢复目标库自己的工作区会话。
       // 注意此刻本页 currentVaultId 还是旧库，目标库以注册表为准。
@@ -6923,6 +6934,11 @@ struct Index {
 
   private onSelectFile(relPath: string, targetPane: string = this.activePane, returnFocus: boolean = false): void {
     const pane: string = targetPane === 'right' ? 'right' : 'left';
+    // v2.82 82.3：同栏换笔记是「离开」点，先静默清理本会话的空一键笔记（异步、不阻塞切换）。
+    const leavingPath: string = this.paneFilePath(pane);
+    if (leavingPath.length > 0 && leavingPath !== relPath) {
+      void this.discardQuickNoteIfBlank(this.currentVaultId, leavingPath);
+    }
     if (pane !== this.activePane) {
       this.setActivePane(pane, true);
     }
@@ -7089,6 +7105,8 @@ struct Index {
       }
 
       clearCommitted = true;
+      // v2.82 82.3：关闭该栏笔记也是「离开」点。
+      void this.discardQuickNoteIfBlank(vaultId, path);
       this.ensureRecentOpenStore();
       const store: RecentOpenStore = this.recentOpenStore as RecentOpenStore;
       store.recordClosed(vaultId, pane, path);
@@ -9116,6 +9134,9 @@ struct Index {
       if (editorMounted && !await this.flushWorkspaceSaves()) {
         return;
       }
+      // v2.82 82.3：切库离开旧库，两栏空一键笔记一并清理（仍用旧库 id 解析路径）。
+      await this.discardQuickNoteIfBlank(previousVaultId, previousFilePath);
+      await this.discardQuickNoteIfBlank(previousVaultId, previousRightFilePath);
       this.ensureWorkspaceSessionStore();
       // v1.47 47.4：切库前先取目标库自己的工作区会话，切过去后按它恢复。
       const targetSession: WorkspaceSession | null =
@@ -9478,6 +9499,133 @@ struct Index {
     this.workspaceSessionSavingEnabled = true;
     if (restored) {
       this.flushWorkspaceSessionSave(true);
+    }
+  }
+
+  /**
+   * v2.82 D1：没有当前库、或当前库列举失败（外部授权失效 / 目录被移走）时，
+   * 一键新建按钮禁用并给出原因。snapshotReport 有 TTL 缓存，不反复冲击 Native。
+   */
+  private quickNoteBlockedReason(): string {
+    if (this.currentVaultId.length === 0) {
+      return '还没有笔记本';
+    }
+    try {
+      const report = VaultRegistry.get().accessFor(this.currentVaultId).snapshotReport();
+      if (report.failed) {
+        return '当前知识库不可用';
+      }
+    } catch (_error) {
+      return '当前知识库不可用';
+    }
+    return '';
+  }
+
+  private quickNoteButtonHint(): string {
+    const reason: string = this.quickNoteBlockedReason();
+    return reason.length > 0 ? reason : '在当前文件夹新建笔记并直接开始写';
+  }
+
+  /**
+   * v2.82 82.2：顶栏一键新建（D3）。顺序固定：
+   * ① 先确认能切走当前笔记 —— 保护提示里取消时不留空文件；
+   * ② 求当前文件夹 + 时间戳名，经唯一 VaultAccess 解析器校验目录（硬约束 14）；
+   * ③ 复用 NoteService.createNote → onSelectFile → 刷新树 / sm 收抽屉进编辑态；
+   * ④ 按编辑模式聚焦正文。创建中防重入，点击时锁定 vaultId，异步途中切库则不打开 / 不聚焦。
+   */
+  private async onQuickNoteTap(): Promise<void> {
+    if (this.quickNoteCreating) {
+      return;
+    }
+    const reason: string = this.quickNoteBlockedReason();
+    if (reason.length > 0) {
+      promptAction.showToast({ message: reason });
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    this.quickNoteCreating = true;
+    try {
+      const canLeave: boolean = this.activePane === 'right'
+        ? await this.flushRightSave(this.rightFilePath, vaultId, false)
+        : await this.flushSave(this.currentFilePath, vaultId, this.sharedNoteEditor(), false);
+      // 保护未通过（保存冲突 / composition / 不一致弹窗）或异步期间库被切换：不建文件。
+      if (!canLeave || this.currentVaultId !== vaultId) {
+        return;
+      }
+      const reg: VaultRegistry = VaultRegistry.get();
+      const dir: string = quickNoteDir(this.activeFilePath(), (candidate: string): boolean => {
+        const stat: VaultFileStat | null = reg.accessFor(vaultId).stat(candidate);
+        return stat !== null && stat.isDir;
+      });
+      const name: string = quickNoteName(new Date());
+      const raw: string = dir.length > 0 ? dir + '/' + name : name;
+      const actual: string = NoteService.createNote(reg, vaultId, NoteService.normalizeRelPath(raw));
+      if (this.currentVaultId !== vaultId) {
+        return;
+      }
+      this.quickNotePaths.push(actual);
+      this.onSelectFile(actual, this.activePane, true);
+      this.revealPath = actual;
+      this.refreshFileTree();
+      if (this.breakpoint === Breakpoint.SM) {
+        this.setDrawerOpen(false);
+        this.smMode = 'edit';
+      }
+      this.focusQuickNoteBody(this.activePane);
+    } catch (error) {
+      this.toastRegistryError('新建笔记失败', error, 'file', 'create');
+    } finally {
+      this.quickNoteCreating = false;
+    }
+  }
+
+  /**
+   * v2.82 D3：简单模式聚焦首个可编辑块，专业模式聚焦编辑器。
+   * 不用 requestFocus 强抢（目标不存在会同步抛错，api_notes L-19 / L-20）；
+   * ArkWeb 内程序化聚焦能否连带拉起软键盘未记载，光标在正文即可由用户点一下输入。
+   */
+  private focusQuickNoteBody(pane: string): void {
+    if (this.experienceMode === 'professional') {
+      (pane === 'right' ? this.rightEditorBridge : this.editorBridge).focus();
+      return;
+    }
+    this.previewBridgeForPane(pane).focusFirstEditableBlock();
+  }
+
+  /** v2.82 82.3：改名 / 移动成功后路径已变，不再是一键新建的清理对象。 */
+  private forgetQuickNotePath(path: string): void {
+    const idx: number = this.quickNotePaths.indexOf(path);
+    if (idx >= 0) {
+      this.quickNotePaths.splice(idx, 1);
+    }
+  }
+
+  /**
+   * v2.82 82.3（D4）：离开本会话一键新建、且始终没写过字的空笔记时静默清理。
+   * 判定交给纯逻辑 shouldDiscardQuickNote；删除交 deleteNoteIfUnchanged 在保存队列里
+   * 复核「内容仍等于预期」，期间被写入（UNDO_CONFLICT）则放弃，静默保留、不进回收站。
+   */
+  private async discardQuickNoteIfBlank(vaultId: string, path: string): Promise<void> {
+    if (vaultId.length === 0 || path.length === 0 || this.quickNotePaths.indexOf(path) < 0) {
+      return;
+    }
+    const reg: VaultRegistry = VaultRegistry.get();
+    const diskContent: string | null = NoteService.tryReadNote(reg, vaultId, path);
+    const input: QuickNoteDiscardInput = {
+      createdByQuickNote: true,
+      pathUnchanged: true,
+      hasUnsavedChanges: WorkspaceEditGuard.isUnsaved(vaultId, path),
+      diskContent: diskContent
+    };
+    if (!shouldDiscardQuickNote(input)) {
+      return;
+    }
+    try {
+      await NoteService.deleteNoteIfUnchanged(reg, vaultId, path, diskContent ?? '');
+      this.forgetQuickNotePath(path);
+      this.refreshFileTree();
+    } catch (_error) {
+      // 删除失败 / UNDO_CONFLICT：文件里有用户内容或状态已变，静默保留。
     }
   }
 
@@ -10562,6 +10710,8 @@ struct Index {
       const previousCurrent: string = this.currentFilePath;
       const mutation: NotePathMutationResult = await NoteService.renamePath(VaultRegistry.get(),
         this.currentVaultId, relPath, newName, isDir);
+      // v2.82 82.3：改名成功后路径已变，不再按空一键笔记清理（用户显式保留）。
+      this.forgetQuickNotePath(relPath);
       this.ensureRecentOpenStore();
       (this.recentOpenStore as RecentOpenStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
       // 97.3（54.3 口径）：改名后收藏关系跟随新路径（与 Pin 陈旧条目口径 50.4 有意不同）。
@@ -10606,6 +10756,8 @@ struct Index {
       const previousCurrent: string = this.currentFilePath;
       const mutation: NotePathMutationResult = await NoteService.movePath(VaultRegistry.get(),
         this.currentVaultId, relPath, destDir, isDir);
+      // v2.82 82.3：移动成功后路径已变，不再按空一键笔记清理。
+      this.forgetQuickNotePath(relPath);
       this.ensureRecentOpenStore();
       (this.recentOpenStore as RecentOpenStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
       // 97.3（54.3 口径）：移动后收藏关系跟随新路径。
@@ -11374,6 +11526,30 @@ struct Index {
     })
   }
 
+  /**
+   * v2.82 82.2（D5）：顶栏常驻「新建笔记」按钮，单屏 / 双栏 / 三栏笔记视图都显示，
+   * 位置在 WorkspaceLayoutButton / 更多菜单之前。图标用 Icons.ets 既有 `plus`，
+   * 热区沿用顶栏 IconButton 的 Size.touch，颜色只用 token；库不可用 / 创建中禁用并说明。
+   */
+  @Builder
+  QuickNoteButton() {
+    Row() {
+      Icon('plus', Space.s5, $r('app.color.text_secondary'))
+    }
+    .width(Size.touch)
+    .height(Size.touch)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(Radius.icon)
+    .backgroundColor(Color.Transparent)
+    .opacity(this.quickNoteBlockedReason().length > 0 || this.quickNoteCreating ? 0.4 : 1)
+    .onClick((): void => {
+      void this.onQuickNoteTap();
+    })
+    .id('quick-note-button')
+    .accessibilityText('新建笔记')
+    .accessibilityTextHint(this.quickNoteButtonHint())
+  }
+
   @Builder
   WorkspaceLayoutButton() {
     if (this.canToggleFocus()) {
@@ -12134,6 +12310,7 @@ struct Index {
             })
           }
         }
+        this.QuickNoteButton()
         this.WorkspaceLayoutButton()
         this.MoreMenuButton()
       } else if (this.topView === 'agent') {

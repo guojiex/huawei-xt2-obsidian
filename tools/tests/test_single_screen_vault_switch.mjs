@@ -51,7 +51,10 @@ function createHarness(singleScreen) {
     setActivePane(pane) { calls.push(`active:${pane}`); this.activePane = pane; },
     doSwitchVault(id) { calls.push(`switch:${id}`); },
     loadFile(path) { calls.push(`left:${path}`); },
-    loadRightFile(path) { calls.push(`right:${path}`); }
+    loadRightFile(path) { calls.push(`right:${path}`); },
+    // v2.82 82.3：onSelectFile 离开点的一键空笔记清理，与文件选择行为无关。
+    paneFilePath() { return ''; },
+    discardQuickNoteIfBlank: async () => {}
   });
   return { app, calls };
 }

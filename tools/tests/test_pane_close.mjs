@@ -73,6 +73,8 @@ function createHarness(options = {}) {
     paneFilePath(pane) {
       return pane === 'right' ? this.rightFilePath : this.currentFilePath;
     },
+    // v2.82 82.3：关闭栏位后的一键空笔记清理，与关闭序列本身无关。
+    discardQuickNoteIfBlank: async () => {},
     simpleWorkspacePane() {
       return this.activePane;
     },
