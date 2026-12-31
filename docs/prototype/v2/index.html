@@ -1353,6 +1353,15 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .todo-open{position:relative;min-width:0;min-height:0;padding:0 var(--s8) 0 0;display:flex;flex-direction:column;gap:var(--s2);align-items:stretch;border-radius:var(--small-r);background:transparent;color:var(--ink);font-size:var(--body);font-weight:500;line-height:var(--leading);text-align:left;overflow-wrap:anywhere}
 .todo-open:hover{background:transparent;color:var(--blue)}
 .todo-text{display:block;min-width:0;overflow-wrap:anywhere}
+/* v2.79 随手记：可关闭的记录面板，保存为当前库「随手记」文件夹里的一篇普通笔记；宽屏居中、单屏底部半模态 */
+.capture-dialog{width:min(var(--share-width),calc(100% - var(--s8)))}
+.capture-dialog input,.capture-dialog textarea{display:block;width:100%;padding:var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--nav);color:var(--ink);font:inherit}
+.capture-dialog input{min-height:var(--touch);margin-top:var(--s4)}
+.capture-dialog textarea{min-height:calc(var(--touch) * 4);margin-top:var(--s2);line-height:var(--leading);resize:vertical}
+.capture-meta{margin:var(--s2) 0 0;color:var(--muted);font-size:var(--caption)}
+.capture-state{display:grid;justify-items:start;gap:var(--s1);margin-top:var(--s4)}
+.capture-state strong{font-size:var(--body)}.capture-state span{color:var(--muted);font-size:var(--small);overflow-wrap:anywhere}
+.capture-dialog .utility-actions{justify-content:flex-end}
 /* v2.112 下次问弹窗 */
 .ask-dialog{width:min(var(--share-width),calc(100% - var(--s8)))}
 .ask-quote{margin:var(--s4) 0 var(--s3);padding:var(--s2) var(--s3);border-left:calc(var(--stroke) * 2) solid var(--blue);background:var(--nav);border-radius:0 var(--small-r) var(--small-r) 0;color:var(--muted);font-size:var(--small);line-height:var(--leading);max-height:calc(var(--touch) * 3);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -1501,7 +1510,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 </head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <section aria-labelledby="reviewTitle" class="review-panel" id="reviewPanel">
-        <div class="review-head"><h2 id="reviewTitle">待你确认 · 2026-12-31 四批设计稿</h2><p>点一项会带参数重新打开本页并摆好状态；<b class="review-key">虚线框</b>是要看的地方。每项右侧可切深色。</p></div>
+        <div class="review-head"><h2 id="reviewTitle">待你确认的设计稿</h2><p>点一项会带参数重新打开本页并摆好状态；<b class="review-key">虚线框</b>是要看的地方。每项右侧可切深色。</p></div>
         <ol class="review-list" id="reviewList"></ol>
         <div aria-live="polite" class="review-now hidden" id="reviewNow"></div>
     </section>
@@ -1532,6 +1541,12 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                     <button aria-controls="chaptersPanel" aria-pressed="false" id="chaptersTab">章节</button>
                 </div>
                 <div class="sidebar-file-actions" id="sidebarFileActions">
+                    <button aria-haspopup="dialog" aria-label="随手记" class="nav-icon" id="captureEntry" title="随手记">
+                        <svg aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M4 20h4L19 9l-4-4L4 16Z"/>
+                            <path d="M14 20h6"/>
+                        </svg>
+                    </button>
                     <button aria-label="在根目录新建笔记或文件夹" class="nav-icon" id="newAtRoot" title="在根目录新建">
                         <svg aria-hidden="true" viewBox="0 0 24 24">
                             <path d="M12 5v14M5 12h14"/>
@@ -1722,6 +1737,12 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                                 <span class="menu-label">同步到 Git</span><small aria-label="2 个提交待推送"
                                                                                  class="git-sync-count">2</small>
                             </button>
+                            <button aria-haspopup="dialog" id="mobileCapture" type="button">
+                                <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24">
+                                    <path d="M4 20h4L19 9l-4-4L4 16Z"/>
+                                    <path d="M14 20h6"/>
+                                </svg>
+                                <span class="menu-label">随手记</span></button>
                             <button aria-controls="statsPage" id="mobileStats" type="button">
                                 <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24">
                                     <path d="M12 21c-3.9 0-7-2.8-7-6.6 0-3 2-5.1 3.6-6.8.4 1.5 1.3 2.6 2.4 3.2C11 7 12.8 4.6 15 3c-.3 2.6.8 4.4 2.2 6 1.1 1.3 1.8 2.9 1.8 4.9C19 18 15.9 21 12 21Z"/>
@@ -5813,6 +5834,56 @@ if(todoOpen){
 })();
 </script>
 <script>
+/* v2.79 随手记：只收一次输入，写成当前库「随手记/」下的一篇普通笔记；正文原样保存，标题只用来给文件起名。
+   保存后不跳走；有输入时关闭先确认；草稿按库只留在内存。 */
+/* CAPTURE_PURE_BEGIN */
+const CAPTURE_FOLDER='随手记';
+function captureFileTitle(title,now){
+  const clean=String(title||'').replace(/[\u0000-\u001f\\\/:*?"<>|#^\[\]]/g,' ').replace(/\s+/g,' ').replace(/^[.\s]+|[.\s]+$/g,'').slice(0,60).trim();
+  if(clean)return clean;
+  const two=value=>String(value).padStart(2,'0');
+  return now.getFullYear()+'-'+two(now.getMonth()+1)+'-'+two(now.getDate())+' '+two(now.getHours())+two(now.getMinutes())+two(now.getSeconds());
+}
+function captureCanSave(body){return /\S/u.test(String(body||''));}
+function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');return text.endsWith('\n')?text:text+'\n';}
+/* CAPTURE_PURE_END */
+(function(){
+  const dialog=document.createElement('dialog');dialog.className='utility-dialog capture-dialog';dialog.id='captureDialog';dialog.setAttribute('aria-labelledby','captureTitle');
+  dialog.innerHTML='<header class="utility-head"><h2 id="captureTitle">随手记</h2><button id="closeCapture" class="icon" aria-label="关闭" type="button">×</button></header><div id="captureBody"></div>';
+  $('window').appendChild(dialog);
+  const drafts={};let vault='',stage='edit',saved=null;
+  const draft=()=>drafts[vault]||(drafts[vault]={title:'',body:''});
+  const dirty=()=>!!(draft().title.trim()||draft().body.trim());
+  function show(){
+    const d=draft(),box=$('captureBody');
+    if(stage==='saved'){box.innerHTML='<div class="capture-state" role="status"><strong>已保存</strong><span>'+esc(saved.path)+'</span></div><div class="utility-actions"><button id="captureDone" type="button">完成</button><button id="captureAgain" type="button">再记一条</button><button class="primary" id="captureOpen" type="button">打开</button></div>';
+      $('captureDone').onclick=()=>dialog.close();$('captureAgain').onclick=()=>{stage='edit';saved=null;show();};$('captureOpen').onclick=()=>{const id=saved.id;dialog.close();openInPane(id,activePane);};$('captureAgain').focus();}
+    else if(stage==='confirm'){box.innerHTML='<div class="capture-state" role="alert"><strong>放弃这次输入？</strong><span>还没保存，放弃后找不回。</span></div><div class="utility-actions"><button id="captureKeep" type="button">继续写</button><button class="danger-button" id="captureDrop" type="button">放弃</button></div>';
+      $('captureKeep').onclick=()=>{stage='edit';show();};$('captureDrop').onclick=()=>{drafts[vault]={title:'',body:''};stage='edit';dialog.close();};$('captureKeep').focus();}
+    else{box.innerHTML='<input id="captureName" type="text" autocomplete="off" maxlength="60" aria-label="标题，可不填" placeholder="标题（可不填）"><textarea id="captureText" aria-label="正文" placeholder="想到什么，先记下来"></textarea><p class="capture-meta">存到「'+esc(CAPTURE_FOLDER)+'」，不离开当前笔记</p><div class="utility-actions"><button id="captureCancel" type="button">取消</button><button class="primary" id="captureSave" type="button">保存</button></div>';
+      const name=$('captureName'),text=$('captureText'),save=$('captureSave');name.value=d.title;text.value=d.body;save.disabled=!captureCanSave(d.body);
+      name.oninput=()=>{d.title=name.value;};text.oninput=()=>{d.body=text.value;save.disabled=!captureCanSave(d.body);};
+      $('captureCancel').onclick=requestClose;save.onclick=commit;text.focus();}
+    positionSheetDialog(dialog);
+  }
+  function requestClose(){if(stage==='edit'&&dirty()){stage='confirm';show();return;}dialog.close();}
+  function commit(){
+    const d=draft();if(!captureCanSave(d.body))return;
+    if(vault!==activeVault){toast('知识库已切换，这条没有保存',false);return;}
+    addDemoFolder(vault,CAPTURE_FOLDER);
+    const title=uniqueNoteTitle(CAPTURE_FOLDER,captureFileTitle(d.title,new Date())),id='demo_'+vault+'_'+(++createdNoteSeq);
+    notes.push({id,vault,folder:CAPTURE_FOLDER,title,sub:'',tag:'',text:captureBody(d.body),deleted:false});
+    drafts[vault]={title:'',body:''};saved={id,path:CAPTURE_FOLDER+'/'+title+'.md'};stage='saved';
+    render();show();
+  }
+  function open(){if(!libraries.length){toast('先新建或导入一个知识库',false);return;}vault=activeVault;stage='edit';saved=null;$('mobileMore').open=false;dialog.showModal();show();}
+  $('closeCapture').onclick=requestClose;
+  dialog.addEventListener('cancel',event=>{if(stage==='edit'&&dirty()){event.preventDefault();stage='confirm';show();}});
+  dialog.addEventListener('click',event=>{if(event.target===dialog)requestClose();});
+  $('captureEntry').onclick=open;$('mobileCapture').onclick=open;window.openCapture=open;
+})();
+</script>
+<script>
 /* 设计稿验收清单：?review=<id> 把原型摆到待看状态并标出控件。只驱动既有交互，不改任何设计行为。 */
 (function(){
   const two=()=>{const ids=currentNotes().map(n=>n.id);setViewport(reviewPreset||'wide');openInPane(ids[0],'left');openInPane(ids[1],'right');return ids;};
@@ -5822,6 +5893,7 @@ if(todoOpen){
     {id:'switch',ver:'v2.109',title:'单屏简单模式切回另一篇',marks:['#switchPane'],run(){two();setViewport('phone');$('mobileMore').open=true;},look:['单屏「更多」里有「切换到笔记：篇名」，点后切到另一篇。']},
     {id:'pick',ver:'v2.110',title:'只发所选文字',marks:['.share-text-mode','#sharePickNext'],run(){setViewport(reviewPreset||'wide');$('shareBtn').click();$('shareText').click();document.querySelector('[data-share-text-mode="pick"]').click();},look:['默认一段不选，「核对文字稿」禁用，底部没有「分享文本」。','勾两段 → 核对文字稿：只有这两段，没有属性区、图片、双链路径。','改几个字 → 返回 → 再选文本：改动还在。全部取消勾选：不能继续。','右上切单屏再看一次（底部半模态）。']},
     {id:'pickdraft',ver:'v2.110',title:'核对文字稿',marks:['.share-pick-head','#shareTextDraft'],run(){setViewport(reviewPreset||'wide');$('shareBtn').click();$('shareText').click();document.querySelector('[data-share-text-mode="pick"]').click();const boxes=document.querySelectorAll('[data-share-pick]:not(:disabled)');boxes[0].click();boxes[2].click();$('sharePickNext').click();},look:['标题「已选 2 段」，右侧「改选」回到勾选列表且勾选还在。','文字稿只有勾选的两段；清空后「分享文本」禁用。']},
+    {id:'capture',ver:'v2.79',title:'随手记面板',marks:['#captureEntry','#captureSave'],run(){setViewport(reviewPreset||'wide');openCapture();$('captureText').value='周四前把报价发给李经理';$('captureText').dispatchEvent(new Event('input'));},look:['入口在侧栏「＋」左侧，单屏在「更多」里。','正文为空时「保存」禁用；有输入时点关闭先问「放弃这次输入？」。','保存后显示实际路径，不跳走；可「打开 / 再记一条 / 完成」。']},
     {id:'search',ver:'v2.111',title:'搜索看命中段',marks:['.search-more','.search-excerpt'],run(){setViewport(reviewPreset||'wide');openQuickSearch();const q=$('quickSearchInput');q.value='练习';q.dispatchEvent(new Event('input',{bubbles:true}));},look:['结果行有「小节 › 命中句」，命中词高亮。','点「另有 N 处命中 / 正文有 N 处命中」原位展开；点其中一处 → 打开并定位到该段。','再点顶栏搜索：搜索词还在、展开还在、上次那条有「上次打开」。']},
     {id:'ask',ver:'v2.112',title:'待办页「下次要问」',marks:['#todoKindAsk','#todoMustOnly','.todo-must'],run(){setViewport(reviewPreset||'wide');$('todoEntry').click();$('todoKindAsk').click();$('todoKindAsk').scrollIntoView({block:'start'});},look:['范围切到「下次要问」：2 问，第一条带原话引用且已是必问。','点「只看必问」剩 1 条，计数写「其余 1 问仍未答」。','切回「全部待办」仍是 7 项。']},
     {id:'askdialog',ver:'v2.112',title:'「下次问」弹窗',marks:['#askTarget','#askSave'],run(){const ids=two();activatePane('left');const block=Array.from($('article').querySelectorAll('[data-source-end]')).find(el=>el.textContent.trim().length>8);openAskDialog('left',block?block.textContent.trim():'选中的一句话',block?Number(block.dataset.sourceEnd):-1);},look:['上方是选中的原话，下方一行写明将写到哪篇、哪里。','输入问题 → 记下：该段下面多一行「- [ ] 问题 #待问」和引用的原话；提示可撤销。','真实入口是选中文字后的菜单项「下次问」，这里直接打开了弹窗。']}
