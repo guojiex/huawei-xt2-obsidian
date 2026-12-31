@@ -1704,6 +1704,25 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .wiki-insert-error{color:var(--danger)}
 .wiki-insert-hint{margin:var(--s2) 0 0;font-size:var(--caption);line-height:1.4;color:var(--muted)}
 </style>
+<style id="photoNewStyle">
+.new-note-wrap{position:relative;display:inline-flex}
+.new-note-menu{position:absolute;top:calc(var(--touch) + var(--s1));right:0;z-index:20;min-width:calc(var(--s16) * 4);padding:var(--s1);border:var(--stroke) solid var(--line);border-radius:var(--r);background:var(--float);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:calc(var(--s1) * .5)}
+.new-note-menu button{min-height:var(--touch);padding:0 var(--s3);border-radius:var(--small-r);text-align:left;font-size:var(--small);color:var(--ink);white-space:nowrap}
+.new-note-menu button:hover{background:var(--nav)}
+.photo-new-dialog{width:min(var(--panel-width),calc(100% - var(--s8)))}
+.photo-new-body{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s3)}
+.photo-new-preview{flex:none;width:calc(var(--s16) * 1.6);height:calc(var(--s16) * 1.15);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s1);border-radius:var(--small-r);border:var(--stroke) dashed var(--line);background:var(--nav);color:var(--muted);font-size:var(--caption)}
+.photo-new-preview svg{width:var(--s6);height:var(--s6)}
+.photo-new-status{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--s2)}
+.photo-new-status strong{font-size:var(--small);font-weight:600;color:var(--ink)}
+.photo-new-status small{font-size:var(--caption);line-height:1.5;color:var(--muted)}
+.photo-new-bar{flex:none;display:block;width:100%;height:var(--s1);border-radius:var(--pill);background:var(--line);overflow:hidden}
+.photo-new-bar i{display:block;width:40%;height:100%;border-radius:var(--pill);background:var(--blue);animation:photo-new-slide 1.2s ease-in-out infinite}
+@keyframes photo-new-slide{0%{transform:translateX(-60%)}100%{transform:translateX(220%)}}
+@media (prefers-reduced-motion:reduce){.photo-new-bar i{animation:none;width:100%;opacity:.5}}
+.photo-new-demo{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s4);font-size:var(--caption);color:var(--muted)}
+.photo-new-demo select{flex:1;min-width:0;min-height:calc(var(--touch) - var(--s2));padding:0 var(--s2);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--paper);color:var(--ink);font-size:var(--caption)}
+</style>
 </head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <section aria-labelledby="reviewTitle" class="review-panel" id="reviewPanel">
@@ -1834,6 +1853,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                         <path d="M12 4v16"/>
                     </svg>
                 </button>
+                <span class="new-note-wrap"><button aria-label="新建笔记" class="icon" id="newNoteTop" title="新建笔记（长按更多）" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/></svg></button><div class="new-note-menu hidden" id="newNoteMenu" role="menu" aria-label="新建选项"><button type="button" id="newNoteQuick" role="menuitem">新建笔记</button><button type="button" id="photoNewNoteTop" role="menuitem">拍照新建</button><button type="button" id="newNoteMoreEntry" role="menuitem">新建…（选目录 / 文件夹）</button></div></span>
                 <button aria-haspopup="dialog" aria-label="分享当前笔记" class="icon" id="shareBtn" title="分享">
                     <svg aria-hidden="true" viewBox="0 0 24 24">
                         <path d="M14 9V4l8 8-8 8v-5C8 15 4 17 2 21c0-7 4-12 12-12Z"/>
@@ -1950,6 +1970,12 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                                     <path d="M14 20h6"/>
                                 </svg>
                                 <span class="menu-label">随手记</span></button>
+                            <button aria-haspopup="dialog" id="mobilePhotoNew" type="button">
+                                <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24">
+                                    <path d="M9.5 6 8 8H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-4l-1.5-2z"/>
+                                    <circle cx="12" cy="13" r="4"/>
+                                </svg>
+                                <span class="menu-label">拍照新建</span></button>
                             <button aria-controls="statsPage" id="mobileStats" type="button">
                                 <svg aria-hidden="true" class="menu-icon" viewBox="0 0 24 24">
                                     <path d="M12 21c-3.9 0-7-2.8-7-6.6 0-3 2-5.1 3.6-6.8.4 1.5 1.3 2.6 2.4 3.2C11 7 12.8 4.6 15 3c-.3 2.6.8 4.4 2.2 6 1.1 1.3 1.8 2.9 1.8 4.9C19 18 15.9 21 12 21Z"/>
@@ -2376,6 +2402,16 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
     <p class="search-note">勾选显示哪些属性列，用上下箭头调整顺序；设置按「库 + 文件夹」保存，不写入笔记库。</p>
     <div id="ptColumnsList"></div>
     <div class="utility-actions"><button id="ptColumnsDone" class="primary" type="button">完成</button></div>
+</dialog>
+<dialog class="utility-dialog photo-new-dialog" id="photoNewDialog" aria-labelledby="photoNewTitle">
+    <header class="utility-head"><h2 id="photoNewTitle">拍照新建</h2><button id="closePhotoNew" aria-label="关闭拍照新建">×</button></header>
+    <div class="photo-new-body">
+        <div class="photo-new-preview" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 6 8 8H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1h-4l-1.5-2z"/><circle cx="12" cy="13" r="4"/></svg><span>演示照片</span></div>
+        <div class="photo-new-status" role="status" aria-live="polite"><strong id="photoNewStatus">正在识别文字…</strong><span class="photo-new-bar" aria-hidden="true"><i></i></span><small id="photoNewHint">识别完成后会连照片一起存成新笔记并打开；也可以跳过，只保存照片。</small></div>
+    </div>
+    <label class="photo-new-demo"><span>演示识别结果</span><select id="photoNewDemo" aria-label="演示识别结果"><option value="ok">识别成功</option><option value="empty">未识别到文字</option><option value="unsupported">文字识别不可用</option></select></label>
+    <div class="utility-actions"><button id="photoNewSkip" type="button">跳过</button><button id="photoNewDone" class="primary" type="button">完成识别</button></div>
+    <p class="search-note">正式应用用系统相机 Picker 拍照（不新增权限），识别在建笔记前完成，失败也会保存照片；原型不调用相机、不写文件。</p>
 </dialog>
 <dialog id="wikiInsertDialog" class="utility-dialog wiki-insert-dialog" aria-labelledby="wikiInsertTitle">
     <header class="utility-head"><h2 id="wikiInsertTitle">插入双链</h2><button id="closeWikiInsert" class="icon" aria-label="关闭插入双链">×</button></header>
@@ -6836,6 +6872,63 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
 })();
 </script>
 <script>
+/* v2.90 一拍即存设计稿：拍照 → 识别（可跳过）→ 新建笔记并打开；原型用演示照片与内存笔记，不调用相机。 */
+(function(){
+  var pressTimer=null,longPressed=false,photoSeq=0;
+  function photoStamp(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+'.'+String(d.getMinutes()).padStart(2,'0');}
+  function photoFolder(){var n=current?note(current):null;return n&&n.folder?n.folder:'';}
+  function photoDemoAsset(){
+    photoSeq++;
+    var path='attachments/photo-demo-'+photoSeq+'.jpg';
+    imageAssets.set(path,'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e6ecf3"/><rect x="20" y="24" width="280" height="152" rx="12" fill="none" stroke="#8d8f96" stroke-width="4"/><text x="160" y="110" font-size="20" fill="#8d8f96" text-anchor="middle" font-family="sans-serif">拍照示例（演示）</text></svg>'));
+    return path;
+  }
+  function quickNewNote(){
+    var folder=photoFolder(),title=uniqueNoteTitle(folder,photoStamp()),id='photo_'+activeVault+'_'+(++createdNoteSeq);
+    notes.push({id:id,vault:activeVault,folder:folder,title:title,sub:'',tag:'',text:'',deleted:false});
+    if(folder)addDemoFolder(activeVault,folder);
+    render();selectNote(id);toast('已新建并打开：'+(folder?folder+'/':'')+title+'.md',false);
+  }
+  function openPhotoNew(){
+    if(!$('photoNewDialog'))return;
+    $('photoNewStatus').textContent='正在识别文字…';
+    $('photoNewHint').textContent='识别完成后会连照片一起存成新笔记并打开；也可以跳过，只保存照片。';
+    $('photoNewDialog').showModal();
+    $('photoNewSkip').focus();
+  }
+  function closePhotoNew(){if($('photoNewDialog').open)$('photoNewDialog').close();}
+  function savePhotoNew(kind){
+    var path=photoDemoAsset(),folder=photoFolder(),title=uniqueNoteTitle(folder,photoStamp()),id='photo_'+activeVault+'_'+(++createdNoteSeq);
+    var ocr=kind==='ok'?'会议纪要：下周三前确认报价\n联系人：李经理 138****2468':'';
+    var body='!['+'图片'+']('+path+')'+(ocr?'\n\n'+ocr:'')+'\n';
+    notes.push({id:id,vault:activeVault,folder:folder,title:title,sub:'',tag:'',text:body,deleted:false});
+    if(folder)addDemoFolder(activeVault,folder);
+    closePhotoNew();
+    render();selectNote(id);
+    var message=kind==='ok'?'已保存并打开：'+(folder?folder+'/':'')+title+'.md':kind==='empty'?'未识别到文字，已保存照片':kind==='unsupported'?'文字识别不可用，已保存照片':'已跳过识别，只保存照片';
+    toast(message,false);
+  }
+  window.openPhotoNew=openPhotoNew;
+  function hideNewNoteMenu(){$('newNoteMenu').classList.add('hidden');}
+  if($('newNoteTop')){
+    $('newNoteTop').addEventListener('pointerdown',function(){longPressed=false;clearTimeout(pressTimer);pressTimer=setTimeout(function(){longPressed=true;$('newNoteMenu').classList.remove('hidden');},500);});
+    for(const type of ['pointerup','pointerleave','pointercancel']) $('newNoteTop').addEventListener(type,function(){clearTimeout(pressTimer);});
+    $('newNoteTop').addEventListener('contextmenu',function(e){e.preventDefault();longPressed=true;$('newNoteMenu').classList.remove('hidden');});
+    $('newNoteTop').onclick=function(){if(longPressed){longPressed=false;return;}hideNewNoteMenu();quickNewNote();};
+  }
+  if($('newNoteMenu')){
+    $('newNoteMenu').addEventListener('click',function(e){var btn=e.target.closest('button');if(!btn)return;hideNewNoteMenu();if(btn.id==='photoNewNoteTop')openPhotoNew();else if(btn.id==='newNoteMoreEntry')openNewEntry('','note');else quickNewNote();});
+  }
+  document.addEventListener('pointerdown',function(e){if(!e.target.closest||!e.target.closest('.new-note-wrap'))hideNewNoteMenu();});
+  if($('mobilePhotoNew'))$('mobilePhotoNew').onclick=function(){$('mobileMore').open=false;openPhotoNew();};
+  if($('closePhotoNew'))$('closePhotoNew').onclick=closePhotoNew;
+  if($('photoNewDialog'))$('photoNewDialog').addEventListener('click',function(e){if(e.target===$('photoNewDialog'))closePhotoNew();});
+  if($('photoNewDialog'))$('photoNewDialog').addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePhotoNew();}});
+  if($('photoNewSkip'))$('photoNewSkip').onclick=function(){savePhotoNew('skip');};
+  if($('photoNewDone'))$('photoNewDone').onclick=function(){savePhotoNew($('photoNewDemo').value);};
+})();
+</script>
+<script>
 /* 设计稿验收清单：?review=<id> 把原型摆到待看状态并标出控件。只驱动既有交互，不改任何设计行为。 */
 (function(){
   const two=()=>{const ids=currentNotes().map(n=>n.id);setViewport(reviewPreset||'wide');openInPane(ids[0],'left');openInPane(ids[1],'right');return ids;};
@@ -6854,7 +6947,8 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
     {id:'watermark',ver:'v2.84',title:'长图 / PDF 水印署名',marks:['#shareWatermarkOn','#shareWatermarkSig','.share-watermark'],run(){setViewport(reviewPreset||'wide');$('shareBtn').click();$('shareImage').click();},look:['「外观」下面多了「水印」：开关（默认开）+ 署名输入框（最多 20 字），下面写明「长图与 PDF 共用」。','在署名里填「小林」：预览页脚变成「小林 · 曜石笔记」；关闭开关：页脚、分隔线一起消失，输入框变灰但保留文字。','切到 PDF 详情：同一组水印仍在，规格标签改成「末页水印：小林 · 曜石笔记」或「无水印」。']},
     {id:'word',ver:'v2.85',title:'Word 导出预览',marks:['.share-word-card','#shareContinue'],run(){setViewport(reviewPreset||'wide');switchVault('local');openInPane('tob','left');$('shareBtn').click();$('shareWord').click();},look:['笔记范围的格式列表里，PDF 后面多了「Word 文档」，说明「可在 WPS / Office 中继续编辑。」。','选中后进入 Word 预览：文件名 .docx、大小、降级说明（公式以源码保留等）；主按钮为「分享 Word」。','切到文件夹 / 知识库范围：没有 Word 行。原型不生成 docx。']},
     {id:'mentions',ver:'v2.75',title:'未链接提及',marks:['#leftMentionsTab','.mention-context','.mention-convert'],run(){setViewport(reviewPreset||'wide');openInPane('reading_concept','left');activatePane('left');toggleBacklinks('left');backlinksTab.left='mentions';renderBacklinksPanel('left');},look:['当前笔记《概念卡片》旁的反链面板多了「未链接」页签，2 条分别来自《阅读周记》《周回顾》。','每条显示上下文并高亮「概念卡片」；点上下文打开来源并定位，不自动改稿。','点「转为双链」后只把该处变成指向当前笔记的双链，其余原文不动；提示条可「撤销」。']},
-    {id:'wikilink',ver:'v2.78',title:'搜索并插入双链',marks:['#wikiInsertInput','.wiki-result','#wikiInsertConfirm'],run(){setViewport(reviewPreset||'wide');switchVault('reading');openInPane('reading_stream','left');experience='professional';syncExperience();setEditing(true,false);const ed=$('editor');ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);openWikiInsert('left');$('wikiInsertInput').value='概念';$('wikiInsertInput').dispatchEvent(new Event('input'));},look:['编辑入口（Aa 格式面板「插入双链」/ 简单模式 Aa 菜单）打开当前库笔记搜索面板，只列已有笔记的名称与路径。','上下键选择、Enter 或「插入双链」确认；空选区插入 [[目标]]，非空选区替换为 [[目标|原文]]；换行或 | ]] 拒绝并说明。','取消不改正文与选区；插入后一次撤销可还原（原型为浏览器编辑器原生撤销）；切笔记 / 切库后面板作废。']}
+    {id:'wikilink',ver:'v2.78',title:'搜索并插入双链',marks:['#wikiInsertInput','.wiki-result','#wikiInsertConfirm'],run(){setViewport(reviewPreset||'wide');switchVault('reading');openInPane('reading_stream','left');experience='professional';syncExperience();setEditing(true,false);const ed=$('editor');ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);openWikiInsert('left');$('wikiInsertInput').value='概念';$('wikiInsertInput').dispatchEvent(new Event('input'));},look:['编辑入口（Aa 格式面板「插入双链」/ 简单模式 Aa 菜单）打开当前库笔记搜索面板，只列已有笔记的名称与路径。','上下键选择、Enter 或「插入双链」确认；空选区插入 [[目标]]，非空选区替换为 [[目标|原文]]；换行或 | ]] 拒绝并说明。','取消不改正文与选区；插入后一次撤销可还原（原型为浏览器编辑器原生撤销）；切笔记 / 切库后面板作废。']},
+    {id:'photo',ver:'v2.90',title:'拍照新建（一拍即存）',marks:['#photoNewDialog','#photoNewSkip','#photoNewDone'],run(){setViewport(reviewPreset||'wide');openPhotoNew();},look:['顶栏「新建笔记」长按出三项菜单（新建笔记 / 拍照新建 / 新建…），更多菜单也有「拍照新建」。','拍照确认后显示非阻塞「正在识别文字…」+ 进度条与「跳过」。','点跳过只存照片并打开新笔记；选演示识别结果后点完成识别：识别成功会带文字，未识别 / 不可用仍存照片并提示原因。']}
   ];
   const active=reviewParam,dark=reviewDark;
   const link=(item,theme)=>'?ui=2&vault=reading&review='+item.id+(theme?'&theme='+theme:'');
