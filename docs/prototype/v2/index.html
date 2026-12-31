@@ -1338,6 +1338,23 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .todo-open{position:relative;min-width:0;min-height:0;padding:0 var(--s8) 0 0;display:flex;flex-direction:column;gap:var(--s2);align-items:stretch;border-radius:var(--small-r);background:transparent;color:var(--ink);font-size:var(--body);font-weight:500;line-height:var(--leading);text-align:left;overflow-wrap:anywhere}
 .todo-open:hover{background:transparent;color:var(--blue)}
 .todo-text{display:block;min-width:0;overflow-wrap:anywhere}
+/* v2.112 下次问弹窗 */
+.ask-dialog{width:min(var(--share-width),calc(100% - var(--s8)))}
+.ask-quote{margin:var(--s4) 0 var(--s3);padding:var(--s2) var(--s3);border-left:calc(var(--stroke) * 2) solid var(--blue);background:var(--nav);border-radius:0 var(--small-r) var(--small-r) 0;color:var(--muted);font-size:var(--small);line-height:var(--leading);max-height:calc(var(--touch) * 3);overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.ask-field{display:block}.ask-field span{display:block;margin-bottom:var(--s1);color:var(--muted);font-size:var(--caption)}
+.ask-field input{width:100%;min-height:var(--touch);padding:var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--nav);color:var(--ink);font:inherit}
+.ask-target{margin:var(--s3) 0 var(--s4);color:var(--muted);font-size:var(--caption);line-height:var(--leading)}
+.ask-actions{display:flex;justify-content:flex-end;gap:var(--s2)}
+.ask-actions button{min-height:var(--touch);padding:0 var(--s5);border-radius:var(--pill);font-weight:500}
+.ask-actions .primary{background:var(--blue);color:var(--paper)}.ask-actions .primary:disabled{opacity:.4}
+/* v2.112 下次要问：待办页的一个范围；问题行带原话与「必问」开关 */
+.todo-must-only{margin-top:var(--s2);min-height:var(--touch);padding:0 var(--s4);border-radius:var(--pill);border:var(--stroke) solid var(--line);color:var(--muted);font-size:var(--small)}
+.todo-must-only[aria-pressed=true],.todo-must[aria-pressed=true]{background:var(--blue-soft);border-color:var(--blue);color:var(--blue)}
+.todo-must-only:disabled{opacity:.4}
+.todo-item.is-ask{grid-template-columns:auto minmax(0,1fr) auto}
+.todo-item.is-ask .todo-open{padding-right:0}.todo-item.is-ask .todo-row-arrow{display:none}
+.todo-must{align-self:start;min-height:var(--touch);padding:0 var(--s3);border-radius:var(--pill);border:var(--stroke) solid var(--line);color:var(--muted);font-size:var(--caption);font-weight:500;white-space:nowrap}
+.todo-quote{display:block;padding-left:var(--s3);border-left:calc(var(--stroke) * 2) solid var(--line);color:var(--muted);font-size:var(--small);font-weight:400;overflow-wrap:anywhere}
 .todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0;font-size:var(--caption);line-height:1.4;font-weight:400;color:var(--muted)}
 .todo-line{white-space:nowrap;color:var(--muted)}
 .todo-tag{display:inline-flex;align-items:center;gap:var(--s1);min-height:calc(var(--s6) + var(--s1));padding:0 var(--s2);border-radius:var(--pill);font-size:var(--caption);font-weight:500;line-height:1;white-space:nowrap}
@@ -2120,6 +2137,14 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                 </section>
                 <section aria-label="排序与筛选" class="todo-controls" id="todoControls">
                     <div class="todo-sort-group">
+                        <span class="todo-control-label" id="todoKindLabel">范围</span>
+                        <div aria-labelledby="todoKindLabel" class="todo-sort" role="group">
+                            <button aria-pressed="true" id="todoKindAll" type="button">全部待办</button>
+                            <button aria-pressed="false" id="todoKindAsk" type="button">下次要问</button>
+                        </div>
+                        <button aria-pressed="false" class="todo-must-only hidden" id="todoMustOnly" type="button">只看必问</button>
+                    </div>
+                    <div class="todo-sort-group">
                         <span class="todo-control-label" id="todoSortLabel">排列</span>
                         <div aria-labelledby="todoSortLabel" class="todo-sort" role="group">
                             <button aria-pressed="true" id="todoSortNote" type="button">按笔记</button>
@@ -2337,6 +2362,8 @@ var todoOpen=false;
 var todoSort='note';
 var todoAssignee='all';
 var todoScenario='normal';
+var todoKind='all';
+var todoMustOnly=false;
 (function(){
   var params=new URLSearchParams(window.location.search);
   if(params.get('view')==='todo'){
@@ -2345,6 +2372,7 @@ var todoScenario='normal';
     var scenario=params.get('todoDemo');
     if(scenarios.indexOf(scenario)>=0)todoScenario=scenario;
     if(params.get('todoSort')==='due')todoSort='due';
+    if(params.get('todoKind')==='ask')todoKind='ask';
     var assignee=params.get('todoAssignee');
     if(assignee&&assignee.length<=32)todoAssignee=assignee;
   }
@@ -4895,7 +4923,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  function showSel(ctx,items,rect){selCtx=ctx;const btn=([act,label,isApp])=>'<button type="button" data-sel="'+act+'"'+(isApp?' class="app"':'')+'>'+label+'</button>';const sys=items.filter(i=>!i[2]),app=items.filter(i=>i[2]);selMenu.innerHTML=sys.map(btn).join('<i aria-hidden="true"></i>')+(app.length?'<i class="sep" aria-hidden="true"></i>'+app.map(btn).join('<i aria-hidden="true"></i>'):'');selMenu.classList.remove('hidden');placeSel(rect);}
  // 预览选区：只读预览与源码编辑才出菜单；简单模式可编辑正文归 v1.18 块浮条 / Aa 面板（互斥）。
  function previewSelection(){const s=getSelection();if(!s||s.isCollapsed||!s.rangeCount)return null;const text=s.toString().trim();if(!text)return null;for(const [id,pane] of [['article','left'],['reference','right']]){const art=$(id);if(!art.contains(s.anchorNode)||!art.contains(s.focusNode))continue;const host=s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement;if(host&&host.closest('[contenteditable="true"]'))return null;return {kind:'preview',pane,text,range:s.getRangeAt(0)};}return null;}
- function refreshPreviewSel(){const ctx=previewSelection();if(!ctx){if(selCtx&&selCtx.kind==='preview')hideSel();return;}const items=[['copy','复制'],['selectAll','全选']];if(ctx.pane==='right'&&current&&reference&&current!==reference)items.push(['excerpt','摘到《'+paneTargetName(current,reference)+'》',1]);items.push(['read','朗读',1],['search','全库搜索',1]);showSel(ctx,items,ctx.range.getBoundingClientRect());}
+ function refreshPreviewSel(){const ctx=previewSelection();if(!ctx){if(selCtx&&selCtx.kind==='preview')hideSel();return;}const items=[['copy','复制'],['selectAll','全选']];if(ctx.pane==='right'&&current&&reference&&current!==reference)items.push(['excerpt','摘到《'+paneTargetName(current,reference)+'》',1]);items.push(['ask','下次问',1],['read','朗读',1],['search','全库搜索',1]);showSel(ctx,items,ctx.range.getBoundingClientRect());}
  document.addEventListener('selectionchange',()=>{clearTimeout(selTimer);selTimer=setTimeout(()=>{if(selCtx&&selCtx.kind==='source')return;refreshPreviewSel();},120);});
  // 源码编辑选区：系统项 + 格式项，包裹选中文本并走既有 input 保存链路。
  for(const [id,pane] of [['editor','left'],['rightEditor','right']]){const ta=$(id);
@@ -4913,6 +4941,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
   if(act==='copy'||act==='cut'){const done=()=>toast(act==='cut'?'已剪切':'已复制',false);if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(ctx.text).then(done,done);else done();if(act==='cut'&&ctx.ta)wrapSource(ctx.ta,'','',true);hideSel();return;}
   if(act==='selectAll'){const r=document.createRange(),s=getSelection();r.selectNodeContents($(ctx.pane==='right'?'reference':'article'));s.removeAllRanges();s.addRange(r);return;}
   if(act==='excerpt'){selection=ctx.text;hideSel();getSelection().removeAllRanges();excerpt();return;}
+  if(act==='ask'){const host=ctx.range.endContainer.nodeType===1?ctx.range.endContainer:ctx.range.endContainer.parentElement,block=host&&host.closest('[data-source-end]');hideSel();getSelection().removeAllRanges();openAskDialog(ctx.pane,ctx.text,block?Number(block.dataset.sourceEnd):-1);return;}
   if(act==='read'){hideSel();startReading(ctx.pane,ctx.text);return;}
   if(act==='search'){hideSel();openQuickSearch();const q=$('quickSearchInput');q.value=ctx.text.replace(/\s+/g,' ').slice(0,40);q.dispatchEvent(new Event('input',{bubbles:true}));return;}
   if(WRAPS[act]&&ctx.ta){wrapSource(ctx.ta,WRAPS[act][0],WRAPS[act][1]);hideSel();}
@@ -4920,6 +4949,24 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  for(const id of ['writingScroll','rightScroll'])$(id).addEventListener('scroll',()=>{if(selCtx)hideSel();},{passive:true});
  window.addEventListener('resize',()=>{if(selCtx)hideSel();});
  document.addEventListener('mousedown',e=>{if(selCtx&&!selMenu.contains(e.target)&&e.target!==selCtx.ta)hideSel();},true);
+
+
+ /* ---- v2.112 下次问：选中一句话留一个要问的问题。问题是普通任务行（#待问），原话作为引用跟在下面 ---- */
+ /* ASK_PURE_BEGIN */
+ function askMarkdown(question,quote){const q=String(question||'').replace(/\s+/g,' ').trim();if(!q)return '';const lines=String(quote||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);return '- [ ] '+q+' #待问'+lines.map(line=>'\n  > '+line).join('');}
+ function askInsert(text,at,markdown){const source=String(text||'');if(!markdown)return {text:source,at:-1};const pos=at>=0&&at<=source.length?at:source.length;const before=source.slice(0,pos).replace(/\n+$/,''),after=source.slice(pos).replace(/^\n+/,'');return {text:before+(before?'\n\n':'')+markdown+'\n'+(after?'\n'+after:''),at:before.length+(before?2:0)};}
+ /* ASK_PURE_END */
+ const askDialog=document.createElement('dialog');askDialog.className='utility-dialog ask-dialog';askDialog.id='askDialog';askDialog.setAttribute('aria-labelledby','askTitle');
+ askDialog.innerHTML='<header class="utility-head"><h2 id="askTitle">下次问</h2><button id="closeAsk" class="icon" aria-label="关闭" type="button">×</button></header><blockquote class="ask-quote" id="askQuote"></blockquote><label class="ask-field"><span>想问什么</span><input id="askInput" type="text" autocomplete="off" maxlength="120" placeholder="例如：最迟哪天必须到场？"></label><p class="ask-target" id="askTarget"></p><div class="ask-actions"><button id="askCancel" type="button">取消</button><button class="primary" id="askSave" type="button" disabled>记下</button></div>';
+ win.appendChild(askDialog);
+ let askCtx=null;
+ function openAskDialog(pane,quote,sourceEnd){const sourceId=pane==='right'?reference:current;if(!sourceId)return;const readonly=pane==='right'&&refPinned&&current&&current!==reference,targetId=readonly?current:sourceId;askCtx={sourceId,targetId,quote:quote.trim(),at:readonly?-1:sourceEnd,readonly};$('askQuote').textContent=askCtx.quote;$('askInput').value='';$('askSave').disabled=true;$('askTarget').textContent=readonly?'参考栏只读：将写到《'+paneTargetName(targetId,sourceId)+'》文末，并带上来源。':'将写在《'+note(targetId).title+'》这段话下面，是一行普通待办，带 #待问。';askDialog.showModal();$('askInput').focus();}
+ $('askInput').oninput=()=>{$('askSave').disabled=!$('askInput').value.trim();};
+ $('askInput').onkeydown=e=>{if(e.key==='Enter'&&!$('askSave').disabled){e.preventDefault();$('askSave').click();}};
+ $('closeAsk').onclick=$('askCancel').onclick=()=>askDialog.close();
+ askDialog.addEventListener('click',e=>{if(e.target===askDialog)askDialog.close();});
+ $('askSave').onclick=()=>{if(!askCtx)return;const c=askCtx,n=note(c.targetId),src=note(c.sourceId),before=n.text;let md=askMarkdown($('askInput').value,c.quote);if(!md)return;if(c.readonly)md+='\n  来源：[['+(src.folder?src.folder+'/':'')+src.title+'|'+src.title+']]';const result=askInsert(before,c.at,md);n.text=result.text;deletedUndo=null;undoState={id:n.id,before,after:n.text,position:null};askCtx=null;askDialog.close();render();toast('已记下，会出现在「待办 → 下次要问」',true);$('undo').textContent='撤销';};
+ window.openAskDialog=openAskDialog;
 
  /* ---- 66.4 固定参考栏：右栏只读参考，目录 / 快切打开的笔记一律进左栏 ---- */
  const PIN_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3-1-6Z"/><path d="M12 13v7"/></svg>';
@@ -5013,7 +5060,8 @@ const TODO_DATA={
       '- [ ] 整理《雪国》的三处意象笔记 📅 2026-12-20 @林夏',
       '- [ ] 找一张雪夜的旧照片，贴在摘录旁边 📅 2026-12-23 @周亦',
       '- [x] 把上次借的《人间词话》还给小许',
-      '- [ ] 给下一次共读选一本短篇集 @周亦',
+      '- [ ] 下一次共读选哪本短篇集？ @周亦 #待问 #必问',
+      '  > 上次说想读短一点的，最好一晚上能读完',
       '',
       '## 会后记录',
       '读到哪里算哪里，先把喜欢的句子抄下来。'
@@ -5027,7 +5075,7 @@ const TODO_DATA={
       '- [ ] 把《献给阿尔吉侬的花束》读到一半 📅 2026-12-22 @林夏',
       '- [ ] 摘录《瓦尔登湖》里关于冬日的两句话 📅 2026-12-22 @周亦',
       '- [ ] 还给图书馆逾期的那本《观看之道》 📅 2026-12-19 @我',
-      '- [ ] 在书架上留一层给明年的新书',
+      '- [ ] 明年的新书放哪一层？ #待问',
       '',
       '## 想读',
       '《克拉拉与太阳》《夜航西飞》《山茶文具店》'
@@ -5116,6 +5164,16 @@ function todoReadMarkers(text){
   }
   return {due:due,assignees:assignees};
 }
+function todoHasTag(text,tag){return new RegExp('(^|\\s)#'+tag+'(?=\\s|$)','u').test(String(text==null?'':text));}
+function todoPlainAsk(text){return String(text==null?'':text).replace(/(^|\s)#(?:待问|必问)(?=\s|$)/gu,'$1').replace(/\s+/g,' ').trim();}
+function todoMustIds(tasks,toggled){const flip=toggled instanceof Set?toggled:new Set(toggled||[]);return new Set((tasks||[]).filter(function(task){return task.ask&&(task.must!==flip.has(task.id));}).map(function(task){return task.id;}));}
+/* v2.112 下次要问：在既有视图上只留 #待问 的未完成任务；「只看必问」不改任务状态，关掉即恢复原顺序。 */
+function todoAskView(view,sort,toggled,mustOnly){
+  const mustIds=todoMustIds(view.allTasks,toggled);
+  const askAll=view.allTasks.filter(function(task){return task.ask;});
+  const filtered=view.filtered.filter(function(task){return task.ask&&(!mustOnly||mustIds.has(task.id));});
+  return Object.assign({},view,{filtered:filtered,groups:sort==='due'?[]:todoGroupByNote(filtered),dueTasks:sort==='due'?todoSortByDue(filtered):[],askTotal:askAll.length,mustIds:mustIds,mustTotal:askAll.filter(function(task){return mustIds.has(task.id);}).length});
+}
 function todoCollectTasks(notes,completed){
   const done=completed instanceof Set?completed:new Set(completed||[]);
   const tasks=[];
@@ -5130,7 +5188,8 @@ function todoCollectTasks(notes,completed){
       const id=note.id+'::'+line;
       if(done.has(id))continue;
       const markers=todoReadMarkers(text);
-      tasks.push({id:id,noteId:note.id,title:note.title,path:note.path,line:line,text:text,due:markers.due,assignees:markers.assignees});
+      const quoteMatch=String(lines[index+1]==null?'':lines[index+1]).match(/^\s+>\s?(.*\S)\s*$/);
+      tasks.push({id:id,noteId:note.id,title:note.title,path:note.path,line:line,text:text,due:markers.due,assignees:markers.assignees,ask:todoHasTag(text,'待问'),must:todoHasTag(text,'必问'),quote:quoteMatch?quoteMatch[1]:''});
     }
   }
   return tasks;
@@ -5229,6 +5288,7 @@ const todoWin=$('window');
 const todoPage=$('todoPage');
 const todoDialog=$('todoSourceDialog');
 let todoCompleted=new Set();
+let todoMustToggled=new Set();
 let todoWriting=null;
 let todoRefreshing=false;
 let todoRefreshRecovery='';
@@ -5298,6 +5358,8 @@ function todoRenderItem(task,showOrigin){
   for(const name of task.assignees)meta+='<span class="todo-tag todo-tag-person">'+todoSvg(TODO_ICON_USER)+'@'+esc(name)+'</span>';
   if(showOrigin)meta+='<span class="todo-origin">'+todoSvg(TODO_ICON_NOTE)+'<strong>'+esc(task.title)+'</strong><span>'+esc(task.path)+'</span></span>';
   const writing=todoWriting===task.id;
+  const asking=todoKind==='ask'&&!!todoVisibleView&&!!todoVisibleView.mustIds,isMust=asking&&todoVisibleView.mustIds.has(task.id);
+  if(asking)return '<li class="todo-item is-ask'+(isMust?' is-must':'')+(writing?' is-writing':'')+'" data-task-id="'+esc(task.id)+'"><button type="button" class="todo-check'+(writing?' is-writing':'')+'" role="checkbox" aria-checked="false" aria-label="标为已答复：'+esc(todoPlainAsk(task.text))+'" aria-disabled="'+(writing?'true':'false')+'" data-todo-check="'+esc(task.id)+'">'+todoSvg(TODO_ICON_CHECK)+'</button><button type="button" class="todo-open" data-todo-open="'+esc(task.id)+'" aria-label="看原话：'+esc(task.title)+'，第 '+task.line+' 行"><span class="todo-text">'+esc(todoPlainAsk(task.text))+'</span>'+(task.quote?'<span class="todo-quote">'+esc(task.quote)+'</span>':'')+'<span class="todo-meta">'+meta+'</span><span aria-hidden="true" class="todo-row-arrow">'+todoSvg(TODO_ICON_CHEVRON)+'</span></button><button type="button" class="todo-must" aria-pressed="'+isMust+'" data-todo-must="'+esc(task.id)+'" aria-label="'+(isMust?'取消必问':'标为必问')+'：'+esc(todoPlainAsk(task.text))+'">必问</button></li>';
   return '<li class="todo-item'+(writing?' is-writing':'')+'" data-task-id="'+esc(task.id)+'"><button type="button" class="todo-check'+(writing?' is-writing':'')+'" role="checkbox" aria-checked="false" aria-label="完成待办：'+esc(task.text)+'。当前未完成" aria-disabled="'+(writing?'true':'false')+'" data-todo-check="'+esc(task.id)+'">'+todoSvg(TODO_ICON_CHECK)+'</button><button type="button" class="todo-open" data-todo-open="'+esc(task.id)+'" aria-label="查看原文：'+esc(task.title)+'，第 '+task.line+' 行"><span class="todo-text">'+esc(task.text)+'</span><span class="todo-meta">'+meta+'</span><span aria-hidden="true" class="todo-row-arrow">'+todoSvg(TODO_ICON_CHEVRON)+'</span></button></li>';
 }
 function todoRenderGroup(group){
@@ -5365,8 +5427,18 @@ function renderTodo(){
   if(!todoPage)return;
   const loading=todoScenario==='loading';
   const error=todoScenario==='error';
-  const view=todoBuildView(activeVault,todoScenario,todoCompleted,todoSort,todoAssignee);
+  const baseView=todoBuildView(activeVault,todoScenario,todoCompleted,todoSort,todoAssignee);
+  const asking=todoKind==='ask';
+  const view=asking?todoAskView(baseView,todoSort,todoMustToggled,todoMustOnly):baseView;
   todoVisibleView=view;
+  todoPage.classList.toggle('is-ask',asking);
+  $('todoTitle').textContent=asking?'下次要问':'待办';
+  $('todoListTitle').textContent=asking?'要问的事':'未完成事项';
+  $('todoKindAll').setAttribute('aria-pressed',asking?'false':'true');
+  $('todoKindAsk').setAttribute('aria-pressed',asking?'true':'false');
+  $('todoMustOnly').classList.toggle('hidden',!asking);
+  $('todoMustOnly').setAttribute('aria-pressed',todoMustOnly?'true':'false');
+  $('todoMustOnly').disabled=asking&&!todoMustOnly&&view.mustTotal===0;
   if(!loading&&!error&&todoAssignee!==view.assignee)todoAssignee=view.assignee;
   $('todoVaultName').textContent=todoVaultName();
   $('todoDemoSelect').value=todoScenario;
@@ -5399,7 +5471,7 @@ function renderTodo(){
   sortDue.disabled=loading||error||total===0;
   sortNote.setAttribute('aria-pressed',todoSort==='note'?'true':'false');
   sortDue.setAttribute('aria-pressed',todoSort==='due'?'true':'false');
-  $('todoModeLabel').textContent=todoSort==='due'?'按截止日期浏览':'按笔记浏览';
+  $('todoModeLabel').textContent=asking?(todoMustOnly?'只看必问':'会前一页'):todoSort==='due'?'按截止日期浏览':'按笔记浏览';
   const showControls=loading||(!error&&total>0);
   $('todoControls').classList.toggle('hidden',!showControls);
   const filterHost=$('todoAssignees');
@@ -5417,10 +5489,12 @@ function renderTodo(){
   else if(view.filtered.length===0)meta='当前筛选 0 项';
   else if(todoSort==='due')meta=view.filtered.length+' 项 · 最近的在前';
   else meta=view.filtered.length+' 项 · '+view.groups.length+' 篇笔记';
+  if(asking&&!loading&&!error&&total>0)meta=view.filtered.length+' 问 · 必问 '+view.mustTotal+(todoMustOnly?' · 其余 '+(view.askTotal-view.mustTotal)+' 问仍未答':'');
   $('todoListMeta').textContent=meta;
   let banners='';
   if(todoRefreshing)banners+=todoBannerHtml('info','正在刷新，先为你保留刚才的清单。','已显示的内容仍可查看，完成后会在这里告诉你结果。');
   if(todoScenario==='partial'&&!loading&&!error)banners+=todoBannerHtml('warning','还有 '+view.hiddenCount+' 篇笔记没有读到','已先列出其余笔记里的 '+view.allTasks.length+' 项待办；这不代表全部。','retry','重试读取');
+  if(asking&&!loading&&!error&&view.askTotal===0)banners+=todoBannerHtml('info','还没有要问的事','在任务行末尾写上 #待问，或在笔记里选中一句话点「下次问」，它就会出现在这里。');
   if(todoConflictNotice)banners+=todoBannerHtml('error','这一条没有改成已完成','保存时发现原笔记刚刚有了新改动。为避免覆盖，你的勾选没有写入。','reload','重新读取');
   $('todoBanners').innerHTML=banners;
   const noticeEl=$('todoNotice');
@@ -5648,6 +5722,10 @@ $('todoBack').addEventListener('click',function(){closeTodo(true,true);});
 $('todoRefresh').addEventListener('click',todoStartRefresh);
 $('todoSortNote').addEventListener('click',function(){todoSetSort('note');});
 $('todoSortDue').addEventListener('click',function(){todoSetSort('due');});
+function todoSetKind(value){const next=value==='ask'?'ask':'all';if(next===todoKind)return;todoKind=next;if(next!=='ask')todoMustOnly=false;todoNotice='';renderTodo();}
+$('todoKindAll').addEventListener('click',function(){todoSetKind('all');});
+$('todoKindAsk').addEventListener('click',function(){todoSetKind('ask');});
+$('todoMustOnly').addEventListener('click',function(){todoMustOnly=!todoMustOnly;renderTodo();$('todoMustOnly').focus();});
 $('todoDemoSelect').addEventListener('change',function(event){todoSetScenario(event.target.value);});
 todoPage.addEventListener('click',function(event){
   const target=event.target&&event.target.closest?event.target:null;
@@ -5656,6 +5734,8 @@ todoPage.addEventListener('click',function(event){
   if(action){todoHandleAction(action.getAttribute('data-todo-action'));return;}
   const filter=target.closest('[data-todo-filter]');
   if(filter){todoSetAssignee(filter.getAttribute('data-todo-filter'));return;}
+  const must=target.closest('[data-todo-must]');
+  if(must){const mustId=must.getAttribute('data-todo-must');if(todoMustToggled.has(mustId))todoMustToggled.delete(mustId);else todoMustToggled.add(mustId);renderTodo();const again=todoPage.querySelector('[data-todo-must="'+CSS.escape(mustId)+'"]');if(again)again.focus();else $('todoMustOnly').focus();return;}
   const check=target.closest('[data-todo-check]');
   if(check){todoClickTask(check.getAttribute('data-todo-check'));return;}
   const open=target.closest('[data-todo-open]');
