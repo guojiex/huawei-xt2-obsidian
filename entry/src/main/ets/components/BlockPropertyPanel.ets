@@ -34,6 +34,7 @@ import { BlockPanelCalloutPanel } from './BlockPanelCalloutPanel';
 import { BlockPanelFootnotePanel } from './BlockPanelFootnotePanel';
 import { BlockPanelTablePanel } from './BlockPanelTablePanel';
 import { BlockPanelSourcePanel } from './BlockPanelSourcePanel';
+import { BlockPanelListPanel } from './BlockPanelListPanel';
 import { EditorBridge } from '../components/EditorWebView';
 import {
   isSameBlockPanelTarget,
@@ -48,7 +49,7 @@ import {
   RecentErrorOutcome,
   RecentErrorPhase
 } from '../model/RecentErrorStore';
-import { FontSize, Radius, Size, Space } from '../common/Tokens';
+import { FontSize, Size, Space } from '../common/Tokens';
 import { Icon } from '../common/Icons';
 
 @Component
@@ -2215,6 +2216,15 @@ export struct BlockPropertyPanel {
     return items;
   }
 
+  /** v2.108：按行组装内联项芯片，下传列表面板子组件；分组逻辑仍用既有 inlineItemsForListRow。 */
+  private listInlineRows(): PreviewBlockInlineItem[][] {
+    const rows: PreviewBlockInlineItem[][] = [];
+    for (let index: number = 0; index < this.blockPanelListItems.length; index++) {
+      rows.push(this.inlineItemsForListRow(index));
+    }
+    return rows;
+  }
+
   private async saveBlockPanelList(): Promise<void> {
     const pane: string = this.blockPanelPane;
     const vaultId: string = this.blockPanelSourceVaultId;
@@ -2794,7 +2804,27 @@ export struct BlockPropertyPanel {
               this.blockPanelAnchor.tapType === '' && this.blockPanelAnchor.inlineIndex < 0) {
               // v2.29（AO）：列表块结构化编辑；parse 失败时只读降级，源码抽屉仍是兜底。
               if (this.blockPanelListReady && !this.blockPanelListUnsupported) {
-                this.BlockPanelListPanel()
+                BlockPanelListPanel({
+                  items: this.blockPanelListItems,
+                  kind: this.blockPanelListKind,
+                  kindOptions: this.listKindOptions(),
+                  dirty: this.blockPanelListDirty,
+                  saving: this.blockPanelListSaving,
+                  inlineStale: this.blockPanelListInlineStale,
+                  inlineItems: this.blockPanelInlineItems,
+                  inlineRows: this.listInlineRows(),
+                  onKindChange: (kind: string): void => { this.onListKindChange(kind); },
+                  onItemBodyChange: (index: number, body: string): void => {
+                    this.onListItemBodyChange(index, body);
+                  },
+                  onToggleTask: (index: number): void => { this.onToggleListItemTask(index); },
+                  onRemoveItem: (index: number): void => { this.onRemoveListItem(index); },
+                  onAddItem: (index: number): void => { this.onAddListItem(index); },
+                  onApply: (): void => { void this.saveBlockPanelList(); },
+                  onOpenInlineItem: (item: PreviewBlockInlineItem): void => {
+                    this.openBlockInlineItem(item);
+                  }
+                })
               } else if (this.blockPanelListUnsupported) {
                 Text(this.blockPanelListMessage.length > 0
                   ? this.blockPanelListMessage
@@ -2862,141 +2892,6 @@ export struct BlockPropertyPanel {
       })
       .focusable(true)
       .onKeyEvent((event: KeyEvent): void => { this.onBlockPropertyPanelKey(event); })
-    }
-  }
-
-  @Builder
-  BlockPanelListPanel() {
-    Column({ space: Space.s3 }) {
-      // 分段：无序 / 有序 / 任务（需求 29.4-3，全块统一切换，混排时预选主导类型）
-      Row({ space: Space.s2 }) {
-        ForEach(this.listKindOptions(), (option: ListKindOption): void => {
-          Button(option.label, { type: ButtonType.Capsule })
-            .height(Size.buttonH)
-            .layoutWeight(1)
-            .fontSize(FontSize.body2)
-            .fontColor(option.kind === this.blockPanelListKind
-              ? $r('app.color.on_brand') : $r('app.color.text_primary'))
-            .backgroundColor(option.kind === this.blockPanelListKind
-              ? $r('app.color.brand') : $r('app.color.bg_secondary'))
-            .accessibilityText(`列表类型：${option.label}`)
-            .onClick((): void => { this.onListKindChange(option.kind); })
-        }, (option: ListKindOption): string => option.kind)
-      }
-      .width('100%')
-
-      // 逐项正文（需求 29.4-1，受控纯文本，行内标记原文可直接编辑）
-      ForEach(this.blockPanelListItems, (item: ListItemSourceModel, index: number): void => {
-        Column({ space: Space.s1 }) {
-          Row({ space: Space.s2 }) {
-            if (item.kind === 'task') {
-              Button({ type: ButtonType.Circle }) {
-                Icon('check', Space.s4, item.taskChecked
-                  ? $r('app.color.on_brand') : $r('app.color.text_tertiary'))
-              }
-              .width(Size.buttonH)
-              .height(Size.buttonH)
-              .padding(0)
-              .backgroundColor(item.taskChecked
-                ? $r('app.color.brand') : $r('app.color.bg_secondary'))
-              .borderRadius(Radius.full)
-              .accessibilityText(item.taskChecked ? `取消勾选第 ${index + 1} 项` : `勾选第 ${index + 1} 项`)
-              .onClick((): void => { this.onToggleListItemTask(index); })
-            }
-            TextInput({ text: item.body, placeholder: '输入这一项的内容' })
-              .height(Size.buttonH)
-              .fontSize(FontSize.body2)
-              .fontColor($r('app.color.text_primary'))
-              .placeholderColor($r('app.color.text_tertiary'))
-              .padding({ left: Space.s2, right: Space.s2 })
-              .backgroundColor($r('app.color.bg_secondary'))
-              .borderRadius(Radius.control)
-              .layoutWeight(1)
-              .onChange((value: string): void => { this.onListItemBodyChange(index, value); })
-              .accessibilityText(`第 ${index + 1} 项正文`)
-            Button({ type: ButtonType.Normal }) {
-              Icon('trash', Space.s4, $r('app.color.text_tertiary'))
-            }
-            .width(Size.buttonH)
-            .height(Size.buttonH)
-            .padding(0)
-            .backgroundColor($r('app.color.bg_card_transparent'))
-            .borderRadius(Radius.full)
-            .enabled(this.blockPanelListItems.length > 1)
-            .opacity(this.blockPanelListItems.length > 1 ? 1 : 0.4)
-            .accessibilityText(`删除第 ${index + 1} 项`)
-            .onClick((): void => { this.onRemoveListItem(index); })
-          }
-          .width('100%')
-
-          // 内联项芯片（需求 29.4-2）：仅未改动正文时可点，改动后旧绝对偏移失效
-          this.BlockPanelListInlineChips(index)
-        }
-        .width('100%')
-      }, (item: ListItemSourceModel): string =>
-        // v2.29（AO）：key 只用稳定身份 rowId，不能用 index 或 body——删除中间项后 index 整体
-        // 前移、打字时 body 每键变化，都会让 ForEach 复用错位/重建 TextInput 丢焦点。
-        // 重新打开面板时 parseList 会分配全新 rowId，组件整体重建，TextInput 初始文本正确绑定。
-        `list-row-${item.rowId}`)
-
-      Row({ space: Space.s2 }) {
-        Button({ type: ButtonType.Capsule }) {
-          Row({ space: Space.s1 }) {
-            Icon('plus', Space.s4, $r('app.color.brand'))
-            Text('添加一项')
-              .fontSize(FontSize.body2)
-              .fontColor($r('app.color.brand'))
-          }
-        }
-        .height(Size.buttonH)
-        .padding({ left: Space.s4, right: Space.s4 })
-        .backgroundColor($r('app.color.brand_bg'))
-        .accessibilityText('添加一项')
-        .onClick((): void => { this.onAddListItem(this.blockPanelListItems.length - 1); })
-        Button('应用', { type: ButtonType.Capsule })
-          .height(Size.buttonH)
-          .padding({ left: Space.s4, right: Space.s4 })
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.on_brand'))
-          .backgroundColor($r('app.color.brand'))
-          .enabled(this.blockPanelListDirty && !this.blockPanelListSaving)
-          .opacity(this.blockPanelListDirty && !this.blockPanelListSaving ? 1 : 0.4)
-          .accessibilityText('应用列表修改')
-          .onClick((): void => { void this.saveBlockPanelList(); })
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.End)
-    }
-    .width('100%')
-    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-  }
-
-  @Builder
-  BlockPanelListInlineChips(itemIndex: number) {
-    if (!this.blockPanelListInlineStale && this.blockPanelInlineItems.length > 0) {
-      Row({ space: Space.s2 }) {
-        ForEach(this.inlineItemsForListRow(itemIndex), (inlineItem: PreviewBlockInlineItem): void => {
-          Button({ type: ButtonType.Capsule }) {
-            Text(this.blockPanelInlineItemLabel(inlineItem))
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.brand'))
-          }
-          .height(Size.buttonH)
-          .padding({ left: Space.s3, right: Space.s3 })
-          .backgroundColor($r('app.color.brand_bg'))
-          .accessibilityText(`编辑${this.blockPanelInlineItemLabel(inlineItem)}`)
-          .onClick((): void => { this.openBlockInlineItem(inlineItem); })
-        }, (inlineItem: PreviewBlockInlineItem): string =>
-          `${inlineItem.index}:${inlineItem.type}:${inlineItem.from}:${inlineItem.to}`)
-      }
-      .width('100%')
-      .padding({ left: Size.buttonH })
-    } else if (this.blockPanelListInlineStale && this.blockPanelInlineItems.length > 0) {
-      Text('正文已修改，内联项请用源码编辑或保存后重新打开')
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.text_tertiary'))
-        .width('100%')
-        .padding({ left: Size.buttonH })
     }
   }
 

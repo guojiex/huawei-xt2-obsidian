@@ -14,6 +14,8 @@ const linkPanelSource = readSourceFile(new URL('entry/src/main/ets/components/Bl
 const wikiPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelWikiPanel.ets', root))
 const formulaPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelFormulaPanel.ets', root))
 const calloutPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelCalloutPanel.ets', root))
+// v2.108：列表块结构化编辑 UI 迁到独立子组件，29.5 的界面断言改读该文件。
+const listPanelSource = readSourceFile(new URL('entry/src/main/ets/components/BlockPanelListPanel.ets', root))
 const previewSource = readSourceFile(new URL('entry/src/main/ets/components/PreviewWebView.ets', root))
 const mdpreviewSource = readSourceFile(new URL('web/mdpreview/src/index.ts', root))
 const anchorChangeStart = source.indexOf('  private onBlockAnchorChange(pane: string, anchor: PreviewBlockAnchor | null): void {')
@@ -1925,7 +1927,7 @@ test('29.5 build() 为 list 提供结构化分支，不再落到「暂无可用�
   const fallbackIndex = panelSource.indexOf('暂无可用属性')
   assert.ok(fallbackIndex > listBranchIndex, '兜底文案必须在 list 分支之后（list 优先命中）')
   // 三态：就绪→结构化面板；unsupported→只读降级文案；加载中→「正在读取列表…」
-  assert.match(panelSource, /this\.blockPanelListReady && !this\.blockPanelListUnsupported[\s\S]*?BlockPanelListPanel\(\)/)
+  assert.match(panelSource, /this\.blockPanelListReady && !this\.blockPanelListUnsupported[\s\S]*?BlockPanelListPanel\(\{/)
   assert.match(panelSource, /this\.blockPanelListUnsupported[\s\S]*?blockPanelListMessage/)
   assert.match(panelSource, /正在读取列表…/)
 })
@@ -1952,14 +1954,14 @@ test('29.5 TextInput 首帧 onChange 短路，面板初开不得把内联项置 
   // 只有真正变化才 adopt 并标 stale
   assert.match(handler, /setItemBody\(current, index, body\), true\)/)
   // stale 提示与可点芯片互斥，且 stale 仅在 adoptListModel(markStale=true) 时置位
-  assert.match(panelSource, /if \(!this\.blockPanelListInlineStale && this\.blockPanelInlineItems\.length > 0\)/)
-  assert.match(panelSource, /正文已修改，内联项请用源码编辑或保存后重新打开/)
+  assert.match(listPanelSource, /if \(!this\.inlineStale && this\.inlineItems\.length > 0\)/)
+  assert.match(listPanelSource, /正文已修改，内联项请用源码编辑或保存后重新打开/)
 })
 
 test('29.5 列表面板界面只引用设计 token，不散写间距/字号数值（硬约束 17）', () => {
-  const builderStart = panelSource.indexOf('  BlockPanelListPanel() {')
-  const builderEnd = panelSource.indexOf('\n  @Builder\n  BlockPanelListInlineChips', builderStart)
-  const builder = panelSource.slice(builderStart, builderEnd)
+  const builderStart = listPanelSource.indexOf('  build() {')
+  const builderEnd = listPanelSource.indexOf('\n}', builderStart)
+  const builder = listPanelSource.slice(builderStart, builderEnd)
   // 尺寸/圆角/间距全部走 token 成员，不允许裸的非零 vp（padding(0) 是图标钮的零内边距，设计中性，豁免）
   const nakedNumbers = builder.match(/\.(width|height|padding|fontSize|borderRadius)\(\s*(?!0\s*\))\d+(\.\d+)?\s*\)/g)
   assert.equal(nakedNumbers, null, `发现裸数值修饰：${nakedNumbers && nakedNumbers.join(', ')}`)
@@ -1969,13 +1971,13 @@ test('29.5 列表面板界面只引用设计 token，不散写间距/字号数�
 })
 
 test('29.5 列表项 ForEach key 只用稳定 rowId，不含 index/body（回归删除丢项 bug）', () => {
-  const builderStart = panelSource.indexOf('  @Builder\n  BlockPanelListPanel()')
-  const builderEnd = panelSource.indexOf('\n  @Builder\n  BlockPanelListInlineChips', builderStart)
-  const builder = panelSource.slice(builderStart, builderEnd)
+  const builderStart = listPanelSource.indexOf('  build() {')
+  const builderEnd = listPanelSource.indexOf('\n}', builderStart)
+  const builder = listPanelSource.slice(builderStart, builderEnd)
   // 必须出现 ForEach 与其 keyGen
-  assert.match(builder, /ForEach\(this\.blockPanelListItems/)
+  assert.match(builder, /ForEach\(this\.items, \(item: ListItemSourceModel, index: number\)/)
   // 直接定位 ForEach 右括号后的 keyGen 起始（避免贪婪匹配到其它箭头函数）
-  const forEachStart = builder.indexOf('ForEach(this.blockPanelListItems')
+  const forEachStart = builder.indexOf('ForEach(this.items')
   assert.ok(forEachStart >= 0)
   const keyStart = builder.indexOf('}, (item: ListItemSourceModel): string =>', forEachStart)
   assert.ok(keyStart >= 0, '应存在以 item 为参数、返回 string 的 keyGen')

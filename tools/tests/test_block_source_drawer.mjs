@@ -11,7 +11,7 @@ const sourcePanelSource = readSourceFile(path.join(root, 'entry/src/main/ets/com
 const editorSource = readSourceFile(path.join(root, 'entry/src/main/ets/components/EditorWebView.ets'))
 const tokenSource = readSourceFile(path.join(root, 'entry/src/main/ets/common/Tokens.ets'))
 const panelStart = panelSource.indexOf('  build() {')
-const panelEnd = panelSource.indexOf('\n  @Builder\n  BlockPanelListPanel(', panelStart)
+const panelEnd = panelSource.indexOf('\n  }\n\n}', panelStart)
 const panel = panelSource.slice(panelStart, panelEnd)
 
 test('18.7 从块属性面板打开仅含目标源码的编辑器，并提供取消与保存', () => {
