@@ -21,7 +21,7 @@ test('v2 files panel hosts a collapsible favorites section mirroring the trash f
   assert.match(html, /<details class="favorites-folder hidden" id="favoritesFolder">/);
   assert.match(html, /<summary class="fav-head" id="openFavorites" title="展开 \/ 收起当前知识库收藏">/);
   assert.ok(html.includes('<span class="fav-head-label">收藏</span><small id="favCount"></small>'));
-  assert.ok(html.includes('<div class="tree-section-label" aria-hidden="true">全部笔记</div>'));
+  assert.ok(html.includes('<div class="tree-section-label"><span>全部笔记</span><button type="button" class="pt-root-entry" id="rootTableEntry" aria-label="以表格查看整个库" title="以表格查看">'));
   assert.match(html, /aria-label="收藏的笔记" class="fav-list" id="favList"/);
   // v1.62 同框：置顶区在收藏区上方；「全部笔记」标签只在两区都隐藏时才隐藏。
   // v2.11 改稿二：tagsFolder 移出 filesPanel 后，该兄弟选择器不得误伤过滤条（:not(.tag-filter) 守护）。
