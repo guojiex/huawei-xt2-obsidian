@@ -182,6 +182,9 @@
 .fav-head:hover .fav-head-caret,.fav-head:focus-visible .fav-head-caret,.favorites-folder:not([open]) .fav-head-caret{opacity:1}
 @media (hover:none){.fav-head-caret{opacity:1}}
 .tree-section-label{padding-top:var(--s2)}
+.pt-root-entry{flex:none;margin-left:auto;display:grid;place-items:center;width:var(--s6);height:var(--s6);min-height:0;padding:0;border-radius:var(--small-r);color:var(--muted);background:transparent}
+.pt-root-entry:hover{background:var(--paper);color:var(--blue)}
+.pt-root-entry svg{width:var(--s4);height:var(--s4)}
 #pinFolder.hidden~#favoritesFolder.hidden+.tree-section-label:not(.tag-filter){display:none}
 /* v2.1: tag list rows + tag filter bar（v2.11 改稿：药丸云 → 列表行；改稿二：标签独立页签，整栏列表） */
 .tag-panel-title{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s2) var(--s1);font-size:var(--caption);font-weight:500;letter-spacing:.08em;color:var(--muted)}
@@ -1574,6 +1577,76 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .window.phone .continue-older-btn{width:100%}
 .window.phone .continue-demo-bar{padding:var(--s3) var(--s4)}
 </style>
+<style id="propertyTableStyle">
+/* v2.88 属性表格视图设计稿：只读表格，按文件夹看笔记属性；数据为原型演示，不写任何文件。 */
+#propertyTablePage{--pt-row:calc(var(--touch) - var(--s2));}
+.window.pt-open>.sidebar,.window.pt-open>.workspace,.window.pt-open>.split-control{display:none!important}
+.pt-page{width:100%;min-width:0;flex:1;min-height:0;display:flex;flex-direction:column;background:var(--nav)}
+.pt-header{flex:none;display:flex;align-items:center;gap:var(--s4);padding:var(--s3) var(--s10);background:var(--paper);border-bottom:var(--stroke) solid var(--line)}
+.pt-back{flex:none;display:grid;place-items:center;width:var(--touch);height:var(--touch);padding:0;border-radius:var(--pill);border:var(--stroke) solid transparent}
+.pt-back svg{width:var(--s5);height:var(--s5)}
+.pt-back:hover{border-color:var(--line)}
+.pt-titles{flex:1;min-width:0}
+.pt-kicker{display:flex;align-items:center;gap:var(--s2);min-width:0;font-size:var(--caption);line-height:1.4;color:var(--muted)}
+.pt-kicker strong{font-weight:600;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt-kicker i{flex:none;width:var(--s1);height:var(--s1);border-radius:var(--pill);background:var(--muted);opacity:.55}
+.pt-titles h2{margin:0;font-size:var(--large);line-height:1.35;font-weight:600;letter-spacing:0}
+.pt-titles p{margin:var(--s1) 0 0;font-size:var(--caption);line-height:1.5;color:var(--muted)}
+.pt-toolbar{flex:none;display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;padding:var(--s3) var(--s10);border-bottom:var(--stroke) solid var(--line);background:var(--paper)}
+.pt-scope{display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--caption);color:var(--muted);min-height:calc(var(--touch) - var(--s2))}
+.pt-scope strong{font-weight:500;color:var(--ink)}
+.pt-count{font-size:var(--caption);color:var(--muted);font-variant-numeric:tabular-nums}
+.pt-toolbar .pt-spacer{flex:1;min-width:var(--s2)}
+.pt-btn{min-height:calc(var(--touch) - var(--s2));padding:0 var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--pill);background:var(--paper);font-size:var(--caption);font-weight:500;color:var(--ink);white-space:nowrap}
+.pt-btn:hover{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.pt-btn:disabled{opacity:.45;cursor:default}
+.pt-filterbar{flex:none;display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s2) var(--s10);border-bottom:var(--stroke) solid var(--line);background:var(--blue-soft);font-size:var(--caption);color:var(--ink)}
+.pt-filterbar.hidden{display:none!important}
+.pt-filterbar select,.pt-filterbar input{min-height:calc(var(--touch) - var(--s3));padding:0 var(--s2);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--paper);font-size:var(--caption);color:var(--ink)}
+.pt-filterbar input{min-width:calc(var(--s16) * 2);flex:0 1 auto}
+.pt-body{flex:1;min-height:0;overflow:auto;padding:var(--s6) var(--s10) var(--s10);scrollbar-gutter:stable}
+.pt-shell{width:min(100%,var(--stats-content-width));margin-inline:auto}
+.pt-table-wrap{overflow:auto;background:var(--paper);border:var(--stroke) solid var(--line);border-radius:var(--r);box-shadow:var(--float-shadow);max-height:calc(var(--window-height) - var(--s16) * 5);scrollbar-width:thin}
+.pt-table{border-collapse:separate;border-spacing:0;width:100%;min-width:max-content;font-size:var(--small);color:var(--ink)}
+.pt-table th,.pt-table td{height:var(--pt-row);padding:var(--s2) var(--s3);text-align:left;border-bottom:var(--stroke) solid var(--line);white-space:nowrap;max-width:calc(var(--s16) * 5);overflow:hidden;text-overflow:ellipsis}
+.pt-table thead th{position:sticky;top:0;z-index:2;background:var(--nav);font-size:var(--caption);font-weight:600;color:var(--muted)}
+.pt-table th:first-child,.pt-table td:first-child{position:sticky;left:0;z-index:1;background:var(--paper);border-right:var(--stroke) solid var(--line);min-width:calc(var(--s16) * 3.5)}
+.pt-table thead th:first-child{z-index:3;background:var(--nav)}
+.pt-table tbody tr:hover td{background:color-mix(in srgb,var(--blue-soft) 55%,var(--paper))}
+.pt-table tbody tr:hover td:first-child{background:color-mix(in srgb,var(--blue-soft) 55%,var(--paper))}
+.pt-table tbody tr{cursor:pointer}
+.pt-table tbody tr:last-child td{border-bottom:0}
+.pt-th{display:flex;align-items:center;gap:var(--s1);min-width:0}
+.pt-sort{display:inline-flex;align-items:center;gap:var(--s1);min-width:0;min-height:calc(var(--touch) - var(--s3));padding:0 var(--s1);border-radius:var(--small-r);background:transparent;color:var(--muted);font-size:var(--caption);font-weight:600}
+.pt-sort:hover{background:var(--paper);color:var(--blue)}
+.pt-sort .pt-sort-arrow{font-size:var(--caption);line-height:1;color:var(--blue)}
+.pt-filter-btn{flex:none;display:grid;place-items:center;width:var(--s6);height:var(--s6);min-height:0;padding:0;border-radius:var(--small-r);background:transparent;color:var(--muted)}
+.pt-filter-btn:hover{background:var(--paper);color:var(--blue)}
+.pt-filter-btn[aria-pressed="true"]{background:var(--blue);color:var(--paper)}
+.pt-filter-btn svg{width:var(--s3);height:var(--s3)}
+.pt-cell-empty{color:var(--muted)}
+.pt-cell-bool{color:var(--ink)}
+.pt-row-badge{margin-left:var(--s2);padding:0 var(--s2);border-radius:var(--pill);background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger);font-size:var(--caption);font-weight:500}
+.pt-name{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;font-weight:500}
+.pt-empty{margin:0;padding:var(--s16) var(--s6);text-align:center;color:var(--muted);font-size:var(--small);line-height:1.7}
+.pt-demo-bar{flex:none;display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s10);border-top:var(--stroke) solid var(--line);background:var(--paper);font-size:var(--caption);line-height:1.4;color:var(--muted)}
+.pt-col-row{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) 0;border-bottom:var(--stroke) solid var(--line)}
+.pt-col-row:last-child{border-bottom:0}
+.pt-col-row label{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s2);min-height:calc(var(--touch) - var(--s2));font-size:var(--small);color:var(--ink)}
+.pt-col-row .pt-col-arrows{display:flex;gap:var(--s1)}
+.pt-col-row .pt-col-arrows button{min-height:calc(var(--touch) - var(--s2));padding:0 var(--s2);border:var(--stroke) solid var(--line);border-radius:var(--small-r);font-size:var(--caption);color:var(--muted)}
+.pt-col-row .pt-col-arrows button:hover{border-color:var(--blue);color:var(--blue)}
+.window.double .pt-header,.window.double .pt-toolbar,.window.double .pt-filterbar,.window.double .pt-demo-bar{padding-left:var(--s6);padding-right:var(--s6)}
+.window.double .pt-body{padding:var(--s5) var(--s6) var(--s6)}
+.window.phone .pt-header{gap:var(--s2);padding:var(--s3) var(--s4)}
+.window.phone .pt-titles h2{font-size:calc(var(--large) + var(--s1))}
+.window.phone .pt-titles p{display:none}
+.window.phone .pt-toolbar,.window.phone .pt-filterbar{padding:var(--s2) var(--s4)}
+.window.phone .pt-body{padding:var(--s3) var(--s4) var(--s4)}
+.window.phone .pt-table th,.window.phone .pt-table td{padding:var(--s2);font-size:var(--caption)}
+.window.phone .pt-table th:first-child,.window.phone .pt-table td:first-child{min-width:calc(var(--s16) * 2.6)}
+.window.phone .pt-demo-bar{padding:var(--s3) var(--s4)}
+</style>
 </head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <section aria-labelledby="reviewTitle" class="review-panel" id="reviewPanel">
@@ -1641,7 +1714,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
                     <button type="button" class="tag-filter-pill" id="tagFilterPill"></button>
                     <button type="button" class="tag-filter-clear" id="tagFilterClear">清除筛选</button>
                 </div>
-                <div class="tree-section-label" aria-hidden="true">全部笔记</div>
+                <div class="tree-section-label"><span>全部笔记</span><button type="button" class="pt-root-entry" id="rootTableEntry" aria-label="以表格查看整个库" title="以表格查看"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg></button></div>
                 <nav aria-label="文件夹与笔记列表" class="note-list" id="notes"></nav>
                 <div class="tree-help" id="treeHelp" title="左滑文件可操作；长按拖动笔记或文件夹移动，拖笔记到任一栏打开">左滑操作 · 拖动移动或打开</div>
                 <details class="trash-folder hidden" id="trashFolder">
@@ -2228,7 +2301,13 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
         </footer>
     </dialog>
 <dialog id="newEntryDialog" class="utility-dialog file-action-form" aria-labelledby="newEntryTitle"><header class="utility-head"><h2 id="newEntryTitle">新建笔记</h2><button id="closeNewEntry" aria-label="关闭新建">×</button></header><div class="new-entry-kind" role="group" aria-label="创建类型"><button id="newNoteKind" type="button" aria-pressed="true">笔记</button><button id="newFolderKind" type="button" aria-pressed="false">文件夹</button></div><p id="newEntryTarget"></p><label>名称<input id="newEntryName" autocomplete="off" placeholder="笔记名称，不含 .md"></label><label><span id="newEntryFolderLabel">所在文件夹</span><select id="newEntryFolder"></select></label><p id="newEntryError" role="status"></p><div class="utility-actions"><button id="cancelNewEntry" type="button">取消</button><button id="confirmNewEntry" class="primary" type="button">创建</button></div><p class="search-note">本页仅演示界面；刷新恢复样例，不写入设备。</p></dialog><dialog id="vaultPassDialog" class="utility-dialog file-action-form" aria-labelledby="vaultPassTitle"><header class="utility-head"><h2 id="vaultPassTitle">设置访问密码</h2><button id="closeVaultPass" aria-label="关闭访问密码">×</button></header><p id="vaultPassTarget"></p><div id="vaultPassFields"><label>新密码<input id="vaultPassNew" type="password" inputmode="numeric" autocomplete="new-password" placeholder="4–16 位数字或字母"></label><label>再次输入<input id="vaultPassConfirm" type="password" inputmode="numeric" autocomplete="new-password"></label></div><p class="search-note" id="vaultPassNote">打开这个库时需要输入密码；应用进入后台超过 5 分钟或重新启动后会再次锁定。密码只是门禁，笔记文件不加密，也不影响同步与分享。</p><p id="vaultPassError" role="status"></p><div class="utility-actions"><button id="removeVaultPass" type="button" class="danger-text hidden">移除密码</button><button id="cancelVaultPass" type="button">取消</button><button id="confirmVaultPass" class="primary" type="button">设置密码</button></div><p class="search-note">本页仅演示界面；刷新恢复样例。</p></dialog><dialog id="fileActionDialog" class="utility-dialog file-action-form" aria-labelledby="fileActionTitle"><header class="utility-head"><h2 id="fileActionTitle"></h2><button id="closeFileAction" aria-label="关闭文件操作">×</button></header><p id="fileActionPath"></p><label id="renameField">名称<input id="renameInput" autocomplete="off"></label><label id="moveField">目标文件夹<select id="moveSelect"></select></label><p id="fileActionError" role="status"></p><div class="utility-actions"><button id="cancelFileAction" type="button">取消</button><button id="confirmFileAction" class="primary" type="button">确认</button></div></dialog><dialog id="deleteFolderDialog" class="utility-dialog" aria-labelledby="deleteFolderTitle"><header class="utility-head"><h2 id="deleteFolderTitle">永久删除文件夹？</h2><button id="closeDeleteFolder" aria-label="关闭删除确认">×</button></header><p id="deleteFolderPath"></p><p id="deleteFolderSummary"></p><div class="utility-actions"><button id="cancelDeleteFolder" type="button">取消</button><button id="confirmDeleteFolder" class="danger-button">永久删除</button></div></dialog><dialog id="trashDialog" class="utility-dialog" aria-labelledby="trashTitle"><header class="utility-head"><h2 id="trashTitle">当前知识库回收站</h2><button id="closeTrash" aria-label="关闭回收站">×</button></header><div id="trashItems"></div><p>本页演示，可恢复或永久删除已删除笔记；刷新恢复样例。</p><div class="utility-actions trash-dialog-actions"><button type="button" class="trash-empty-all" data-empty-trash>清空回收站</button></div></dialog><dialog id="trashDeleteDialog" class="utility-dialog" aria-labelledby="trashDeleteTitle"><header class="utility-head"><h2 id="trashDeleteTitle">永久删除笔记？</h2><button id="closeTrashDelete" aria-label="关闭删除确认">×</button></header><p id="trashDeleteBody"></p><ul class="trash-purge-list hidden" id="trashPurgeList"></ul><p class="search-note" id="trashDeleteNote">永久删除不进撤销，删除后无法恢复。</p><div class="utility-actions"><button id="cancelTrashDelete" type="button">取消</button><button id="confirmTrashDelete" class="danger-button" type="button">永久删除</button></div></dialog><dialog id="trashPreviewDialog" class="utility-dialog trash-preview-dialog" aria-labelledby="trashPreviewTitle"><header class="utility-head"><h2 id="trashPreviewTitle">预览已删除笔记</h2><button id="closeTrashPreview" aria-label="关闭预览">×</button></header><p class="trash-preview-origin" id="trashPreviewOrigin"></p><div class="trash-preview-scroll" id="trashPreviewScroll" tabindex="0" aria-label="已删除笔记内容，只读"><div class="trash-preview-body" id="trashPreviewBody"></div></div><div class="utility-actions"><button id="purgeFromTrashPreview" type="button" class="danger-text">永久删除</button><button id="restoreFromTrashPreview" class="primary" type="button">恢复</button></div><p class="search-note">预览只读；恢复回到原位置，永久删除需再次确认。</p></dialog><dialog id="historyDialog" class="utility-dialog" aria-labelledby="historyTitle"><header class="utility-head"><h2 id="historyTitle">版本历史</h2><button id="closeHistory" aria-label="关闭版本历史">×</button></header><p class="history-note" id="historyNote"></p><div id="historyList" aria-label="历史版本列表"></div><div class="utility-actions history-actions"><button id="saveVersion" type="button">保存当前版本</button></div><p class="search-note">按保存留档；恢复前会自动保存当前内容，可再次恢复回来。演示数据，刷新后重置。</p></dialog><dialog id="historyPreviewDialog" class="utility-dialog trash-preview-dialog" aria-labelledby="historyPreviewTitle"><header class="utility-head"><h2 id="historyPreviewTitle">预览历史版本</h2><button id="closeHistoryPreview" aria-label="关闭预览">×</button></header><p class="trash-preview-origin" id="historyPreviewMeta"></p><div class="trash-preview-scroll" id="historyPreviewScroll" tabindex="0" aria-label="历史版本内容，只读"><div class="trash-preview-body" id="historyPreviewBody"></div></div><div class="utility-actions"><button id="deleteHistoryPreview" type="button" class="danger-text">删除此版本</button><button id="restoreHistoryPreview" class="primary" type="button">恢复此版本</button></div><p class="search-note">预览只读；恢复前会自动留档当前内容。</p></dialog><dialog id="imageViewerDialog" class="utility-dialog image-viewer-dialog" aria-labelledby="imageViewerTitle"><header class="utility-head"><h2 id="imageViewerTitle">完整图片</h2><button id="closeImageViewer" class="icon" aria-label="关闭完整图片">关闭</button></header><div class="image-viewer-tools" role="toolbar" aria-label="图片 AI 工具"><button id="ocrImageButton" type="button">提取文字</button><button id="enhanceImageButton" type="button">增强清晰度</button></div><div class="image-viewer-scroll" id="imageViewerScroll" tabindex="0" aria-label="完整图片，可滚动"><img id="imageViewerImage" alt=""></div><div class="image-tool-panel hidden" id="ocrResultPanel"><h3>识别结果</h3><pre id="ocrResultText" tabindex="0" aria-label="识别出的文字"></pre><div class="utility-actions"><button id="ocrCopyButton" type="button">复制文字</button><button id="ocrInsertButton" class="primary" type="button">插入笔记</button></div></div><div class="image-tool-panel hidden" id="enhancePanel"><h3>增强结果预览</h3><p class="search-note">浏览器无系统能力，此处用原图模拟增强结果；真机走 Core Vision Kit 超分，确认后以新附件落库并更新引用。</p><div class="utility-actions"><button id="enhanceCancelButton" type="button">取消</button><button id="enhanceSaveButton" class="primary" type="button">保存增强版</button></div></div></dialog>
-<dialog id="formatDialog" class="utility-dialog format-panel" aria-labelledby="formatTitle"><header class="utility-head"><h2 id="formatTitle">文字与段落</h2><button id="closeFormat">完成</button></header><section class="format-group"><h3>段落</h3><div class="format-grid"><button data-format-choice="paragraph"><span>Aa</span><small>正文</small></button><button data-format-choice="h1"><span>H1</span><small>1 级标题</small></button><button data-format-choice="h2"><span>H2</span><small>2 级标题</small></button><button data-format-choice="h3"><span>H3</span><small>3 级标题</small></button><button data-format-choice="h4"><span>H4</span><small>4 级标题</small></button><button data-format-choice="h5"><span>H5</span><small>5 级标题</small></button><button data-format-choice="h6"><span>H6</span><small>6 级标题</small></button></div></section><section class="format-group"><h3>文字</h3><div class="format-grid"><button data-format-choice="bold"><span>B</span><small>加粗</small></button><button data-format-choice="italic"><span>I</span><small>斜体</small></button><button id="formatCodeChoice" data-format-choice="code" aria-pressed="false"><span>&lt;/&gt;</span><small>代码块</small></button><button data-format-choice="link"><span>↗</span><small>链接</small></button></div></section><section class="format-group"><h3>列表与引用</h3><div class="format-grid"><button data-format-choice="list"><span>≡</span><small>列表</small></button><button data-format-choice="task"><span>☑</span><small>待办</small></button><button data-format-choice="quote"><span>❞</span><small>引用</small></button></div></section></dialog><dialog id="quickSearchDialog" class="utility-dialog quick-search-dialog" aria-labelledby="quickSearchTitle"><header class="utility-head"><h2 id="quickSearchTitle">快切与搜索</h2><button id="closeQuickSearch" class="icon" aria-label="关闭搜索">×</button></header><label class="search-field"><span class="hidden">搜索当前知识库</span><input id="quickSearchInput" type="search" placeholder="搜索文件名、路径或正文" autocomplete="off"></label><div id="quickSearchScope" class="seg search-scope" role="radiogroup" aria-label="搜索范围"><button type="button" role="radio" data-search-scope="current" aria-checked="true">当前库</button><button type="button" role="radio" data-search-scope="all" aria-checked="false">全部库</button></div><div class="search-results-head"><span id="quickSearchLabel">最近打开</span><span id="quickSearchCount">0</span></div><div id="quickSearchResults" class="search-results" role="list"></div><p id="quickSearchEmpty" class="search-empty hidden" role="status"></p><details id="quickSearchSkipped" class="search-note hidden"><summary>已跳过 1 个暂不可读的库</summary><span>外部笔记（授权已失效，重新进入该库可恢复）——演示数据</span></details><p class="search-note" id="quickSearchNote">只搜索当前知识库。此页仅演示界面，不写入设备。</p></dialog><dialog id="editorMismatchDialog" class="utility-dialog mismatch-dialog" aria-labelledby="editorMismatchTitle"><header class="utility-head"><h2 id="editorMismatchTitle">编辑内容与笔记不一致</h2><button aria-label="留在当前页面" data-mismatch-close>×</button></header><p>为避免覆盖笔记，当前编辑区内容未保存。请对照两版差异后选择：</p><p class="mismatch-summary" id="mismatchSummary"></p><div class="mismatch-cols"><div class="mismatch-colhead"><span id="mismatchLeftHead">笔记版本</span><span id="mismatchRightHead">编辑区版本</span></div><div class="mismatch-rows" id="mismatchRows"></div></div><div class="utility-actions mismatch-actions"><button type="button" data-mismatch-close>留在当前页面</button><button type="button" id="mismatchUseNote">以笔记文件为准</button><button type="button" class="primary" id="mismatchUseEditor">以编辑区为准</button></div></dialog><div class="startup-mask hidden" id="startupMask" role="presentation" aria-hidden="true" title="冷启动品牌遮罩预览；点按返回设计稿"><div class="startup-aura"><i></i><i></i><i></i></div><div class="startup-dust" id="startupDust"></div><div class="startup-stage"><div class="startup-emblem"><span class="startup-halo"></span><span class="startup-tile"><img class="startup-mark" src="../../assets/app_icon_1024.png" width="96" height="96" alt=""></span></div><div class="startup-name" id="startupName">曜石笔记</div><div class="startup-eyebrow">Markyva Notes</div><span class="startup-rule"></span><figure class="startup-quote" id="startupQuote"><blockquote id="startupQuoteText"></blockquote><figcaption id="startupQuoteBy"></figcaption></figure></div><div class="startup-foot"><span id="startupDate"></span><span class="startup-hint">轻触任意处进入</span></div></div><section aria-labelledby="todoTitle" class="todo-page hidden" id="todoPage">
+<dialog id="formatDialog" class="utility-dialog format-panel" aria-labelledby="formatTitle"><header class="utility-head"><h2 id="formatTitle">文字与段落</h2><button id="closeFormat">完成</button></header><section class="format-group"><h3>段落</h3><div class="format-grid"><button data-format-choice="paragraph"><span>Aa</span><small>正文</small></button><button data-format-choice="h1"><span>H1</span><small>1 级标题</small></button><button data-format-choice="h2"><span>H2</span><small>2 级标题</small></button><button data-format-choice="h3"><span>H3</span><small>3 级标题</small></button><button data-format-choice="h4"><span>H4</span><small>4 级标题</small></button><button data-format-choice="h5"><span>H5</span><small>5 级标题</small></button><button data-format-choice="h6"><span>H6</span><small>6 级标题</small></button></div></section><section class="format-group"><h3>文字</h3><div class="format-grid"><button data-format-choice="bold"><span>B</span><small>加粗</small></button><button data-format-choice="italic"><span>I</span><small>斜体</small></button><button id="formatCodeChoice" data-format-choice="code" aria-pressed="false"><span>&lt;/&gt;</span><small>代码块</small></button><button data-format-choice="link"><span>↗</span><small>链接</small></button></div></section><section class="format-group"><h3>列表与引用</h3><div class="format-grid"><button data-format-choice="list"><span>≡</span><small>列表</small></button><button data-format-choice="task"><span>☑</span><small>待办</small></button><button data-format-choice="quote"><span>❞</span><small>引用</small></button></div></section></dialog><dialog class="utility-dialog" id="ptColumnsDialog" aria-labelledby="ptColumnsTitle">
+    <header class="utility-head"><h2 id="ptColumnsTitle">列设置</h2><button id="closePtColumns" aria-label="关闭列设置">×</button></header>
+    <p class="search-note">勾选显示哪些属性列，用上下箭头调整顺序；设置按「库 + 文件夹」保存，不写入笔记库。</p>
+    <div id="ptColumnsList"></div>
+    <div class="utility-actions"><button id="ptColumnsDone" class="primary" type="button">完成</button></div>
+</dialog>
+<dialog id="quickSearchDialog" class="utility-dialog quick-search-dialog" aria-labelledby="quickSearchTitle"><header class="utility-head"><h2 id="quickSearchTitle">快切与搜索</h2><button id="closeQuickSearch" class="icon" aria-label="关闭搜索">×</button></header><label class="search-field"><span class="hidden">搜索当前知识库</span><input id="quickSearchInput" type="search" placeholder="搜索文件名、路径或正文" autocomplete="off"></label><div id="quickSearchScope" class="seg search-scope" role="radiogroup" aria-label="搜索范围"><button type="button" role="radio" data-search-scope="current" aria-checked="true">当前库</button><button type="button" role="radio" data-search-scope="all" aria-checked="false">全部库</button></div><div class="search-results-head"><span id="quickSearchLabel">最近打开</span><span id="quickSearchCount">0</span></div><div id="quickSearchResults" class="search-results" role="list"></div><p id="quickSearchEmpty" class="search-empty hidden" role="status"></p><details id="quickSearchSkipped" class="search-note hidden"><summary>已跳过 1 个暂不可读的库</summary><span>外部笔记（授权已失效，重新进入该库可恢复）——演示数据</span></details><p class="search-note" id="quickSearchNote">只搜索当前知识库。此页仅演示界面，不写入设备。</p></dialog><dialog id="editorMismatchDialog" class="utility-dialog mismatch-dialog" aria-labelledby="editorMismatchTitle"><header class="utility-head"><h2 id="editorMismatchTitle">编辑内容与笔记不一致</h2><button aria-label="留在当前页面" data-mismatch-close>×</button></header><p>为避免覆盖笔记，当前编辑区内容未保存。请对照两版差异后选择：</p><p class="mismatch-summary" id="mismatchSummary"></p><div class="mismatch-cols"><div class="mismatch-colhead"><span id="mismatchLeftHead">笔记版本</span><span id="mismatchRightHead">编辑区版本</span></div><div class="mismatch-rows" id="mismatchRows"></div></div><div class="utility-actions mismatch-actions"><button type="button" data-mismatch-close>留在当前页面</button><button type="button" id="mismatchUseNote">以笔记文件为准</button><button type="button" class="primary" id="mismatchUseEditor">以编辑区为准</button></div></dialog><div class="startup-mask hidden" id="startupMask" role="presentation" aria-hidden="true" title="冷启动品牌遮罩预览；点按返回设计稿"><div class="startup-aura"><i></i><i></i><i></i></div><div class="startup-dust" id="startupDust"></div><div class="startup-stage"><div class="startup-emblem"><span class="startup-halo"></span><span class="startup-tile"><img class="startup-mark" src="../../assets/app_icon_1024.png" width="96" height="96" alt=""></span></div><div class="startup-name" id="startupName">曜石笔记</div><div class="startup-eyebrow">Markyva Notes</div><span class="startup-rule"></span><figure class="startup-quote" id="startupQuote"><blockquote id="startupQuoteText"></blockquote><figcaption id="startupQuoteBy"></figcaption></figure></div><div class="startup-foot"><span id="startupDate"></span><span class="startup-hint">轻触任意处进入</span></div></div><section aria-labelledby="todoTitle" class="todo-page hidden" id="todoPage">
     <header class="todo-header">
         <button aria-label="返回笔记" class="todo-back" id="todoBack" title="返回笔记" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
         <div class="todo-titles">
@@ -2330,6 +2409,33 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
         </div>
     </div>
     <footer class="continue-demo-bar"><span class="todo-demo-badge">原型演示</span><span>样例数据 · 不写入任何笔记</span></footer>
+</section>
+<section aria-labelledby="ptTitle" class="pt-page hidden" id="propertyTablePage">
+    <header class="pt-header">
+        <button aria-label="返回笔记" class="pt-back" id="closePropertyTable" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+        <div class="pt-titles">
+            <div class="pt-kicker"><strong id="ptFolderName">客户与合同</strong><i aria-hidden="true"></i><span>属性表</span></div>
+            <h2 id="ptTitle">属性表格</h2>
+            <p>一行一篇笔记，一列一个属性；只读，点行打开笔记。</p>
+        </div>
+    </header>
+    <div class="pt-toolbar">
+        <label class="pt-scope"><span class="settings-switch"><input type="checkbox" role="switch" id="ptRecursive"><span class="settings-switch-track" aria-hidden="true"></span></span><strong>包含子文件夹</strong></label>
+        <span class="pt-count" id="ptCount"></span>
+        <button type="button" class="pt-btn hidden" id="ptClearFilters">清除筛选</button>
+        <span class="pt-spacer"></span>
+        <button type="button" class="pt-btn" id="ptColumnsBtn">列设置</button>
+    </div>
+    <div class="pt-filterbar hidden" id="ptFilterBar" aria-live="polite"></div>
+    <div class="pt-body" id="ptBody">
+        <div class="pt-shell">
+            <div class="pt-table-wrap hidden" id="ptTableWrap">
+                <table class="pt-table" id="ptTable"></table>
+            </div>
+            <p class="pt-empty hidden" id="ptEmpty"></p>
+        </div>
+    </div>
+    <footer class="pt-demo-bar"><span class="todo-demo-badge">原型演示</span><span>演示数据 · 只读表格，不写入任何文件</span></footer>
 </section>
 </main>
 <dialog aria-labelledby="todoSourceTitle" class="utility-dialog todo-source-dialog" id="todoSourceDialog">
@@ -2517,6 +2623,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 /* v2.74 全库待办：在主脚本重写地址栏 / 注册 popstate 前保住复现参数，并提供返回键协调钩子。 */
 var todoOpen=false;
 var continueOpen=false;
+var ptOpen=false;
 var laterByVault={local:['dataflow','concept'],reading:['reading_concept']};
 function laterIds(){return laterByVault[activeVault]||(laterByVault[activeVault]=[]);}
 function isInLater(id){return !!id&&laterIds().indexOf(id)>=0;}
@@ -2547,9 +2654,11 @@ var reviewPreset='';
     if(assignee&&assignee.length<=32)todoAssignee=assignee;
   }
   if(params.get('view')==='continue')continueOpen=true;
+  if(params.get('view')==='pt')ptOpen=true;
   window.addEventListener('popstate',function(){
     if(typeof window.__todoOnHistory==='function')window.__todoOnHistory();
     if(typeof window.__continueOnHistory==='function')window.__continueOnHistory();
+    if(typeof window.__ptOnHistory==='function')window.__ptOnHistory();
   },true);
 })();
 </script>
@@ -3049,6 +3158,7 @@ function treeHtml(branch,depth=0,parentPath=''){
   for(const [name,child] of branch.folders){
   const path=parentPath?parentPath+'/'+name:name,key=activeVault+'/'+path,open=folderState[key]!==false;
   html+='<li><div class="folder-entry-wrap" data-folder-wrap="'+esc(key)+'"><div class="folder-actions" inert>'+
+   '<button type="button" data-folder-action="table" data-action-folder="'+esc(path)+'" aria-label="以表格查看文件夹 '+esc(path)+'">表格</button>'+
    '<button type="button" data-folder-action="share" data-action-folder="'+esc(path)+'" aria-label="分享文件夹 '+esc(path)+'">分享</button>'+
    '<button type="button" data-folder-action="rename" data-action-folder="'+esc(path)+'" aria-label="重命名文件夹 '+esc(path)+'">改名</button>'+
    '<button type="button" data-folder-action="move" data-action-folder="'+esc(path)+'" aria-label="移动文件夹 '+esc(path)+'">移动</button>'+
@@ -3070,7 +3180,7 @@ function renderTree(){
  $('notes').innerHTML=emptyMessage?'<div class="tree-empty">'+emptyMessage+(libraries.length?treeEmptyTasksHtml()+'<button id="emptyVaultCreate" type="button">新建笔记</button>':'<button id="emptyVaultManage" type="button">管理库</button>')+'</div>':treeHtml(buildTree(list));if($('emptyVaultCreate'))$('emptyVaultCreate').onclick=()=>openNewEntry('','note');if($('emptyVaultManage'))$('emptyVaultManage').onclick=()=>openVaultManager();
  $('notes').querySelectorAll('[data-note]').forEach(b=>{b.onclick=()=>{if(swipeSuppressed===b.dataset.note){swipeSuppressed=null;return;}selectNote(b.dataset.note);};b.onkeydown=e=>{if(e.key==='ArrowLeft'){e.preventDefault();revealFileActions(b.closest('[data-file-wrap]'),true);b.closest('[data-file-wrap]').querySelector('.file-actions button').focus();}else if(e.key==='Escape')closeFileSwipes(null,true);};bindFileSwipe(b);});
  $('notes').querySelectorAll('[data-folder]').forEach(b=>{b.onclick=()=>{if(folderSwipeSuppressed===b.dataset.folder){folderSwipeSuppressed=null;return;}toggleFolder(b.dataset.folder);};b.onkeydown=e=>{if((e.key==='F10'&&e.shiftKey)||e.key==='ContextMenu'){e.preventDefault();const wrap=b.closest('[data-folder-wrap]');revealFileActions(wrap,true);wrap.querySelector('[data-folder-action]').focus();}else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();toggleFolder(b.dataset.folder,e.key==='ArrowRight');}else if(e.key==='Escape')closeFileSwipes(null,true);};b.oncontextmenu=e=>{e.preventDefault();const wrap=b.closest('[data-folder-wrap]');revealFileActions(wrap,true);wrap.querySelector('[data-folder-action]').focus();};bindFolderSwipe(b);});
- $('notes').querySelectorAll('[data-folder-action]').forEach(b=>b.onclick=e=>{e.stopPropagation();const path=b.dataset.actionFolder,kind=b.dataset.folderAction;closeFileSwipes(null,true);if(kind==='share')openFolderShare(path);else if(kind==='delete')openDeleteFolder(path);else openFolderAction(kind,path);});
+ $('notes').querySelectorAll('[data-folder-action]').forEach(b=>b.onclick=e=>{e.stopPropagation();const path=b.dataset.actionFolder,kind=b.dataset.folderAction;closeFileSwipes(null,true);if(kind==='share')openFolderShare(path);else if(kind==='delete')openDeleteFolder(path);else if(kind==='table')openPropertyTable(path);else openFolderAction(kind,path);});
    $('notes').querySelectorAll('[data-reference]').forEach(b=>{b.onclick=()=>{if(!phone)openInPane(b.dataset.reference,activePane==='left'?'right':'left');};});
    $('notes').querySelectorAll('[data-image-file]').forEach(b=>{b.onclick=()=>{paneImage[activePane]=b.dataset.imageFile;render();};});
   $('notes').querySelectorAll('.file-row[data-note]').forEach(b=>{b.ondragstart=e=>{closeFileSwipes();rememberEditorPosition();draggedReference=b.dataset.note;e.dataTransfer.setData('application/x-xt2-note',draggedReference);e.dataTransfer.effectAllowed='link';};b.ondragend=clearReferenceDrag;});
@@ -4126,7 +4236,7 @@ for(const pane of ['left','right']){
 let restoringUrl=false,urlReady=false,urlWarning=false;
 const urlChoices={preset:['phone','double','wide'],theme:['light','dark'],active:['left','right'],mode:['edit','preview'],side:['files','tags','chapters'],view:['notes','settings','vaults','sync','cloud'],settings:['general','data','feedback','about'],panel:['none','share','trash','format','fileaction','search','history','mismatch'],scope:['note','folder','vault'],stage:['formats','image','file','link','targets'],shareWidth:['phone','wide','pane'],shareTheme:['light','dark']};
 function urlChoice(params,key,choices,fallback){const value=params.get(key);return choices.includes(value)?value:fallback;}
-function stateUrl(){const url=new URL(window.location.href),params=new URLSearchParams();const put=(key,value)=>params.set(key,String(value));put('ui',2);put('experience',experience);put('lz',previewZoom.left);put('rz',previewZoom.right);put('preset',viewportPreset);put('rotate',viewportRotated?1:0);put('theme',document.body.dataset.theme||'light');put('vault',activeVault);put('left',current);put('right',reference);put('active',activePane);put('backlinks',backlinksPane);put('lm',editing?'edit':'preview');put('rm',rightEditing?'edit':'preview');put('dual',referenceEnabled?1:0);put('follow',followEnabled?1:0);put('focus',focused?1:0);put('side',sidebarView);put('nav',phone?($('window').classList.contains('nav-open')?1:0):(!$('window').classList.contains('nav-hidden')?1:0));put('nw',widths.nav.toFixed(4));put('cw',widths.content.toFixed(4));put('view',continueOpen?'continue':graphOpen?'graph':settingsOpen?'settings':vaultManagerOpen?'vaults':vaultStatsOpen?'stats':'notes');if(todoOpen){put('view','todo');put('todoDemo',todoScenario);if(todoSort!=='note')put('todoSort',todoSort);if(todoAssignee!=='all')put('todoAssignee',todoAssignee);}put('settings',settingsCategory);put('detail',$('settingsPage').classList.contains('detail-open')?1:0);put('history',historyOpen?1:0);if(trashDemo!==null)put('trashDemo',trashDemo?1:0);if(gitShareDemo)put('gitShareDemo',1);put('trashOpen',$('trashFolder').open?1:0);put('favOpen',$('favoritesFolder').open?1:0);put('pinOpen',$('pinFolder').open?1:0);if(activeTagFilter)put('tag',activeTagFilter);if(graphFocus==='local')put('graphFocus','local');const panel=$('shareDialog').open?'share':$('trashDialog').open?'trash':$('historyDialog').open?'history':$('formatDialog').open?'format':$('fileActionDialog').open?'fileaction':$('quickSearchDialog').open?'search':'none';put('panel',panel);if(panel==='share'){put('scope',$('shareScope').value);put('stage',shareStage);if(shareStage==='image'){put('shareWidth',shareWidth);put('shareTheme',shareTheme);}if(shareFolderPath)put('shareFolder',shareFolderPath);}if(panel==='format')put('formatPane',formatTarget?formatTarget.pane:activePane);if(panel==='fileaction'&&fileAction){put('action',fileAction.kind);put('file',fileAction.id);}if($('importVaultDialog').open)put('importSource',importVaultSource);for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters'])put('scroll_'+id,Math.max(0,Math.round($(id).scrollTop||0)));for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])if($(key).open)put(key,1);const collapsed=Object.keys(folderState).filter(key=>key.startsWith(activeVault+'/')&&folderState[key]===false);if(collapsed.length)put('collapsed',JSON.stringify(collapsed));const pinnedNow=pinnedByVault[activeVault];if(pinnedNow&&pinnedNow.length)put('pinned',JSON.stringify(pinnedNow));const heading=headingsFor(note(activeNoteId()).text).findIndex(h=>h.offset===chapterSelected[activeNoteId()]);if(heading>=0)put('chapter',heading);url.search=params.toString();return url;}
+function stateUrl(){const url=new URL(window.location.href),params=new URLSearchParams();const put=(key,value)=>params.set(key,String(value));put('ui',2);put('experience',experience);put('lz',previewZoom.left);put('rz',previewZoom.right);put('preset',viewportPreset);put('rotate',viewportRotated?1:0);put('theme',document.body.dataset.theme||'light');put('vault',activeVault);put('left',current);put('right',reference);put('active',activePane);put('backlinks',backlinksPane);put('lm',editing?'edit':'preview');put('rm',rightEditing?'edit':'preview');put('dual',referenceEnabled?1:0);put('follow',followEnabled?1:0);put('focus',focused?1:0);put('side',sidebarView);put('nav',phone?($('window').classList.contains('nav-open')?1:0):(!$('window').classList.contains('nav-hidden')?1:0));put('nw',widths.nav.toFixed(4));put('cw',widths.content.toFixed(4));put('view',ptOpen?'pt':continueOpen?'continue':graphOpen?'graph':settingsOpen?'settings':vaultManagerOpen?'vaults':vaultStatsOpen?'stats':'notes');if(todoOpen){put('view','todo');put('todoDemo',todoScenario);if(todoSort!=='note')put('todoSort',todoSort);if(todoAssignee!=='all')put('todoAssignee',todoAssignee);}put('settings',settingsCategory);put('detail',$('settingsPage').classList.contains('detail-open')?1:0);put('history',historyOpen?1:0);if(trashDemo!==null)put('trashDemo',trashDemo?1:0);if(gitShareDemo)put('gitShareDemo',1);put('trashOpen',$('trashFolder').open?1:0);put('favOpen',$('favoritesFolder').open?1:0);put('pinOpen',$('pinFolder').open?1:0);if(activeTagFilter)put('tag',activeTagFilter);if(graphFocus==='local')put('graphFocus','local');const panel=$('shareDialog').open?'share':$('trashDialog').open?'trash':$('historyDialog').open?'history':$('formatDialog').open?'format':$('fileActionDialog').open?'fileaction':$('quickSearchDialog').open?'search':'none';put('panel',panel);if(panel==='share'){put('scope',$('shareScope').value);put('stage',shareStage);if(shareStage==='image'){put('shareWidth',shareWidth);put('shareTheme',shareTheme);}if(shareFolderPath)put('shareFolder',shareFolderPath);}if(panel==='format')put('formatPane',formatTarget?formatTarget.pane:activePane);if(panel==='fileaction'&&fileAction){put('action',fileAction.kind);put('file',fileAction.id);}if($('importVaultDialog').open)put('importSource',importVaultSource);for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters'])put('scroll_'+id,Math.max(0,Math.round($(id).scrollTop||0)));for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])if($(key).open)put(key,1);const collapsed=Object.keys(folderState).filter(key=>key.startsWith(activeVault+'/')&&folderState[key]===false);if(collapsed.length)put('collapsed',JSON.stringify(collapsed));const pinnedNow=pinnedByVault[activeVault];if(pinnedNow&&pinnedNow.length)put('pinned',JSON.stringify(pinnedNow));const heading=headingsFor(note(activeNoteId()).text).findIndex(h=>h.offset===chapterSelected[activeNoteId()]);if(heading>=0)put('chapter',heading);url.search=params.toString();return url;}
 function sanitizePublicUrl(url){const params=url.searchParams,publicVaultIds=SAMPLE_VAULT.vaults.map(v=>v.id),vault=publicVaultIds.includes(activeVault)?activeVault:SAMPLE_VAULT.defaultVault,publicNotes=publicSampleNotes.filter(n=>n.vault===vault),noteIds=new Set(publicNotes.map(n=>n.id)),left=current===''?'':noteIds.has(current)?current:(vault===SAMPLE_VAULT.defaultVault?SAMPLE_VAULT.entryNote:publicNotes[0]?.id||''),right=reference===''?'':noteIds.has(reference)?reference:(vault===SAMPLE_VAULT.defaultVault?SAMPLE_VAULT.referenceNote:publicNotes.find(n=>n.id!==left)?.id||left),folderPaths=new Set();for(const n of publicNotes){const parts=n.folder.split('/').filter(Boolean);for(let i=1;i<=parts.length;i++)folderPaths.add(parts.slice(0,i).join('/'));}params.set('vault',vault);params.set('left',left);params.set('right',right);if(activeVault!==vault){params.delete('collapsed');params.delete('chapter');if(params.get('panel')==='share'||params.get('panel')==='fileaction')params.set('panel','none');}else{try{const collapsed=JSON.parse(params.get('collapsed')||'[]').filter(key=>key.startsWith(vault+'/')&&folderPaths.has(key.slice(vault.length+1)));if(collapsed.length)params.set('collapsed',JSON.stringify(collapsed));else params.delete('collapsed');}catch(_){params.delete('collapsed');}if(params.get('chapter')!==null&&!noteIds.has(activeNoteId()))params.delete('chapter');if(params.get('panel')==='share'&&params.get('scope')==='folder'&&!folderPaths.has(shareFolderPath)){params.set('panel','none');params.delete('shareFolder');}}if(params.get('panel')==='fileaction'&&(!fileAction||!noteIds.has(fileAction.id))){params.set('panel','none');params.delete('action');params.delete('file');}if(params.get('panel')==='share'&&shareFolderPath&&activeVault===vault&&folderPaths.has(shareFolderPath))params.set('shareFolder',shareFolderPath);else params.delete('shareFolder');return url;}
 function syncUrl(method='replace'){if(!urlReady||restoringUrl)return;const url=sanitizePublicUrl(stateUrl());if(url.href===window.location.href)return;try{window.history[method==='push'?'pushState':'replaceState'](null,'',url.href);}catch(_){if(!urlWarning){urlWarning=true;toast('当前浏览器无法更新复现链接，请同时提供截图',false);}}}
 function restoreUrl(){const params=new URLSearchParams(window.location.search);if(params.get('ui')!=='2')return;restoringUrl=true;vaultManagerOpen=false;$('vaultManagerPage').classList.add('hidden');$('window').classList.remove('sync-open');$('gitSyncDialog').classList.add('hidden');$('window').classList.remove('cloud-open');$('cloudSyncPage').classList.add('hidden');vaultStatsOpen=false;$('statsPage').classList.add('hidden');$('window').classList.remove('stats-open');graphOpen=false;$('graphPage').classList.add('hidden');$('window').classList.remove('graph-open');$('window').classList.remove('settings-open');if($('vaultActionDialog').open)$('vaultActionDialog').close();shareFolderPath='';try{trashDemo=params.has('trashDemo')?params.get('trashDemo')==='1':null;gitShareDemo=params.get('gitShareDemo')==='1';$('gitShareDemo').checked=gitShareDemo;syncGitDemoVisibility();previewZoom.left=validPreviewZoom(params.get('lz'));previewZoom.right=validPreviewZoom(params.get('rz'));for(const id of ['importVaultDialog','shareDialog','trashDialog','trashDeleteDialog','trashPreviewDialog','historyDialog','historyPreviewDialog','imageViewerDialog','formatDialog','fileActionDialog','newEntryDialog','quickSearchDialog'])if($(id).open)$(id).close();rememberEditorPosition();rememberRightPosition();const fallbackVault=libraries.length?libraries[0].id:'';activeVault=urlChoice(params,'vault',libraries.map(v=>v.id),fallbackVault);const list=currentNotes(),ids=list.map(n=>n.id);current=params.has('left')&&params.get('left')===''?'':urlChoice(params,'left',ids,ids[0]||'');reference=params.has('right')&&params.get('right')===''?'':urlChoice(params,'right',ids,ids[1]||ids[0]||'');activePane=urlChoice(params,'active',urlChoices.active,'left');backlinksPane=urlChoice(params,'backlinks',['left','right'],'');graphFocus=params.get('graphFocus')==='local'?'local':'global';experience=params.get('experience')==='professional'?'professional':'simple';syncExperienceChoices();editing=params.get('lm')==='edit';rightEditing=params.get('rm')==='edit';referenceEnabled=params.has('dual')?params.get('dual')!=='0':experience==='professional';if(params.has('follow')){followEnabled=params.get('follow')!=='0';try{localStorage.setItem('xt2-follow-editor',String(followEnabled));}catch(_){}}focused=params.get('focus')==='1';viewportPreset=urlChoice(params,'preset',urlChoices.preset,'wide');viewportRotated=params.get('rotate')==='1';document.body.dataset.theme=urlChoice(params,'theme',urlChoices.theme,'light');$('theme').setAttribute('aria-label',document.body.dataset.theme==='dark'?'切换浅色模式':'切换深色模式');widths={nav:1/3,content:.5};for(const [key,param]of [['nav','nw'],['content','cw']]){const raw=params.get(param),value=Number(raw);if(raw!==null&&raw!==''&&Number.isFinite(value)&&value>0&&value<1)widths[key]=value;}for(const key of Object.keys(folderState))if(key.startsWith(activeVault+'/'))delete folderState[key];try{const collapsed=JSON.parse(params.get('collapsed')||'[]');const valid=new Set();for(const n of list){const parts=n.folder.split('/');for(let i=1;i<=parts.length;i++)valid.add(activeVault+'/'+parts.slice(0,i).join('/'));}if(Array.isArray(collapsed))for(const key of collapsed)if(valid.has(key))folderState[key]=false;}catch(_){}trashFolderState[activeVault]=params.get('trashOpen')==='1';if(params.has('favOpen'))favoritesFolderState[activeVault]=params.get('favOpen')==='1';if(params.has('pinOpen'))pinFolderState[activeVault]=params.get('pinOpen')==='1';if(params.has('tag')){const value=params.get('tag');activeTagFilter=tagIndex().has(value)?value:'';}else activeTagFilter='';try{if(params.has('pinned')){const pins=JSON.parse(params.get('pinned'));const validIds=new Set(ids);if(Array.isArray(pins))pinnedByVault[activeVault]=pins.filter(id=>validIds.has(id));}}catch(_){}if(experience==='simple'){professionalSnapshot={editing,rightEditing};editing=false;rightEditing=false;}else professionalSnapshot=null;rememberVault();render();setSidebarView(urlChoice(params,'side',urlChoices.side,'files'));applyViewportGeometry();$('window').classList.toggle('focus',focused);syncFocusButton();const navVisible=params.has('nav')?params.get('nav')==='1':viewport==='wide'||(!phone&&!referenceEnabled);$('window').classList.toggle('nav-open',phone&&navVisible);$('window').classList.toggle('nav-hidden',!phone&&!navVisible);if(!referenceEnabled){activePane='left';$('window').classList.remove('ref-open');}updatePaneChrome();applySplits();closeSettings();settingsCategory=urlChoice(params,'settings',urlChoices.settings,'general');if(params.get('view')==='settings'){openSettings();chooseSettings(settingsCategory,false);$('settingsPage').classList.toggle('detail-open',params.get('detail')==='1');if(settingsCategory==='about'&&params.get('history')==='1')$('openHistory').onclick();}else if(params.get('view')==='vaults'){closeHistory();openVaultManager(false);}else if(params.get('view')==='stats'){closeHistory();openVaultStats(false);}else closeHistory();const rawHeading=params.get('chapter'),headingIndex=Number(rawHeading);if(rawHeading!==null&&Number.isInteger(headingIndex)){const heading=headingsFor(note(activeNoteId()).text)[headingIndex];if(heading){chapterSelected[activeNoteId()]=heading.offset;renderChapters();}}recordRecent(activeNoteId());const panel=urlChoice(params,'panel',urlChoices.panel,'none');if(!settingsOpen&&panel==='share'&&(activeNoteId()||params.get('scope')==='folder')){shareFolderPath=params.get('shareFolder')||'';if(!folderPathsForVault(activeVault).includes(shareFolderPath))shareFolderPath='';$('shareScope').value=urlChoice(params,'scope',urlChoices.scope,'note');shareWidth=urlChoice(params,'shareWidth',urlChoices.shareWidth,shareWidth);shareTheme=urlChoice(params,'shareTheme',urlChoices.shareTheme,shareTheme);renderShareOptions();const stage=urlChoice(params,'stage',urlChoices.stage,'formats');if(stage==='link'&&gitShareDemo)previewShare('link');else if(stage!=='formats'){previewShare(stage==='image'&&$('shareScope').value==='note');if(stage==='targets')$('shareContinue').onclick();}$('shareDialog').showModal();positionSheetDialog($('shareDialog'));layoutSharePaper();}else if(!settingsOpen&&panel==='trash'){renderTrash();$('trashDialog').showModal();}else if(!settingsOpen&&panel==='history'&&current){openHistory(current);}else if(!settingsOpen&&panel==='format'){const pane=urlChoice(params,'formatPane',urlChoices.active,activePane);if((pane==='left'?editing:rightEditing)&&(pane==='left'?current:reference))openFormat(pane);}if(!settingsOpen&&panel==='fileaction'){const id=urlChoice(params,'file',ids,'');if(id)openFileAction(urlChoice(params,'action',['rename','move'],'rename'),id);}if(!settingsOpen&&panel==='search'){$('quickSearchInput').value='';renderQuickSearch();$('quickSearchDialog').showModal();}if(!settingsOpen&&panel==='mismatch')openEditorMismatchDemo();const importSource=urlChoice(params,'importSource',['local','git','zip'],'');if(!settingsOpen&&importSource){openImportVault();importVaultSource=importSource;updateImportVault();}for(const key of ['leftMore','rightMore','mobileMore','vaultPicker'])$(key).open=params.get(key)==='1'&&!$(key).classList.contains('hidden');for(const id of ['writingScroll','rightScroll','editor','rightEditor','notes','chapters']){const value=Number(params.get('scroll_'+id));if(Number.isFinite(value)&&value>=0)$(id).scrollTop=Math.min(value,Math.max(0,$(id).scrollHeight-$(id).clientHeight));}}finally{restoringUrl=false;}}
@@ -6136,6 +6246,331 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
 })();
 </script>
 <script>
+/* v2.88 属性表格视图设计稿：只读表格，按文件夹从 frontmatter 读属性；演示数据，不写任何文件。 */
+(function(){
+  var PT_DEMO_FOLDER='客户与合同';
+  var PT_DEMO_ROWS=[
+    {name:'华星科技合作合同', folder:'', mtime:'2026-12-20 14:32', props:{'状态':'生效中','金额':128000,'截止':'2026-12-31','负责人':'李经理','续约':true,'标签':['合同','续约'],'备注':{tier:'A'}}},
+    {name:'云岭物流项目计划', folder:'', mtime:'2026-12-18 11:05', props:{'状态':'进行中','金额':56000,'截止':'2026-09-30','负责人':'周亦','续约':false,'标签':['项目']}},
+    {name:'星辰传媒续约合同', folder:'', mtime:'2026-12-12 16:40', props:{'状态':'待签署','金额':88000,'截止':'2027-01-15','负责人':'李经理','标签':['合同','续约']}},
+    {name:'远航咨询年度合同', folder:'', mtime:'2026-12-02 09:20', props:{'状态':'生效中','金额':240000,'截止':'2027-03-01','负责人':'林夏','续约':true,'标签':['合同']}},
+    {name:'临时需求记录', folder:'', mtime:'2026-08-04 18:12', props:{'状态':'草稿','金额':0,'截止':'2026-08-01','标签':['待确认']}},
+    {name:'旧版报价合同', folder:'存档', mtime:'2026-07-08 09:10', broken:true, props:{}}
+  ];
+  var PT_SAMPLE_KEYS=['状态','金额','截止','负责人','续约','标签','备注'];
+  var ptReturnFocus=null;
+  var ptFolder='',ptRecursive=false,ptRows=[],ptColumns=[],ptSortKey='',ptSortDir=0,ptFilters=[],ptFilterEdit='';
+  var ptOrder=[],ptHidden={},ptPrefs={};
+
+  function ptRowType(value){
+    if(Array.isArray(value))return 'list';
+    if(value&&typeof value==='object')return 'complex';
+    if(typeof value==='boolean')return 'bool';
+    if(typeof value==='number')return 'number';
+    if(typeof value==='string'){
+      if(/^\d{4}-\d{2}-\d{2}/.test(value))return 'date';
+      if(value.trim()!==''&&Number.isFinite(Number(value)))return 'number';
+      return 'text';
+    }
+    return 'text';
+  }
+  function ptDisplay(value){
+    if(value===undefined||value===null||value==='')return '';
+    if(Array.isArray(value))return value.join('、');
+    if(typeof value==='boolean')return value?'是':'否';
+    if(typeof value==='object')return '（复杂值）';
+    return String(value);
+  }
+  function ptParseFrontmatter(text){
+    var m=String(text||'').match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/);
+    if(!m)return null;
+    var props={},lines=m[1].split(/\r?\n/),i=0;
+    while(i<lines.length){
+      var line=lines[i],kv=line.match(/^([^\s#:-][^:]*):[ \t]*(.*)$/);
+      if(!kv){i++;continue;}
+      var key=kv[1].trim(),raw=kv[2].trim(),next=lines[i+1];
+      if(raw===''&&next&&/^[ \t]+-/.test(next)){
+        var arr=[];
+        while(i+1<lines.length&&/^[ \t]+-/.test(lines[i+1])){
+          arr.push(lines[++i].replace(/^[ \t]+-[ \t]*/,'').replace(/^(['"])(.*)\1$/,'$2'));
+        }
+        props[key]=arr;
+      }else if(raw===''&&next&&/^[ \t]+[^\s#:-][^:]*:/.test(next)){
+        var obj={};
+        while(i+1<lines.length&&/^[ \t]+[^\s#:-][^:]*:/.test(lines[i+1])){
+          var sub=lines[++i].match(/^[ \t]+([^:]+):[ \t]*(.*)$/);
+          if(sub)obj[sub[1].trim()]=sub[2].trim();
+        }
+        props[key]=obj;
+      }else if(raw.startsWith('[')&&raw.endsWith(']')){
+        props[key]=raw.slice(1,-1).split(',').map(function(x){return x.trim().replace(/^(['"])(.*)\1$/,'$2');}).filter(Boolean);
+      }else if(/^(true|false)$/i.test(raw)){
+        props[key]=raw.toLowerCase()==='true';
+      }else if(raw!==''&&Number.isFinite(Number(raw))){
+        props[key]=Number(raw);
+      }else{
+        props[key]=raw.replace(/^(['"])(.*)\1$/,'$2');
+      }
+      i++;
+    }
+    return props;
+  }
+  function ptBuildRows(){
+    if(ptFolder===PT_DEMO_FOLDER){
+      return PT_DEMO_ROWS.filter(function(row){return ptRecursive||!row.folder;}).map(function(row){
+        return {name:row.name,path:row.name+'.md',folder:row.folder,mtime:row.mtime,broken:!!row.broken,props:row.props,noteId:'',demo:true};
+      });
+    }
+    var list=currentNotes().filter(function(n){
+      if(ptFolder==='')return ptRecursive;
+      return n.folder===ptFolder||(ptRecursive&&n.folder.indexOf(ptFolder+'/')===0);
+    });
+    return list.map(function(n){
+      var props=ptParseFrontmatter(n.text),broken=!props;
+      if(!props)props={};
+      return {name:n.title,path:n.path||((n.folder?n.folder+'/':'')+n.title+'.md'),folder:ptFolder===''?'':(n.folder===ptFolder?'':n.folder.slice(ptFolder.length+1)),mtime:'',broken:broken,props:props,noteId:n.id,demo:false};
+    });
+  }
+  function ptLoadPrefs(){
+    var key=activeVault+'/'+ptFolder;
+    var saved=ptPrefs[key]||null;
+    ptOrder=saved&&Array.isArray(saved.order)?saved.order.slice():[];
+    ptHidden=saved&&saved.hidden?Object.assign({},saved.hidden):{};
+    ptSortKey=saved&&saved.sortKey?saved.sortKey:'';
+    ptSortDir=saved&&saved.sortDir?saved.sortDir:0;
+  }
+  function ptSavePrefs(){
+    ptPrefs[activeVault+'/'+ptFolder]={order:ptOrder.slice(),hidden:Object.assign({},ptHidden),sortKey:ptSortKey,sortDir:ptSortDir};
+  }
+  function ptDeriveColumns(){
+    var counts={},order=[];
+    ptRows.forEach(function(row){
+      Object.keys(row.props||{}).forEach(function(key){
+        if(!counts[key]){counts[key]=0;order.push(key);}
+        if(row.props[key]!==undefined&&row.props[key]!=='')counts[key]++;
+      });
+    });
+    order.sort(function(a,b){return counts[b]-counts[a];});
+    var all=order.slice();
+    if(ptRows.some(function(r){return r.mtime;}))all.push('修改时间');
+    if(ptRecursive&&ptRows.some(function(r){return r.folder;}))all.push('所在文件夹');
+    ptOrder=ptOrder.filter(function(k){return all.indexOf(k)>=0;});
+    all.forEach(function(k){if(ptOrder.indexOf(k)<0)ptOrder.push(k);});
+    ptColumns=ptOrder.filter(function(k){return !ptHidden[k];});
+  }
+  function ptKeyLabel(key){return key;}
+  function ptCellValue(row,key){
+    if(key==='修改时间')return row.mtime||'';
+    if(key==='所在文件夹')return row.folder||'';
+    if(key==='笔记')return row.name;
+    return row.props?row.props[key]:undefined;
+  }
+  function ptCompareType(a,b){
+    var ranks={number:1,date:2,bool:3,text:4,list:4,complex:5};
+    return (ranks[ptRowType(a)]||4)-(ranks[ptRowType(b)]||4);
+  }
+  function ptCompareRows(a,b,key){
+    if(key==='笔记')return String(a.name).localeCompare(String(b.name),'zh');
+    var av=ptCellValue(a,key),bv=ptCellValue(b,key);
+    var ae=av===undefined||av===null||av==='',be=bv===undefined||bv===null||bv==='';
+    if(ae&&be)return 0;
+    if(ae)return 1;
+    if(be)return -1;
+    var ta=ptRowType(av),tb=ptRowType(bv);
+    if(ta!==tb)return ptCompareType(av,bv);
+    if(ta==='number')return Number(av)-Number(bv);
+    if(ta==='date')return String(av).localeCompare(String(bv));
+    if(ta==='bool')return (av?1:0)-(bv?1:0);
+    return ptDisplay(av).localeCompare(ptDisplay(bv),'zh');
+  }
+  function ptFilterMatch(row,filter){
+    var value=ptCellValue(row,filter.key);
+    var empty=value===undefined||value===null||value===''||(Array.isArray(value)&&!value.length);
+    if(filter.op==='为空')return empty;
+    if(filter.op==='不为空')return !empty;
+    if(empty)return false;
+    if(filter.op==='是')return value===true;
+    if(filter.op==='否')return value===false;
+    if(filter.op==='包含'){
+      var needle=String(filter.value||'').toLowerCase();
+      if(!needle)return true;
+      if(Array.isArray(value))return value.some(function(item){return String(item).toLowerCase().indexOf(needle)>=0;});
+      return ptDisplay(value).toLowerCase().indexOf(needle)>=0;
+    }
+    if(filter.op==='不小于')return Number(value)>=Number(filter.value);
+    if(filter.op==='不大于')return Number(value)<=Number(filter.value);
+    return true;
+  }
+  function ptOperators(key){
+    var type=key==='笔记'?'text':key==='修改时间'?'date':key==='所在文件夹'?'text':(function(){
+      var hit=null;
+      ptRows.forEach(function(r){if(hit===null){var v=r.props?r.props[key]:undefined;if(v!==undefined&&v!=='')hit=ptRowType(v);}});
+      return hit||'text';
+    })();
+    if(type==='bool')return ['是','否','为空','不为空'];
+    if(type==='number'||type==='date')return ['不小于','不大于','为空','不为空'];
+    return ['包含','为空','不为空'];
+  }
+  function ptRenderFilterBar(){
+    var bar=$('ptFilterBar');
+    if(!ptFilterEdit){bar.classList.add('hidden');bar.innerHTML='';return;}
+    var key=ptFilterEdit,ops=ptOperators(key),existing=ptFilters.find(function(f){return f.key===key;});
+    var op=existing?existing.op:ops[0],value=existing?existing.value:'';
+    var needsValue=op!=='为空'&&op!=='不为空'&&op!=='是'&&op!=='否';
+    bar.classList.remove('hidden');
+    bar.innerHTML='<strong>筛选：'+esc(ptKeyLabel(key))+'</strong>'+
+      '<select id="ptFilterOp" aria-label="筛选条件">'+ops.map(function(o){return '<option value="'+esc(o)+'"'+(o===op?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>'+
+      (needsValue?'<input id="ptFilterValue" type="text" aria-label="筛选值" placeholder="输入值" value="'+esc(String(value))+'">':'')+
+      '<button type="button" class="pt-btn" id="ptFilterApply">应用</button>'+
+      '<button type="button" class="pt-btn" id="ptFilterCancel">取消</button>';
+  }
+  function ptRenderColumnsDialog(){
+    var list=$('ptColumnsList');
+    list.innerHTML=ptOrder.map(function(key,index){
+      var visible=!ptHidden[key];
+      return '<div class="pt-col-row"><label><input type="checkbox" data-pt-col-toggle="'+esc(key)+'"'+(visible?' checked':'')+'>'+esc(ptKeyLabel(key))+'</label>'+
+        '<span class="pt-col-arrows"><button type="button" data-pt-col-up="'+index+'" aria-label="上移 '+esc(key)+'">↑</button><button type="button" data-pt-col-down="'+index+'" aria-label="下移 '+esc(key)+'">↓</button></span></div>';
+    }).join('');
+  }
+  function ptRender(){
+    var rows=ptBuildRows();
+    ptRows=rows;
+    ptDeriveColumns();
+    var filtered=rows.filter(function(row){return ptFilters.every(function(f){return ptFilterMatch(row,f);});});
+    if(ptSortKey&&ptSortDir){
+      filtered=filtered.slice().sort(function(a,b){
+        var r=ptCompareRows(a,b,ptSortKey);
+        if(r===0&&ptSortKey!=='笔记')r=String(a.name).localeCompare(String(b.name),'zh');
+        return ptSortDir>0?r:-r;
+      });
+    }
+    $('ptFolderName').textContent=ptFolder||'整个库';
+    $('ptRecursive').checked=ptRecursive;
+    var hasFilter=ptFilters.length>0;
+    $('ptCount').textContent=(hasFilter?'筛选后 '+filtered.length+' / ':'共 ')+rows.length+' 篇';
+    $('ptClearFilters').classList.toggle('hidden',!hasFilter);
+    var wrap=$('ptTableWrap'),empty=$('ptEmpty');
+    if(!rows.length){
+      wrap.classList.add('hidden');empty.classList.remove('hidden');
+      empty.textContent='这个文件夹的笔记还没有属性，在笔记开头加 YAML 属性即可出现在这里。';
+      ptRenderFilterBar();return;
+    }
+    empty.classList.add('hidden');wrap.classList.remove('hidden');
+    var cols=['笔记'].concat(ptColumns);
+    var head='<thead><tr>'+cols.map(function(key){
+      var arrow=ptSortKey===key&&ptSortDir?(ptSortDir>0?'↑':'↓'):'';
+      var aria=ptSortKey===key&&ptSortDir?(ptSortDir>0?'ascending':'descending'):'none';
+      return '<th scope="col" aria-sort="'+aria+'"><span class="pt-th">'+
+        '<button type="button" class="pt-sort" data-pt-sort="'+esc(key)+'" title="点击切换排序">'+esc(ptKeyLabel(key))+(arrow?'<span class="pt-sort-arrow" aria-hidden="true">'+arrow+'</span>':'')+'</button>'+
+        (key==='笔记'?'':'<button type="button" class="pt-filter-btn" data-pt-filter="'+esc(key)+'" aria-pressed="'+(ptFilters.some(function(f){return f.key===key;})?'true':'false')+'" aria-label="筛选 '+esc(key)+'"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 1v-7Z"/></svg></button>')+
+        '</span></th>';
+    }).join('')+'</tr></thead>';
+    var body='<tbody>'+filtered.map(function(row){
+      var index=rows.indexOf(row);
+      return '<tr data-pt-row="'+index+'">'+cols.map(function(key){
+        if(key==='笔记'){
+          return '<td><span class="pt-name" title="'+esc(row.name)+'">'+esc(row.name)+'</span>'+(row.broken?'<span class="pt-row-badge">属性无法读取</span>':'')+'</td>';
+        }
+        var value=ptCellValue(row,key),text=ptDisplay(value);
+        return '<td'+(text===''?' class="pt-cell-empty"':'')+'>'+(text===''?'—':esc(text))+'</td>';
+      }).join('')+'</tr>';
+    }).join('')+'</tbody>';
+    $('ptTable').innerHTML=head+body;
+    ptRenderFilterBar();
+  }
+  function applyPtVisibility(){
+    var page=$('propertyTablePage');
+    page.classList.toggle('hidden',!ptOpen);
+    $('window').classList.toggle('pt-open',ptOpen);
+  }
+  function openPropertyTable(folder,push){
+    if(ptOpen&&folder===undefined)return;
+    ptReturnFocus=document.activeElement;
+    ptFolder=folder||'';
+    ptRecursive=false;ptFilters=[];ptFilterEdit='';
+    ptLoadPrefs();
+    ptOpen=true;
+    applyPtVisibility();
+    ptRender();
+    var back=$('closePropertyTable');if(back)back.focus({preventScroll:true});
+    if(push)syncUrl('push');else syncUrl('replace');
+  }
+  function closePropertyTable(updateUrl,restoreFocus){
+    if(!ptOpen)return;
+    ptOpen=false;
+    if($('ptColumnsDialog')&&$('ptColumnsDialog').open)$('ptColumnsDialog').close();
+    applyPtVisibility();
+    if(updateUrl!==false)syncUrl();
+    if(restoreFocus!==false){
+      var target=ptReturnFocus&&document.contains(ptReturnFocus)?ptReturnFocus:$('rootTableEntry');
+      if(target&&target.focus){try{target.focus({preventScroll:true});}catch(_){}}
+    }
+    ptReturnFocus=null;
+  }
+  window.openPropertyTable=openPropertyTable;
+  window.closePropertyTable=closePropertyTable;
+  window.__ptOnHistory=function(){
+    var params=new URLSearchParams(window.location.search);
+    var want=params.get('view')==='pt';
+    if(want&&!ptOpen){ptFolder=PT_DEMO_FOLDER;ptRecursive=false;ptFilters=[];ptLoadPrefs();}
+    ptOpen=want;
+    applyPtVisibility();
+    if(want)ptRender();
+  };
+  if($('closePropertyTable'))$('closePropertyTable').onclick=function(){closePropertyTable(true,true);};
+  if($('propertyTablePage'))$('propertyTablePage').addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePropertyTable(true,true);}});
+  if($('ptRecursive'))$('ptRecursive').onchange=function(){ptRecursive=$('ptRecursive').checked;ptRender();};
+  if($('ptClearFilters'))$('ptClearFilters').onclick=function(){ptFilters=[];ptFilterEdit='';ptRender();};
+  if($('ptColumnsBtn'))$('ptColumnsBtn').onclick=function(){ptRenderColumnsDialog();if($('ptColumnsDialog').showModal)$('ptColumnsDialog').showModal();};
+  if($('closePtColumns'))$('closePtColumns').onclick=function(){$('ptColumnsDialog').close();ptSavePrefs();ptRender();};
+  if($('ptColumnsDone'))$('ptColumnsDone').onclick=function(){$('ptColumnsDialog').close();ptSavePrefs();ptRender();};
+  if($('ptColumnsList'))$('ptColumnsList').addEventListener('change',function(e){
+    var key=e.target.getAttribute('data-pt-col-toggle');if(!key)return;
+    if(e.target.checked)delete ptHidden[key];else ptHidden[key]=true;
+    if(ptColumns.length===0&&e.target.checked===false&&Object.keys(ptHidden).length>=ptOrder.length)delete ptHidden[key];
+    ptSavePrefs();ptRender();ptRenderColumnsDialog();
+  });
+  if($('ptColumnsList'))$('ptColumnsList').addEventListener('click',function(e){
+    var up=e.target.getAttribute('data-pt-col-up'),down=e.target.getAttribute('data-pt-col-down');
+    if(up===null&&down===null)return;
+    var from=Number(up!==null?up:down),to=up!==null?from-1:from+1;
+    if(to<0||to>=ptOrder.length)return;
+    var item=ptOrder.splice(from,1)[0];ptOrder.splice(to,0,item);
+    ptSavePrefs();ptRender();ptRenderColumnsDialog();
+  });
+  if($('ptFilterBar'))$('ptFilterBar').addEventListener('click',function(e){
+    if(e.target.id==='ptFilterCancel'){ptFilterEdit='';ptRenderFilterBar();return;}
+    if(e.target.id!=='ptFilterApply')return;
+    var key=ptFilterEdit,op=$('ptFilterOp')?$('ptFilterOp').value:'包含',input=$('ptFilterValue'),value=input?input.value:'';
+    ptFilters=ptFilters.filter(function(f){return f.key!==key;});
+    ptFilters.push({key:key,op:op,value:value});
+    ptFilterEdit='';ptRender();
+  });
+  if($('propertyTablePage'))$('propertyTablePage').addEventListener('click',function(e){
+    var sort=e.target.closest('[data-pt-sort]');
+    if(sort){
+      var key=sort.getAttribute('data-pt-sort');
+      if(ptSortKey!==key){ptSortKey=key;ptSortDir=1;}
+      else if(ptSortDir===1)ptSortDir=-1;
+      else if(ptSortDir===-1){ptSortKey='';ptSortDir=0;}
+      else{ptSortKey=key;ptSortDir=1;}
+      ptSavePrefs();ptRender();return;
+    }
+    var fb=e.target.closest('[data-pt-filter]');
+    if(fb){var fkey=fb.getAttribute('data-pt-filter');ptFilterEdit=ptFilterEdit===fkey?'':fkey;ptRenderFilterBar();var input=$('ptFilterValue');if(input&&ptFilterEdit)input.focus();return;}
+    var tr=e.target.closest('[data-pt-row]');
+    if(tr){
+      var row=ptRows[Number(tr.getAttribute('data-pt-row'))];if(!row)return;
+      if(row.noteId){closePropertyTable(false,false);selectNote(row.noteId);syncUrl('replace');}
+      else toast('演示：打开《'+row.name+'》',false);
+    }
+  });
+  if($('rootTableEntry'))$('rootTableEntry').onclick=function(e){e.stopPropagation();openPropertyTable('',true);};
+  applyPtVisibility();
+  if(ptOpen){if(!ptFolder)ptFolder=PT_DEMO_FOLDER;ptLoadPrefs();ptRender();}
+})();
+</script>
+<script>
 /* 设计稿验收清单：?review=<id> 把原型摆到待看状态并标出控件。只驱动既有交互，不改任何设计行为。 */
 (function(){
   const two=()=>{const ids=currentNotes().map(n=>n.id);setViewport(reviewPreset||'wide');openInPane(ids[0],'left');openInPane(ids[1],'right');return ids;};
@@ -6149,7 +6584,8 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
     {id:'search',ver:'v2.111',title:'搜索看命中段',marks:['.search-more','.search-excerpt'],run(){setViewport(reviewPreset||'wide');openQuickSearch();const q=$('quickSearchInput');q.value='练习';q.dispatchEvent(new Event('input',{bubbles:true}));},look:['结果行有「小节 › 命中句」，命中词高亮。','点「另有 N 处命中 / 正文有 N 处命中」原位展开；点其中一处 → 打开并定位到该段。','再点顶栏搜索：搜索词还在、展开还在、上次那条有「上次打开」。']},
     {id:'ask',ver:'v2.112',title:'待办页「下次要问」',marks:['#todoKindAsk','#todoMustOnly','.todo-must'],run(){setViewport(reviewPreset||'wide');$('todoEntry').click();$('todoKindAsk').click();$('todoKindAsk').scrollIntoView({block:'start'});},look:['范围切到「下次要问」：2 问，第一条带原话引用且已是必问。','点「只看必问」剩 1 条，计数写「其余 1 问仍未答」。','切回「全部待办」仍是 7 项。']},
     {id:'askdialog',ver:'v2.112',title:'「下次问」弹窗',marks:['#askTarget','#askSave'],run(){const ids=two();activatePane('left');const block=Array.from($('article').querySelectorAll('[data-source-end]')).find(el=>el.textContent.trim().length>8);openAskDialog('left',block?block.textContent.trim():'选中的一句话',block?Number(block.dataset.sourceEnd):-1);},look:['上方是选中的原话，下方一行写明将写到哪篇、哪里。','输入问题 → 记下：该段下面多一行「- [ ] 问题 #待问」和引用的原话；提示可撤销。','真实入口是选中文字后的菜单项「下次问」，这里直接打开了弹窗。']},
-    {id:'continue',ver:'v2.76',title:'继续写工作台',marks:['#continueRecent','#continueLater','#continueOlder'],run(){setViewport(reviewPreset||'wide');switchVault('local');openContinue();},look:['侧栏工具区有「继续写」入口（单屏从抽屉进入）；页面不改三页签。','最近编辑按修改时间最多 5 篇；收藏只读列出当前库收藏。','稍后再看在笔记「更多」菜单里加 / 移，这里每行可「移出」；回看旧笔记只在不再三处的候选里随机取一篇。']}
+    {id:'continue',ver:'v2.76',title:'继续写工作台',marks:['#continueRecent','#continueLater','#continueOlder'],run(){setViewport(reviewPreset||'wide');switchVault('local');openContinue();},look:['侧栏工具区有「继续写」入口（单屏从抽屉进入）；页面不改三页签。','最近编辑按修改时间最多 5 篇；收藏只读列出当前库收藏。','稍后再看在笔记「更多」菜单里加 / 移，这里每行可「移出」；回看旧笔记只在不再三处的候选里随机取一篇。']},
+    {id:'ptable',ver:'v2.88',title:'属性表格视图',marks:['#ptTableWrap','#ptColumnsBtn','#ptRecursive'],run(){setViewport(reviewPreset||'wide');openPropertyTable('客户与合同');},look:['一行一篇笔记、一列一个属性；首列「笔记」横向滚动时冻结。','点列头循环升序 / 降序 / 不排序；列头漏斗可加筛选（数字 / 日期不小于、不大于，文本包含、为空等）。','「包含子文件夹」打开后多一列「所在文件夹」与 1 篇存档；「列设置」可隐藏 / 显示 / 上下移列。','入口：文件夹左滑菜单「表格」与「全部笔记」旁的小表格图标。']}
   ];
   const active=reviewParam,dark=reviewDark;
   const link=(item,theme)=>'?ui=2&vault=reading&review='+item.id+(theme?'&theme='+theme:'');
