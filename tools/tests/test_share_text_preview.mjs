@@ -96,3 +96,71 @@ test('text detail uses its format icon block and the close action returns to for
   assert.match(dialogSource, /closeLabel: '关闭文本预览'/);
   assert.match(dialogSource, /title: '文本分享'/);
 });
+
+test('returning from text preview sends the edited draft back to the share flow', () => {
+  const backMethods = transformSync(`
+class ShareTextBackHarness {
+  ${extract('  private back(): void {', '\n  private async confirm()')}
+}
+module.exports = ShareTextBackHarness;
+`, { loader: 'ts', format: 'cjs' }).code;
+  const module = { exports: {} };
+  vm.runInContext(backMethods, vm.createContext({ module, exports: module.exports }));
+  const dialog = new module.exports();
+  let closed = 0;
+  let received = null;
+  dialog.controller = { close: () => { closed++; } };
+  dialog.contentDraft = '仅给客户的一句说明';
+  dialog.onBack = (draft) => { received = draft; };
+
+  dialog.back();
+
+  assert.equal(closed, 1);
+  assert.equal(received, '仅给客户的一句说明');
+});
+
+test('same share session keeps the edited text draft only while vault, path and source markdown are unchanged', () => {
+  const draftMethods = transformSync(`
+class ShareTextDraftHarness {
+  constructor() {
+    this.shareTextDraftActive = false;
+    this.shareTextDraftVaultId = '';
+    this.shareTextDraftNotePath = '';
+    this.shareTextDraftSourceMarkdown = '';
+    this.shareTextDraftContent = '';
+  }
+  ${extractFrom(shareFlowSource, '  private clearShareTextDraft(): void {', '\n  private sharePathForScope')}
+}
+module.exports = ShareTextDraftHarness;
+`, { loader: 'ts', format: 'cjs' }).code;
+  const module = { exports: {} };
+  vm.runInContext(draftMethods, vm.createContext({ module, exports: module.exports }));
+  const app = new module.exports();
+
+  app.rememberShareTextDraft('v1', '客户/纪要.md', '原稿 内部底价 3600', '给客户的稿子');
+  assert.equal(app.shareTextDraftForSource('v1', '客户/纪要.md', '原稿 内部底价 3600'), '给客户的稿子');
+  assert.equal(app.shareTextDraftForSource('v2', '客户/纪要.md', '原稿 内部底价 3600'), null);
+  assert.equal(app.shareTextDraftForSource('v1', '报价.md', '原稿 内部底价 3600'), null);
+  assert.equal(app.shareTextDraftForSource('v1', '客户/纪要.md', '原稿 已改 内部底价 3600'), null);
+  app.rememberShareTextDraft('v1', '客户/纪要.md', '原稿', '');
+  assert.equal(app.shareTextDraftForSource('v1', '客户/纪要.md', '原稿'), '');
+  app.clearShareTextDraft();
+  assert.equal(app.shareTextDraftForSource('v1', '客户/纪要.md', '原稿'), null);
+});
+
+function extractFrom(source, startMarker, endMarker) {
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, `could not find ${startMarker}`);
+  return source.slice(start, end);
+}
+
+test('share flow reuses the draft for the same source and passes it back on note-preview return', () => {
+  assert.match(shareFlowSource,
+    /const draft: string \| null = this\.shareTextDraftForSource\(vault\.id, path, markdown\);\s*this\.openShareTextPreview\(preview, path, '', async \(\): Promise<void> => \{\}, vault\.id, markdown, draft\);/);
+  assert.match(shareFlowSource,
+    /initialContent: draftContent !== null \? draftContent : preview\.content,/);
+  assert.match(shareFlowSource,
+    /onBack: \(draft: string\): void => \{\s*if \(sourceMarkdown !== null\) \{\s*this\.rememberShareTextDraft\(vaultId, notePath, sourceMarkdown, draft\);\s*\}\s*this\.openShareDialog\('note', notePath\);/);
+  assert.match(shareFlowSource, /this\.clearShareTextDraft\(\);\s*this\.openShareDialog\('note', path, this\.currentVaultId\);/);
+});

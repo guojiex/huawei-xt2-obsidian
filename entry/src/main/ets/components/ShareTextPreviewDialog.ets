@@ -14,7 +14,7 @@ export struct ShareTextPreviewDialog {
   @Prop singleScreen: boolean = false;
   initialError: string = '';
   onRetryPreparation: () => Promise<void> = async (): Promise<void> => {};
-  onBack: () => void = () => {};
+  onBack: (draft: string) => void = (_draft: string): void => {};
   onConfirm: (content: string) => Promise<void> =
     async (content: string): Promise<void> => {};
   @State contentDraft: string = '';
@@ -29,7 +29,7 @@ export struct ShareTextPreviewDialog {
 
   private back(): void {
     this.controller?.close();
-    this.onBack();
+    this.onBack(this.contentDraft);
   }
 
   private async confirm(): Promise<void> {

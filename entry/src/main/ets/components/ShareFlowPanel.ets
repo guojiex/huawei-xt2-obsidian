@@ -112,6 +112,12 @@ export struct ShareFlowPanel {
    * 预判，避免用户点了「ZIP 压缩包」后失败页还显示「Markdown / ZIP」。
    */
   private shareFileOptionLabel: string = 'Markdown / ZIP';
+  /** 同一次分享内文本稿的删改（来源 = 库 + 路径 + 原 Markdown 快照；来源变化即作废）。 */
+  private shareTextDraftActive: boolean = false;
+  private shareTextDraftVaultId: string = '';
+  private shareTextDraftNotePath: string = '';
+  private shareTextDraftSourceMarkdown: string = '';
+  private shareTextDraftContent: string = '';
   /** CustomDialogController 仅在 @Component struct 成员、struct 内赋值才有效（官方约束）；
    * 普通类里 new 出来的 open() 静默不显示——XT2 真机 PDF 分享无响应根因（2026-11-18）。 */
   private sharePdfPreviewCtl: CustomDialogController | null = null;
@@ -195,6 +201,7 @@ export struct ShareFlowPanel {
       promptAction.showToast({ message: '请先打开一篇笔记' });
       return;
     }
+    this.clearShareTextDraft();
     this.openShareDialog('note', path, this.currentVaultId);
   }
 
@@ -202,6 +209,7 @@ export struct ShareFlowPanel {
     if (this.topView !== 'note' || !isDir) {
       return;
     }
+    this.clearShareTextDraft();
     this.openShareDialog('folder', relPath, this.currentVaultId);
   }
 
@@ -219,7 +227,33 @@ export struct ShareFlowPanel {
       promptAction.showToast({ message: '这个库还没有笔记' });
       return;
     }
+    this.clearShareTextDraft();
     this.openShareDialog('vault', '', vaultId, noteCount, focusId);
+  }
+
+  private clearShareTextDraft(): void {
+    this.shareTextDraftActive = false;
+    this.shareTextDraftVaultId = '';
+    this.shareTextDraftNotePath = '';
+    this.shareTextDraftSourceMarkdown = '';
+    this.shareTextDraftContent = '';
+  }
+
+  private rememberShareTextDraft(vaultId: string, notePath: string, sourceMarkdown: string,
+    content: string): void {
+    this.shareTextDraftActive = true;
+    this.shareTextDraftVaultId = vaultId;
+    this.shareTextDraftNotePath = notePath;
+    this.shareTextDraftSourceMarkdown = sourceMarkdown;
+    this.shareTextDraftContent = content;
+  }
+
+  private shareTextDraftForSource(vaultId: string, notePath: string, sourceMarkdown: string): string | null {
+    if (!this.shareTextDraftActive || this.shareTextDraftVaultId !== vaultId ||
+      this.shareTextDraftNotePath !== notePath || this.shareTextDraftSourceMarkdown !== sourceMarkdown) {
+      return null;
+    }
+    return this.shareTextDraftContent;
   }
 
   private sharePathForScope(targetScope: ShareLinkScope, entryScope: ShareLinkScope, entryPath: string,
@@ -295,7 +329,8 @@ export struct ShareFlowPanel {
       if (format === 'text' && scope === 'note') {
         const markdown: string = await this.noteMarkdownForShare(vault.id, path);
         const preview: NoteTextSharePreview = NoteTextShareService.createPreview(path, markdown);
-        this.openShareTextPreview(preview, path);
+        const draft: string | null = this.shareTextDraftForSource(vault.id, path, markdown);
+        this.openShareTextPreview(preview, path, '', async (): Promise<void> => {}, vault.id, markdown, draft);
         return;
       }
       if (scope === 'note') {
@@ -414,20 +449,27 @@ export struct ShareFlowPanel {
   }
 
   private openShareTextPreview(preview: NoteTextSharePreview, notePath: string, initialError: string = '',
-    onRetryPreparation: () => Promise<void> = async (): Promise<void> => {}): void {
+    onRetryPreparation: () => Promise<void> = async (): Promise<void> => {},
+    vaultId: string = this.currentVaultId, sourceMarkdown: string | null = null,
+    draftContent: string | null = null): void {
     const shareSheet: boolean = isShareSheetLayout(this.isSingleScreenLayout(), this.windowHeightVp);
     this.shareTextPreviewCtl?.close();
     this.shareTextPreviewCtl = new CustomDialogController({
       builder: ShareTextPreviewDialog({
         itemName: preview.title,
-        initialContent: preview.content,
+        initialContent: draftContent !== null ? draftContent : preview.content,
         limitations: preview.limitations,
         windowWidthVp: this.windowWidthVp,
         windowHeightVp: this.windowHeightVp,
         singleScreen: shareSheet,
         initialError: initialError,
         onRetryPreparation: onRetryPreparation,
-        onBack: (): void => { this.openShareDialog('note', notePath); },
+        onBack: (draft: string): void => {
+          if (sourceMarkdown !== null) {
+            this.rememberShareTextDraft(vaultId, notePath, sourceMarkdown, draft);
+          }
+          this.openShareDialog('note', notePath);
+        },
         onConfirm: (content: string): Promise<void> => { return this.shareTextContent(preview.title, content); }
       }),
       alignment: shareSheet ? DialogAlignment.Bottom : DialogAlignment.Center,
