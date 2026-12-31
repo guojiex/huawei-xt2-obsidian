@@ -598,10 +598,11 @@
 /* Share panel (v1.25): same sheet shell as import; long image width / appearance with width-true preview. */
 .share-dialog{width:min(var(--share-width),calc(100% - var(--s8)))}.utility-dialog[open]:not(.as-sheet)[style*="top"]{position:fixed;inset:auto}/* v1.25: title stays put — wide panel anchors to the top instead of re-centering; height changes animate. */.share-dialog:not(.as-sheet){margin:min(10vh,var(--s16) * 1.5) auto auto}.share-dialog.resizing{transition:height 220ms var(--nav-curve)}.share-options.swap>.share-option:not(.hidden),.share-body>.share-enter{animation:share-swap 200ms var(--nav-curve)}@keyframes share-swap{from{opacity:0;transform:translateY(var(--s2))}}@media(prefers-reduced-motion:reduce){.share-dialog.resizing{transition:none}.share-options.swap>.share-option,.share-body>.share-enter{animation:none}}.share-head .import-badge svg{width:var(--s5);height:var(--s5)}.share-scope{display:flex;width:100%;margin:0}.share-scope button{flex:1;min-height:var(--s10);padding:var(--s2) var(--s3)}.share-scope button[aria-checked=true]{background:var(--paper);box-shadow:var(--float-shadow);color:var(--blue)}.share-options{display:flex;flex-direction:column;gap:var(--s2)}.share-option{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:calc(var(--s16) + var(--s2));padding:var(--s3) var(--s3) var(--s3) var(--s4);border:var(--stroke) solid var(--line);border-radius:var(--r);background:var(--paper);text-align:left}.share-option:hover{border-color:color-mix(in srgb,var(--blue) 40%,var(--line));background:var(--blue-soft)}.share-option-icon{display:grid;place-items:center;flex:none;width:var(--s10);height:var(--s10);border-radius:var(--small-r);background:var(--blue-soft);color:var(--blue)}.share-option-copy{flex:1;min-width:0}.share-option-copy strong{display:block;font-size:var(--body);font-weight:600;line-height:1.4}.share-option-copy small{display:block;margin-top:var(--s1);color:var(--muted);font-size:var(--caption);line-height:1.5}.share-option>svg:last-child{flex:none;color:var(--muted)}.share-settings{display:flex;flex-direction:column;gap:var(--s3)}.share-field{display:flex;flex-direction:column;gap:var(--s2)}.share-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s3);font-size:var(--small);font-weight:600}.share-field-head small{color:var(--muted);font-size:var(--caption);font-weight:400;text-align:right}.share-seg{display:flex;width:100%;margin:0}.share-seg button{flex:1;min-width:0;min-height:var(--s10);padding:var(--s2);white-space:nowrap}.share-seg button[aria-checked=true]{background:var(--paper);box-shadow:var(--float-shadow);color:var(--blue)}.share-dialog .share-preview{max-height:none;padding:0;background:none;border-radius:0}.share-dialog .share-preview h3{margin:0 0 var(--s2);font-size:var(--small)}
 /* v2.110 只发所选文字：范围分段 + 可勾选段落列表 + 所选稿 */
-#sharePreview.share-text-stage{flex-direction:column;gap:var(--s3);overflow:auto}
-.share-text-mode{flex:none}
+.share-dialog #sharePreview.share-text-stage:not(.hidden){display:flex;flex-direction:column;gap:var(--s3);flex:1;min-height:0;overflow:hidden}
+#sharePreview .share-text-mode,#sharePreview .share-pick-lead,#sharePreview.share-text-stage>p,#sharePreview.share-text-stage>h3{flex:none}
+#sharePreview.share-text-stage>textarea{flex:1;min-height:calc(var(--touch) * 3)}
 .share-pick-lead{margin:0;color:var(--muted);font-size:var(--small);line-height:var(--leading)}
-.share-pick{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s1);min-height:0;overflow:auto;border:var(--stroke) solid var(--line);border-radius:var(--r)}
+.share-pick{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s1);flex:1;min-height:calc(var(--touch) * 3);overflow:auto;border:var(--stroke) solid var(--line);border-radius:var(--r)}
 .share-pick-row{display:grid;grid-template-columns:auto 1fr;column-gap:var(--s3);row-gap:var(--s1);align-items:start;min-height:var(--touch);padding:var(--s3) var(--s4);cursor:pointer;border-radius:var(--small-r)}
 .share-pick-row:hover{background:var(--nav)}
 .share-pick-row input{width:var(--s5);height:var(--s5);margin:var(--s1) 0 0;accent-color:var(--blue)}
@@ -613,7 +614,7 @@
 .share-pick-row.is-disabled{cursor:default;color:var(--muted)}
 .share-pick-foot,.share-pick-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex:none}
 .share-pick-foot span{color:var(--muted);font-size:var(--small)}
-.share-pick-foot .primary{min-height:var(--touch);padding:0 var(--s6);border-radius:var(--pill);background:var(--blue);color:var(--paper);font-weight:500}
+.share-pick-foot .primary{width:auto;min-height:var(--touch);padding:0 var(--s6);border-radius:var(--pill);background:var(--blue);color:var(--paper);font-weight:500}
 .share-pick-foot .primary:disabled{opacity:.4;cursor:default}
 .share-pick-head h3{margin:0}
 .share-pick-head button{flex:none;min-height:var(--touch);padding:0 var(--s3);color:var(--blue);font-size:var(--small)}.share-stage{display:flex;justify-content:center;max-height:max(calc(var(--s16) * 3),calc(var(--panel-height) - var(--s16) * 6.5));overflow:auto;padding:var(--s4);border-radius:var(--r);background:var(--nav);scrollbar-width:thin}.share-paper{flex:none;align-self:flex-start;background:var(--paper);color:var(--ink);border-radius:var(--small-r);box-shadow:var(--float-shadow);overflow:hidden}.share-paper .article{max-width:none;margin:0;padding:var(--s8) var(--s6) var(--s10)}.share-paper[data-width=wide] .article{padding:var(--s10) var(--s10) var(--s12)}.share-paper .article p,.share-paper .article li{color:var(--ink);font-size:var(--body)}.share-meta{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);margin:0;color:var(--muted);font-size:var(--caption)!important}.share-meta b{color:var(--ink);font-weight:600}
@@ -1357,14 +1358,10 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .ask-field{display:block}.ask-field span{display:block;margin-bottom:var(--s1);color:var(--muted);font-size:var(--caption)}
 .ask-field input{width:100%;min-height:var(--touch);padding:var(--s3);border:var(--stroke) solid var(--line);border-radius:var(--small-r);background:var(--nav);color:var(--ink);font:inherit}
 .ask-target{margin:var(--s3) 0 var(--s4);color:var(--muted);font-size:var(--caption);line-height:var(--leading)}
-.ask-actions{display:flex;justify-content:flex-end;gap:var(--s2)}
-.ask-actions button{min-height:var(--touch);padding:0 var(--s5);border-radius:var(--pill);font-weight:500}
-.ask-actions .primary{background:var(--blue);color:var(--paper)}.ask-actions .primary:disabled{opacity:.4}
 /* v2.112 下次要问：待办页的一个范围；问题行带原话与「必问」开关 */
 .todo-kind{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2)}.todo-kind .todo-sort button{padding:0 var(--s4)}
-.todo-must-only{min-height:calc(var(--touch) - var(--s2));padding:0 var(--s4);border-radius:var(--pill);border:var(--stroke) solid var(--line);color:var(--muted);font-size:var(--small)}
-.todo-must-only[aria-pressed=true]{background:var(--blue-soft);border-color:var(--blue);color:var(--blue)}.todo-must[aria-pressed=true]{color:var(--blue)}
-.todo-must-only:disabled{opacity:.4}
+#todoMustWrap button:disabled{opacity:.4}
+.todo-must[aria-pressed=true]{color:var(--blue)}
 .todo-item.is-ask{grid-template-columns:auto minmax(0,1fr) auto}
 .todo-item.is-ask .todo-open{padding-right:0}.todo-item.is-ask .todo-row-arrow{display:none}
 .todo-must{align-self:start;display:grid;place-items:center;width:var(--touch);height:var(--touch);min-height:0;padding:0;border-radius:var(--small-r);color:var(--muted)}
@@ -2174,7 +2171,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
             <section aria-labelledby="todoListTitle" class="todo-content">
                 <header class="todo-list-head">
                     <div class="todo-list-heading"><p class="todo-list-kicker" id="todoModeLabel">按笔记浏览</p><h3 id="todoListTitle">未完成事项</h3></div>
-                    <div class="todo-kind"><div aria-label="范围" class="todo-sort" role="group"><button aria-pressed="true" id="todoKindAll" type="button">全部待办</button><button aria-pressed="false" id="todoKindAsk" type="button">下次要问</button></div><button aria-pressed="false" class="todo-must-only hidden" id="todoMustOnly" type="button">只看必问</button></div>
+                    <div class="todo-kind"><div aria-label="范围" class="todo-sort" role="group"><button aria-pressed="true" id="todoKindAll" type="button">全部待办</button><button aria-pressed="false" id="todoKindAsk" type="button">下次要问</button></div><div class="todo-sort hidden" id="todoMustWrap"><button aria-pressed="false" id="todoMustOnly" type="button">只看必问</button></div></div>
                     <span aria-live="polite" class="todo-list-meta" id="todoListMeta"></span>
                 </header>
                 <div aria-live="polite" class="todo-banners" id="todoBanners"></div>
@@ -4976,7 +4973,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||typeof graphOpen===
  function askInsert(text,at,markdown){const source=String(text||'');if(!markdown)return {text:source,at:-1};const pos=at>=0&&at<=source.length?at:source.length;const before=source.slice(0,pos).replace(/\n+$/,''),after=source.slice(pos).replace(/^\n+/,'');return {text:before+(before?'\n\n':'')+markdown+'\n'+(after?'\n'+after:''),at:before.length+(before?2:0)};}
  /* ASK_PURE_END */
  const askDialog=document.createElement('dialog');askDialog.className='utility-dialog ask-dialog';askDialog.id='askDialog';askDialog.setAttribute('aria-labelledby','askTitle');
- askDialog.innerHTML='<header class="utility-head"><h2 id="askTitle">下次问</h2><button id="closeAsk" class="icon" aria-label="关闭" type="button">×</button></header><blockquote class="ask-quote" id="askQuote"></blockquote><label class="ask-field"><span>想问什么</span><input id="askInput" type="text" autocomplete="off" maxlength="120" placeholder="例如：最迟哪天必须到场？"></label><p class="ask-target" id="askTarget"></p><div class="ask-actions"><button id="askCancel" type="button">取消</button><button class="primary" id="askSave" type="button" disabled>记下</button></div>';
+ askDialog.innerHTML='<header class="utility-head"><h2 id="askTitle">下次问</h2><button id="closeAsk" class="icon" aria-label="关闭" type="button">×</button></header><blockquote class="ask-quote" id="askQuote"></blockquote><label class="ask-field"><span>想问什么</span><input id="askInput" type="text" autocomplete="off" maxlength="120" placeholder="例如：最迟哪天必须到场？"></label><p class="ask-target" id="askTarget"></p><div class="utility-actions"><button id="askCancel" type="button">取消</button><button class="primary" id="askSave" type="button" disabled>记下</button></div>';
  win.appendChild(askDialog);
  let askCtx=null;
  function openAskDialog(pane,quote,sourceEnd){const sourceId=pane==='right'?reference:current;if(!sourceId)return;const readonly=pane==='right'&&refPinned&&current&&current!==reference,targetId=readonly?current:sourceId;askCtx={sourceId,targetId,quote:quote.trim(),at:readonly?-1:sourceEnd,readonly};$('askQuote').textContent=askCtx.quote;$('askInput').value='';$('askSave').disabled=true;$('askTarget').textContent=readonly?'参考栏只读，写到《'+paneTargetName(targetId,sourceId)+'》文末并带来源':'写在《'+note(targetId).title+'》这段话下面';askDialog.showModal();$('askInput').focus();}
@@ -5457,7 +5454,7 @@ function renderTodo(){
   $('todoListTitle').textContent=asking?'要问的事':'未完成事项';
   $('todoKindAll').setAttribute('aria-pressed',asking?'false':'true');
   $('todoKindAsk').setAttribute('aria-pressed',asking?'true':'false');
-  $('todoMustOnly').classList.toggle('hidden',!asking);
+  $('todoMustWrap').classList.toggle('hidden',!asking);
   $('todoMustOnly').setAttribute('aria-pressed',todoMustOnly?'true':'false');
   $('todoMustOnly').disabled=asking&&!todoMustOnly&&view.mustTotal===0;
   if(!loading&&!error&&todoAssignee!==view.assignee)todoAssignee=view.assignee;

@@ -72,7 +72,7 @@ test('112.3 必问开关不改任务状态；只看必问隐藏的问题仍算�
 test('112.2 待办页提供范围切换，空态说明怎么留问题', () => {
   assert.match(html, /<button aria-pressed="true" id="todoKindAll" type="button">全部待办<\/button>/);
   assert.match(html, /<button aria-pressed="false" id="todoKindAsk" type="button">下次要问<\/button>/);
-  assert.match(html, /<button aria-pressed="false" class="todo-must-only hidden" id="todoMustOnly" type="button">只看必问<\/button>/);
+  assert.match(html, /<div class="todo-sort hidden" id="todoMustWrap"><button aria-pressed="false" id="todoMustOnly" type="button">只看必问<\/button><\/div>/);
   assert.match(html, /\$\('todoTitle'\)\.textContent=asking\?'下次要问':'待办'/);
   assert.match(html, /在任务行末尾写上 #待问，或在笔记里选中一句话点「下次问」/);
   assert.match(html, /if\(params\.get\('todoKind'\)==='ask'\)todoKind='ask';/);
