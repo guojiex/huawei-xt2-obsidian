@@ -28,7 +28,7 @@ test('112.1 选区菜单有「下次问」；固定参考栏时写到左栏文�
   assert.match(html, /items\.push\(\['ask','下次问',1\],\['read','朗读',1\],\['search','全库搜索',1\]\)/);
   assert.match(html, /const readonly=pane==='right'&&refPinned&&current&&current!==reference,targetId=readonly\?current:sourceId;/);
   assert.match(html, /if\(c\.readonly\)md\+='\\n  来源：\[\['/);
-  assert.match(html, /参考栏只读：将写到《/);
+  assert.match(html, /参考栏只读，写到《/);
   assert.match(html, /<button class="primary" id="askSave" type="button" disabled>记下<\/button>/);
 });
 

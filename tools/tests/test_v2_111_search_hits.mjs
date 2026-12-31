@@ -38,9 +38,9 @@ test('111.1 长行只取命中词前后一段并加省略号，大小写不敏�
 
 test('111.2 同一篇只占一个结果位，文件名命中也能展开正文命中，最多列 5 处', () => {
   assert.equal(api.SEARCH_HIT_LIMIT, 5);
-  assert.match(html, /byName\?'正文有 '\+rest\+' 处命中':'另有 '\+rest\+' 处命中'/);
+  assert.match(html, /byName\?'正文 '\+rest\+' 处':'还有 '\+rest\+' 处'/);
   assert.match(html, /const rest=byName\?hits\.length:Math\.max\(0,hits\.length-1\)/);
-  assert.match(html, /还有 '\+\(hits\.length-shown\.length\)\+' 处，打开笔记后查看/);
+  assert.match(html, /其余 '\+\(hits\.length-shown\.length\)\+' 处见原文/);
   assert.match(html, /data-search-more="'\+esc\(n\.id\)\+'" aria-expanded="'\+open\+'"/);
 });
 
@@ -61,5 +61,5 @@ test('111.4 从结果打开后保留搜索；主动关闭、改词、切库都�
   assert.match(html, /if\(!searchKeep\)\{searchReturn=null;searchExpanded=new Set\(\);\}searchKeep=false;/);
   assert.match(html, /if\(searchReturn&&searchReturn\.query!==\$\('quickSearchInput'\)\.value\.trim\(\)\)\{searchReturn=null;searchExpanded=new Set\(\);\}/);
   assert.match(html, /if\(query&&searchScope==='current'\)\{searchReturn=/);
-  assert.match(html, /<em>上次打开<\/em>/);
+  assert.match(html, /\(last\?' aria-current="true" title="上次打开"':''\)/);
 });

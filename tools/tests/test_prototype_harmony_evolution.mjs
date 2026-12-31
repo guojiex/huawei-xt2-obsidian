@@ -35,7 +35,7 @@ test('66.2 keyboard sheet opens with Ctrl+/ and from settings, grouped rows with
 
 test('66.3 selection menu: system items first, app items after a separator; excerpt reuses existing flow', () => {
   assert.match(block, /items=\[\['copy','复制'\],\['selectAll','全选'\]\]/);
-  assert.match(block, /if\(ctx\.pane==='right'&&current&&reference&&current!==reference\)items\.push\(\['excerpt','摘到《'\+paneTargetName\(current,reference\)\+'》',1\]\)/);
+  assert.match(block, /if\(ctx\.pane==='right'&&current&&reference&&current!==reference\)items\.push\(\['excerpt','摘到《'\+shortTargetName\(paneTargetName\(current,reference\)\)\+'》',1\]\)/);
   assert.match(block, /\['bold','加粗',1\],\['italic','斜体',1\],\['link','链接',1\],\['wiki','双链',1\]/);
   assert.match(block, /'<i class="sep" aria-hidden="true"><\/i>'/);
   assert.match(block, /if\(act==='excerpt'\)\{selection=ctx\.text;hideSel\(\);getSelection\(\)\.removeAllRanges\(\);excerpt\(\);return;\}/);
@@ -48,7 +48,7 @@ test('66.3 selection menu: system items first, app items after a separator; exce
 test('66.4 pinned reference is read-only and redirects opens to the left pane', () => {
   assert.match(html, /<button id="rightPin" aria-pressed="false">固定为参考栏<\/button>/);
   assert.match(block, /rightTitleRow\.insertBefore\(chip,rightTitleRow\.firstChild\)/);
-  assert.match(block, /<span>参考 · 只读<\/span>/);
+  assert.match(block, /chip\.setAttribute\('aria-label','参考栏，只读。点按取消固定'\);chip\.innerHTML=PIN_SVG;/);
   assert.match(css, /\.window\.ref-pinned #referencePane \.edit-switch\{display:none\}/);
   assert.match(block, /const redirectToLeft=\(\)=>\{if\(refPinned&&activePane==='right'\)activatePane\('left'\);\}/);
   assert.match(block, /\$\('notes'\)\.addEventListener\('click',redirectToLeft,true\)/);

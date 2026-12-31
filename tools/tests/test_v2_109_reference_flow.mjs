@@ -31,7 +31,7 @@ test('109.2 固定参考在简单模式下正文、表格、任务框与块入�
 
 test('109.3 摘录写明写入哪一篇与位置，同名笔记用目录区分', () => {
   assert.match(html, /function paneTargetName\(id,otherId\)\{[^}]*o\.title===n\.title\?\(n\.folder\|\|'库根目录'\)\+'\/'\+n\.title:n\.title;\}/);
-  assert.match(html, /'已摘到《'\+paneTargetName\(current,reference\)\+'》'\+\(position\?'的光标处':'文末'\)/);
+  assert.match(html, /'已摘到《'\+shortTargetName\(paneTargetName\(current,reference\)\)\+'》'\+\(position\?'光标处':'文末'\)/);
   assert.doesNotMatch(html, /摘录到左栏',1/);
 });
 
