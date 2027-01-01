@@ -20,6 +20,9 @@ export struct PaneMoreMenuButton {
   @Prop followPreviewEnabled: boolean = false;
   @Prop previewInOtherShown: boolean = false;
   @Prop paneFavorite: boolean = false;
+  /** v2.76：当前栏笔记是否已在「稍后再看」；不可用（非在线 Markdown）时菜单项禁用。 */
+  @Prop paneLater: boolean = false;
+  @Prop laterEnabled: boolean = false;
   @Prop backlinksShown: boolean = false;
   @Prop hasWikiLinks: boolean = false;
   /** v2.115：当前栏笔记可复制（在线 Markdown 笔记且库可用）；不可用时菜单项禁用。 */
@@ -29,6 +32,8 @@ export struct PaneMoreMenuButton {
   @Prop readingCoverOn: boolean = false;
   onMenuOpenChange: (open: boolean) => void = (open: boolean): void => {};
   onToggleFavorite: () => void = (): void => {};
+  /** v2.76：切换当前栏笔记的「稍后再看」（执行在 Index）。 */
+  onToggleLater: () => void = (): void => {};
   /** v2.115：复制当前栏笔记为新笔记（执行在 Index）。 */
   onCopyNote: () => void = (): void => {};
   /** v2.114：切换当前栏阅读遮挡（执行在 Index）。 */
@@ -99,6 +104,11 @@ export struct PaneMoreMenuButton {
       this.PaneMoreMenuItem('favorite', 'star',
         this.paneFavorite ? '取消收藏此笔记' : '收藏此笔记', true, (): void => {
           this.onToggleFavorite();
+        })
+      // v2.76：稍后再看（收藏之后、复制之前；只对在线 Markdown 笔记可用，动态反映状态）。
+      this.PaneMoreMenuItem('later', 'later',
+        this.paneLater ? '移出稍后再看' : '稍后再看', this.laterEnabled, (): void => {
+          this.onToggleLater();
         })
       // v2.115：复制为新笔记（单屏 / 左右栏菜单均在收藏之后；只对在线 Markdown 笔记可用）。
       this.PaneMoreMenuItem('copyNote', 'copyNote', '复制为新笔记', this.copyNoteEnabled, (): void => {

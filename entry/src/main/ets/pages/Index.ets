@@ -63,6 +63,10 @@ import {
 import { TodoScanOutcome } from '../model/TodoScanService';
 import { scanTodoFor } from '../model/TodoScanFlow';
 import { TodoPage } from '../components/TodoPage';
+import { ContinuePage } from '../components/ContinuePage';
+import { ContinueNoteRow, ContinueWorkspaceLogic } from '../model/ContinueWorkspaceLogic';
+import { ContinueLaterStore } from '../model/ContinueLaterStore';
+import { ContinueWorkspaceData, ContinueWorkspaceService } from '../model/ContinueWorkspaceService';
 import { SettingsView } from '../components/SettingsView';
 import { ReleaseHistoryView } from '../components/ReleaseHistoryView';
 import { WorkspaceMoreMenuButton } from '../components/WorkspaceMoreMenu';
@@ -505,6 +509,9 @@ struct Index {
   private recentOpenStore: RecentOpenStore | null = null;
   private recentErrorStore: RecentErrorStore | null = null;
   private favoriteStore: FavoriteStore | null = null;
+  /** v2.76：稍后再看按库清单（file_tree_state 同店独立键）。 */
+  private laterStore: ContinueLaterStore | null = null;
+  @State laterPaths: string[] = [];
   /** sm 抽屉开关（瞬态 @State：UIAbility 折叠切换不重建则存活，api_notes A4 ✅） */
   @State drawerOpen: boolean = false;
   /** md/lg 侧栏收起态（瞬态 @State） */
@@ -535,6 +542,21 @@ struct Index {
   private todoScanGeneration: number = 0;
   private todoCountGeneration: number = 0;
   private todoCountTimer: number = -1;
+  // ===== v2.76 继续写工作台：页面状态、代次与可选待办摘要 =====
+  @State continueRecentRows: ContinueNoteRow[] = [];
+  @State continueFavoriteRows: ContinueNoteRow[] = [];
+  @State continueLaterRows: ContinueNoteRow[] = [];
+  @State continueCandidates: string[] = [];
+  @State continueTotalNotes: number = 0;
+  @State continueLoading: boolean = false;
+  @State continueRefreshing: boolean = false;
+  @State continueFailed: boolean = false;
+  @State continueUpdatedLabel: string = '';
+  @State continueTodoCount: number = -1;
+  @State continueTodoLoading: boolean = false;
+  @State continueTodoFailed: boolean = false;
+  private continueGeneration: number = 0;
+  private continueTodoGeneration: number = 0;
   @State gitsyncReturnView: string = 'note';
   @State gitsyncEntryId: string = '';
   /**
@@ -2683,6 +2705,58 @@ struct Index {
     }
   }
 
+  private ensureLaterStore(): void {
+    if (this.laterStore === null) {
+      this.laterStore = new ContinueLaterStore(VaultRegistry.get().abilityContext());
+    }
+  }
+
+  /** v2.76：把当前库稍后再看清单读进 @State，供菜单 / 工作台行同步刷新。 */
+  private refreshLaterPaths(): void {
+    this.ensureLaterStore();
+    this.laterPaths = this.currentVaultId.length > 0
+      ? (this.laterStore as ContinueLaterStore).load(this.currentVaultId) : [];
+  }
+
+  private isLaterNote(relPath: string): boolean {
+    return relPath.length > 0 && this.laterPaths.indexOf(relPath) >= 0;
+  }
+
+  /** v2.76：稍后再看只对在线 Markdown 笔记可用（复用复制门禁的库 / 在线口径）。 */
+  private laterNoteEnabled(relPath: string): boolean {
+    return this.copyNoteBlockedReason(relPath).length === 0;
+  }
+
+  /** v2.76：笔记「更多」菜单切换稍后再看；不改正文 / mtime，不调用保存链路。 */
+  private toggleLaterNote(relPath: string): void {
+    const reason: string = this.copyNoteBlockedReason(relPath);
+    if (reason.length > 0) {
+      promptAction.showToast({ message: reason });
+      return;
+    }
+    this.ensureLaterStore();
+    const added: boolean = (this.laterStore as ContinueLaterStore).toggle(this.currentVaultId, relPath);
+    this.refreshLaterPaths();
+    promptAction.showToast({
+      message: (added ? '已加入稍后再看：' : '已移出稍后再看：') + noteDisplayNameOfPath(relPath)
+    });
+  }
+
+  /** v2.76：工作台行内「移出」——只改清单并即时刷新当前列表。 */
+  private removeLaterFromContinue(relPath: string): void {
+    if (this.topView !== 'continue' || relPath.length === 0) {
+      return;
+    }
+    this.ensureLaterStore();
+    const changed: boolean = (this.laterStore as ContinueLaterStore).remove(this.currentVaultId, relPath);
+    if (!changed) {
+      return;
+    }
+    this.refreshLaterPaths();
+    promptAction.showToast({ message: '已移出稍后再看：' + noteDisplayNameOfPath(relPath) });
+    void this.loadContinueWorkspace(true);
+  }
+
   /** 97.2「⋯」菜单项状态：激活栏笔记是否已收藏（菜单打开时求值一次）。 */
   private isFavoriteNote(relPath: string): boolean {
     if (this.currentVaultId.length === 0 || relPath.length === 0) {
@@ -2759,6 +2833,7 @@ struct Index {
       this.resetSaveFeedback();
     }
     this.currentVaultId = reg.currentId();
+    this.refreshLaterPaths();
     if (previousVaultId !== this.currentVaultId) {
       // v2.74：库切换 = 换数据域。作废旧库的扫描 / 计数回包，待办页若开着立刻按新库重扫。
       this.todoScanGeneration++;
@@ -2779,6 +2854,25 @@ struct Index {
         void this.scanTodo(this.currentVaultId, false);
       } else {
         this.scheduleTodoCountRefresh(1200);
+      }
+      // v2.76：库切换 = 换数据域；作废工作台与待办摘要回包，若工作台开着立刻按新库重取。
+      this.continueGeneration++;
+      this.continueTodoGeneration++;
+      this.continueRecentRows = [];
+      this.continueFavoriteRows = [];
+      this.continueLaterRows = [];
+      this.continueCandidates = [];
+      this.continueTotalNotes = 0;
+      this.continueUpdatedLabel = '';
+      this.continueFailed = false;
+      this.continueLoading = false;
+      this.continueRefreshing = false;
+      this.continueTodoCount = -1;
+      this.continueTodoFailed = false;
+      this.continueTodoLoading = false;
+      if (this.topView === 'continue') {
+        void this.loadContinueWorkspace(false);
+        void this.loadContinueTodo();
       }
     }
     this.refreshCurrentVaultNoteCount();
@@ -3509,7 +3603,7 @@ struct Index {
   /** 页面隐藏（应用退到后台）：立刻落盘，兜底「杀进程重进内容还在」（2.3） */
   onPageHide(): void {
     this.stopExternalVaultPolling();
-    if (this.topView === 'note') {
+    if (this.topView === 'note' || this.topView === 'continue') {
       void this.flushWorkspaceSaves().then((): void => {
         this.resetSaveFeedback();
         this.flushWorkspaceSessionSave();
@@ -3543,6 +3637,8 @@ struct Index {
       this.returnFromGraph();
     } else if (this.topView === 'todo') {
       this.returnFromTodo();
+    } else if (this.topView === 'continue') {
+      this.returnFromContinue();
     } else {
       this.topView = 'note';
     }
@@ -3725,6 +3821,181 @@ struct Index {
     this.topView = 'note';
     this.scheduleWorkspaceSessionSave();
     this.scheduleTodoCountRefresh(0);
+  }
+
+  // ===== v2.76 继续写工作台：入口、读取、刷新、回看与待办摘要 =====
+
+  /** 打开「继续写」轻量工作台（topView 切换，与待办 / 统计页同范式；不触发布局外的保存 / 重载）。 */
+  private openContinueWorkspace(): void {
+    if (this.topView !== 'note') {
+      return;
+    }
+    this.moreMenuOpen = false;
+    this.paneMoreMenuPane = '';
+    this.continueGeneration++;
+    this.continueTodoGeneration++;
+    this.continueRecentRows = [];
+    this.continueFavoriteRows = [];
+    this.continueLaterRows = [];
+    this.continueCandidates = [];
+    this.continueTotalNotes = 0;
+    this.continueLoading = false;
+    this.continueRefreshing = false;
+    this.continueFailed = false;
+    this.continueUpdatedLabel = '';
+    this.continueTodoCount = -1;
+    this.continueTodoLoading = false;
+    this.continueTodoFailed = false;
+    this.topView = 'continue';
+    this.scheduleWorkspaceSessionSave();
+    void this.loadContinueWorkspace(false);
+    void this.loadContinueTodo();
+  }
+
+  /** 退出继续写工作台，回打开前的笔记与位置；作废在途读取回包。 */
+  private returnFromContinue(): void {
+    this.continueGeneration++;
+    this.continueTodoGeneration++;
+    this.continueLoading = false;
+    this.continueRefreshing = false;
+    this.continueTodoLoading = false;
+    this.topView = 'note';
+    this.scheduleWorkspaceSessionSave();
+  }
+
+  /** 读取当前库工作台快照；晚回结果按库与代次丢弃，失败保留旧列表并显示各区错误。 */
+  private async loadContinueWorkspace(keepOld: boolean): Promise<void> {
+    const generation: number = ++this.continueGeneration;
+    const vaultId: string = this.currentVaultId;
+    if (this.topView === 'continue' && vaultId === this.currentVaultId) {
+      if (keepOld && this.continueUpdatedLabel.length > 0) {
+        this.continueRefreshing = true;
+      } else {
+        this.continueLoading = true;
+      }
+    }
+    this.ensureFavoriteStore();
+    this.ensureLaterStore();
+    const data: ContinueWorkspaceData = await ContinueWorkspaceService.loadFor(VaultRegistry.get(), vaultId,
+      this.favoriteStore as FavoriteStore, this.laterStore as ContinueLaterStore);
+    if (generation !== this.continueGeneration || vaultId !== this.currentVaultId) {
+      return;
+    }
+    this.continueLoading = false;
+    this.continueRefreshing = false;
+    if (data.failed) {
+      this.continueFailed = true;
+      if (!keepOld) {
+        this.continueRecentRows = [];
+        this.continueFavoriteRows = [];
+        this.continueLaterRows = [];
+        this.continueCandidates = [];
+        this.continueTotalNotes = 0;
+      }
+      return;
+    }
+    this.continueFailed = false;
+    this.continueRecentRows = data.recent;
+    this.continueFavoriteRows = data.favorites;
+    this.continueLaterRows = data.later;
+    this.continueCandidates = data.candidates;
+    this.continueTotalNotes = data.totalNotes;
+    this.continueUpdatedLabel = '更新于 ' + this.todoClockLabel(Date.now());
+    this.refreshLaterPaths();
+  }
+
+  /** v2.76 可选待办摘要：复用 v2.74 scanTodoFor 数据口径，只取当前库未完成数量。 */
+  private async loadContinueTodo(): Promise<void> {
+    const generation: number = ++this.continueTodoGeneration;
+    const vaultId: string = this.currentVaultId;
+    if (vaultId.length === 0) {
+      this.continueTodoLoading = false;
+      this.continueTodoFailed = false;
+      this.continueTodoCount = -1;
+      return;
+    }
+    if (this.topView === 'continue' && vaultId === this.currentVaultId) {
+      this.continueTodoLoading = true;
+    }
+    const outcome: TodoScanOutcome = await scanTodoFor(VaultRegistry.get(), vaultId);
+    if (generation !== this.continueTodoGeneration || vaultId !== this.currentVaultId) {
+      return;
+    }
+    this.continueTodoLoading = false;
+    if (outcome.failed) {
+      this.continueTodoFailed = true;
+      this.continueTodoCount = -1;
+      return;
+    }
+    this.continueTodoFailed = false;
+    this.continueTodoCount = outcome.tasks.length;
+  }
+
+  /** 工作台手动刷新 / 重试：保留旧列表，按当前库重取；读取中不重入。 */
+  private refreshContinuePage(): void {
+    if (this.topView !== 'continue' || this.continueLoading || this.continueRefreshing) {
+      return;
+    }
+    void this.loadContinueWorkspace(true);
+    void this.loadContinueTodo();
+  }
+
+  /** 工作台点行 / 回看打开笔记：走既有 onSelectFile 链路（含未保存稿保护）。 */
+  private openContinueNote(relPath: string): void {
+    if (this.topView !== 'continue' || relPath.length === 0) {
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    let exists: boolean = false;
+    try {
+      const meta: VaultFileStat | null = VaultRegistry.get().accessFor(vaultId).stat(relPath);
+      exists = meta !== null && meta !== undefined && !meta.isDir;
+    } catch (error) {
+      exists = false;
+    }
+    if (!exists) {
+      promptAction.showToast({ message: '这篇笔记已不在当前库中，列表将更新' });
+      void this.loadContinueWorkspace(true);
+      return;
+    }
+    this.continueGeneration++;
+    this.continueTodoGeneration++;
+    this.continueLoading = false;
+    this.continueRefreshing = false;
+    this.continueTodoLoading = false;
+    this.topView = 'note';
+    this.scheduleWorkspaceSessionSave();
+    this.onSelectFile(relPath, this.activePane, true);
+  }
+
+  /** 回看一篇旧笔记：从当时候选池随机取一篇，消失则安全提示并刷新。 */
+  private pickOlderFromContinue(): void {
+    if (this.topView !== 'continue') {
+      return;
+    }
+    if (this.continueCandidates.length === 0 || this.continueFailed) {
+      return;
+    }
+    const picked: string = ContinueWorkspaceLogic.pickOld(this.continueCandidates, Math.random());
+    if (picked.length === 0) {
+      return;
+    }
+    this.openContinueNote(picked);
+  }
+
+  /** 待办摘要点击：回工作区后走既有全库待办打开链路。 */
+  private openTodoFromContinue(): void {
+    if (this.topView !== 'continue') {
+      return;
+    }
+    this.continueGeneration++;
+    this.continueTodoGeneration++;
+    this.continueLoading = false;
+    this.continueRefreshing = false;
+    this.continueTodoLoading = false;
+    this.topView = 'note';
+    this.scheduleWorkspaceSessionSave();
+    void this.openTodoPage();
   }
 
   /**
@@ -4888,6 +5159,10 @@ struct Index {
       // v2.74：从后台回到待办页时刷新，保留旧列表可读，过期回包仍按库 / 代次丢弃。
       this.todoToday = todoLocalDate(Date.now());
       void this.scanTodo(this.currentVaultId, true);
+    } else if (this.topView === 'continue') {
+      // v2.76：从后台回到工作台时保留旧列表重取当前库，晚回结果按库 / 代次丢弃。
+      void this.loadContinueWorkspace(true);
+      void this.loadContinueTodo();
     } else {
       this.scheduleTodoCountRefresh(800);
     }
@@ -10140,7 +10415,19 @@ struct Index {
         this.resetSaveFeedback();
       }
       const reg: VaultRegistry = VaultRegistry.get();
+      let trashedIsDir: boolean = false;
+      try {
+        const beforeStat: VaultFileStat | null = reg.accessFor(this.currentVaultId).stat(relPath);
+        trashedIsDir = beforeStat !== null && beforeStat !== undefined && beforeStat.isDir;
+      } catch (statError) {
+        trashedIsDir = false;
+      }
       const trashRel: string = await TrashService.moveToTrash(reg, this.currentVaultId, relPath);
+      // v2.76：进回收站后从稍后再看清理（回收 / 永久删除不再显示，新同名文件不复活）。
+      this.ensureLaterStore();
+      if ((this.laterStore as ContinueLaterStore).removeForPath(this.currentVaultId, relPath, trashedIsDir)) {
+        this.refreshLaterPaths();
+      }
       if (wasCurrent) {
         this.currentFilePath = '';
       }
@@ -10909,6 +11196,11 @@ struct Index {
       // 补齐 v1.55 55.3 登记的收藏空操作遗留）。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).removePaths(this.currentVaultId, [relPath]);
+      // v2.76：永久删除同步清理稍后再看脏项。
+      this.ensureLaterStore();
+      if ((this.laterStore as ContinueLaterStore).removeForPath(this.currentVaultId, relPath, true)) {
+        this.refreshLaterPaths();
+      }
       // v2.17：永久删除 → 历史一并清除（回收站移动/恢复不动历史，路径未变）。
       void NoteHistoryService.discardPath(VaultRegistry.get(), this.currentVaultId, relPath, false)
         .catch((error: BusinessError): void => {
@@ -10977,6 +11269,11 @@ struct Index {
     if (outcome.succeeded.length > 0) {
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).removePaths(this.currentVaultId, outcome.succeeded);
+      // v2.76：清空成功条目同步移出稍后再看。
+      this.ensureLaterStore();
+      if ((this.laterStore as ContinueLaterStore).removePaths(this.currentVaultId, outcome.succeeded)) {
+        this.refreshLaterPaths();
+      }
       // v2.17：清空成功的条目历史一并清除（失败条目仍在回收站，历史保留待恢复）。
       for (let i: number = 0; i < outcome.succeeded.length; i++) {
         void NoteHistoryService.discardPath(VaultRegistry.get(), this.currentVaultId,
@@ -11018,6 +11315,10 @@ struct Index {
       // 97.3（54.3 口径）：改名后收藏关系跟随新路径（与 Pin 陈旧条目口径 50.4 有意不同）。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      // v2.76：稍后再看随改名 / 移动更新到新路径（同收藏 retarget 口径）。
+      this.ensureLaterStore();
+      (this.laterStore as ContinueLaterStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      this.refreshLaterPaths();
       // v2.17：历史快照跟随新路径（同收藏 retarget 口径；目标已有历史由服务层合并）。
       void NoteHistoryService.retarget(VaultRegistry.get(), this.currentVaultId,
         relPath, mutation.path, isDir)
@@ -11064,6 +11365,10 @@ struct Index {
       // 97.3（54.3 口径）：移动后收藏关系跟随新路径。
       this.ensureFavoriteStore();
       (this.favoriteStore as FavoriteStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      // v2.76：稍后再看随改名 / 移动更新到新路径（同收藏 retarget 口径）。
+      this.ensureLaterStore();
+      (this.laterStore as ContinueLaterStore).retarget(this.currentVaultId, relPath, mutation.path, isDir);
+      this.refreshLaterPaths();
       // v2.17：历史快照跟随新路径（同收藏 retarget 口径；目标已有历史由服务层合并）。
       void NoteHistoryService.retarget(VaultRegistry.get(), this.currentVaultId,
         relPath, mutation.path, isDir)
@@ -11294,6 +11599,16 @@ struct Index {
         // v2.74：全库待办独立页绕过 Appbar（页头含返回 / 库名 / 刷新，由 TodoPage 自绘并处理安全区）。
         Column() {
           this.TodoPane()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_page'))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+        .transition(Motion.fadeTransition)
+      } else if (this.topView === 'continue') {
+        // v2.76：继续写工作台独立页绕过 Appbar（自绘页头与安全区；工作区保持挂载不卸载）。
+        Column() {
+          this.ContinuePane()
         }
         .width('100%')
         .height('100%')
@@ -12082,6 +12397,8 @@ struct Index {
       previewInOtherShown: this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.paneFilePath(pane).length > 0,
       paneFavorite: this.isFavoriteNote(this.paneFilePath(pane)),
+      paneLater: this.isLaterNote(this.paneFilePath(pane)),
+      laterEnabled: this.laterNoteEnabled(this.paneFilePath(pane)),
       copyNoteEnabled: this.copyNoteBlockedReason(this.paneFilePath(pane)).length === 0,
       readingCoverAvailable: this.readingCoverAvailable(pane),
       readingCoverOn: this.readingCoverBridge(pane).isReadingCoverEnabled(),
@@ -12089,6 +12406,7 @@ struct Index {
       hasWikiLinks: this.vaultHasWikiLinks,
       onMenuOpenChange: (open: boolean): void => { this.paneMoreMenuPane = open ? pane : ''; },
       onToggleFavorite: (): void => { this.toggleFavoriteNote(this.paneFilePath(pane)); },
+      onToggleLater: (): void => { this.toggleLaterNote(this.paneFilePath(pane)); },
       onCopyNote: (): void => { void this.onCopyNoteTap(this.paneFilePath(pane), pane); },
       onToggleReadingCover: (): void => { this.onToggleReadingCover(pane); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(pane); },
@@ -12688,6 +13006,8 @@ struct Index {
       scopeLabel: this.activeNoteMenuScopeLabel(),
       hasActiveNote: this.activeFilePath().length > 0,
       activeFavorite: this.isFavoriteNote(this.activeFilePath()),
+      activeLater: this.isLaterNote(this.activeFilePath()),
+      laterEnabled: this.laterNoteEnabled(this.activeFilePath()),
       copyNoteEnabled: this.copyNoteBlockedReason(this.activeFilePath()).length === 0,
       readingCoverAvailable: this.readingCoverAvailable(this.activeNotePane()),
       readingCoverOn: this.readingCoverBridge(this.activeNotePane()).isReadingCoverEnabled(),
@@ -12712,6 +13032,7 @@ struct Index {
       onWikiLinksRefresh: (): void => { this.scheduleWikiLinkPresenceRefresh(); },
       onShareNote: (): void => { this.shareFlowApi?.openShareNoteDialog(); },
       onToggleFavorite: (): void => { this.toggleFavoriteActiveNote(); },
+      onToggleLater: (): void => { this.toggleLaterNote(this.activeFilePath()); },
       onCopyNote: (): void => { void this.onCopyNoteTap(this.activeFilePath(), this.activeNotePane()); },
       onToggleReadingCover: (): void => { this.onToggleReadingCover(this.activeNotePane()); },
       onOpenCapture: (): void => { this.openCaptureDialog(); },
@@ -12761,6 +13082,10 @@ struct Index {
       onOpenSearch: (): void => {
         this.closeNoteNavigation();
         this.openQuickSwitcher();
+      },
+      onOpenContinue: (): void => {
+        this.closeNoteNavigation();
+        this.openContinueWorkspace();
       },
       onOpenTodo: (): void => {
         this.closeNoteNavigation();
@@ -13927,6 +14252,38 @@ struct Index {
       onRetryFailed: (): void => { void this.refreshTodoPage(); },
       onToggle: (task: TodoTask): void => { void this.toggleTodoFromPage(task); },
       onOpenTask: (task: TodoTask): void => { void this.openTodoTaskSource(task); }
+    })
+      .width('100%')
+      .height('100%')
+  }
+
+  /** v2.76：继续写轻量工作台独立页（自绘页头；数据 / 打开 / 移除 / 随机回看与待办摘要由 Index 装配）。 */
+  @Builder
+  ContinuePane() {
+    ContinuePage({
+      vaultName: this.currentVaultName(),
+      recentRows: this.continueRecentRows,
+      favoriteRows: this.continueFavoriteRows,
+      laterRows: this.continueLaterRows,
+      candidatesCount: this.continueCandidates.length,
+      totalNotes: this.continueTotalNotes,
+      loading: this.continueLoading,
+      refreshing: this.continueRefreshing,
+      failed: this.continueFailed,
+      updatedLabel: this.continueUpdatedLabel,
+      todoAvailable: this.currentVaultId.length > 0,
+      todoLoading: this.continueTodoLoading,
+      todoFailed: this.continueTodoFailed,
+      todoCount: this.continueTodoCount,
+      singleScreen: this.isSingleScreenLayout(),
+      windowWidthVp: this.windowWidthVp,
+      onBack: (): void => { this.returnFromContinue(); },
+      onRefresh: (): void => { this.refreshContinuePage(); },
+      onOpenNote: (path: string): void => { this.openContinueNote(path); },
+      onRemoveLater: (path: string): void => { this.removeLaterFromContinue(path); },
+      onPickOlder: (): void => { this.pickOlderFromContinue(); },
+      onRetryTodo: (): void => { void this.loadContinueTodo(); },
+      onOpenTodo: (): void => { this.openTodoFromContinue(); }
     })
       .width('100%')
       .height('100%')

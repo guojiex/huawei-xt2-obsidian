@@ -26,6 +26,9 @@ export struct WorkspaceMoreMenuButton {
   @Prop scopeLabel: string = '当前笔记';
   @Prop hasActiveNote: boolean = false;
   @Prop activeFavorite: boolean = false;
+  /** v2.76：激活栏笔记是否已在「稍后再看」与可用性（在线 Markdown 笔记且库可用）。 */
+  @Prop activeLater: boolean = false;
+  @Prop laterEnabled: boolean = false;
   /** v2.115：「复制为新笔记」可用性（当前笔记为在线 Markdown 笔记且库可用）。 */
   @Prop copyNoteEnabled: boolean = false;
   /** v2.114：激活栏阅读态可开启遮挡；开关状态由该栏 PreviewBridge 持有。 */
@@ -51,6 +54,8 @@ export struct WorkspaceMoreMenuButton {
   onWikiLinksRefresh: () => void = (): void => {};
   onShareNote: () => void = (): void => {};
   onToggleFavorite: () => void = (): void => {};
+  /** v2.76：切换激活栏笔记的「稍后再看」（执行在 Index）。 */
+  onToggleLater: () => void = (): void => {};
   /** v2.115：复制当前笔记为新笔记（执行在 Index）。 */
   onCopyNote: () => void = (): void => {};
   /** v2.114：切换激活栏阅读遮挡（执行在 Index）。 */
@@ -177,6 +182,11 @@ export struct WorkspaceMoreMenuButton {
         this.activeFavorite ? '取消收藏此笔记' : '收藏此笔记',
         this.hasActiveNote, (): void => {
           this.onToggleFavorite();
+        })
+      // v2.76：稍后再看（单屏菜单，收藏之后、复制之前；动态反映状态）。
+      this.MobileMoreMenuItem('later', 'later',
+        this.activeLater ? '移出稍后再看' : '稍后再看', this.laterEnabled, (): void => {
+          this.onToggleLater();
         })
       // v2.115：复制为新笔记（当前笔记组，收藏之后；只对在线 Markdown 笔记可用）。
       this.MobileMoreMenuItem('copyNote', 'copyNote', '复制为新笔记',

@@ -101,6 +101,8 @@ export struct VaultSidebar {
   @Prop statsChipId: string = 'vault-stats-streak-chip';
   /** 打开当前库快切与全文搜索。 */
   onOpenSearch: () => void = () => {};
+  /** v2.76：打开「继续写」轻量工作台独立页。 */
+  onOpenContinue: () => void = () => {};
   /** v2.74：全库待办入口的当前库未完成数；-1 = 尚未扫描 / 未知（不显示数字）。 */
   @Prop todoCount: number = -1;
   /** v2.74：打开当前库「全库待办」独立页。 */
@@ -656,6 +658,33 @@ export struct VaultSidebar {
           .accessibilityText('搜索笔记')
           .accessibilityTextHint(this.currentVaultId.length > 0
             ? '打开当前知识库快切与全文搜索' : '暂无知识库')
+
+          // v2.76：继续写轻量工作台入口（不是第四个页签；单屏抽屉同样可达）。
+          Row({ space: Space.s2 }) {
+            Icon('continueWrite', Size.treeIcon, $r('app.color.text_tertiary'))
+            Text('继续写')
+              .fontSize(FontSize.body2)
+              .fontColor($r('app.color.text_primary'))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Icon('chevronRight', Space.s4, $r('app.color.text_tertiary'))
+          }
+          .width('100%')
+          .height(Size.touch)
+          .padding({ left: Space.s3, right: Space.s3 })
+          .margin({ bottom: Space.s2 })
+          .borderRadius(Radius.control)
+          .backgroundColor($r('app.color.bg_card'))
+          .border({ width: 1, color: $r('app.color.line') })
+          .focusable(true)
+          .enabled(this.currentVaultId.length > 0)
+          .opacity(this.currentVaultId.length > 0 ? 1 : 0.45)
+          .id('vault-sidebar-continue')
+          .onClick((): void => { this.onOpenContinue(); })
+          .accessibilityText('继续写')
+          .accessibilityTextHint(this.currentVaultId.length > 0
+            ? '打开当前知识库的继续写工作台' : '暂无知识库')
 
           // v2.74：全库待办入口。独立页不是第四个侧栏页签：文件 / 标签 / 章节三页签保持原样。
           Row({ space: Space.s2 }) {
