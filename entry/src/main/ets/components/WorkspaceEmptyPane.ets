@@ -2,7 +2,7 @@
  * 工作区未打开笔记空栏（v2.99 从 Index 的三段 EmptyPane @Builder 下沉）。
  * 数量、路径、标题尺寸与焦点仍由 Index 持有；本组件只收 @Prop 并上抛意图。
  */
-import { FontSize, Radius, Size, Space } from '../common/Tokens';
+import { FontSize, Radius, Size, Space, Weight } from '../common/Tokens';
 import { Icon } from '../common/Icons';
 import { noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { noteFolderForPath } from '../common/NotePath';
@@ -48,6 +48,43 @@ export struct WorkspaceEmptyPane {
       this.onNewNote();
     })
     .accessibilityText('新建笔记')
+  }
+
+  /** v2.80 80.4：空库空态的三条上手任务（纯文字说明，不创建笔记，不触发首装预置内容）。 */
+  @Builder
+  EmptyTaskRow(title: string, detail: string) {
+    Column({ space: Space.s1 }) {
+      Text(title)
+        .fontSize(FontSize.body2)
+        .fontWeight(Weight.semibold)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+      Text(detail)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    }
+    .width('100%')
+    .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
+    .borderRadius(Radius.control)
+    .border({ width: 1, color: $r('app.color.line') })
+    .backgroundColor($r('app.color.bg_navigation'))
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  EmptyPaneTasks() {
+    Column({ space: Space.s2 }) {
+      this.EmptyTaskRow('记下第一条',
+        '点「新建笔记」开始写；不想打字，点输入法键盘上的麦克风用说的。')
+      this.EmptyTaskRow('带进已有笔记',
+        '库名下拉 →「管理库…」→「＋ 导入库…」：手机文件夹 / ZIP / Git 仓库。')
+      this.EmptyTaskRow('展开看看', '展开后左右两栏对照两篇笔记。')
+    }
+    .width('100%')
+    .padding({ top: Space.s2 })
+    .accessibilityGroup(true)
+    .accessibilityText('三步上手：记下第一条，带进已有笔记，展开看看')
   }
 
   @Builder
@@ -106,6 +143,7 @@ export struct WorkspaceEmptyPane {
               .fontSize(FontSize.body2)
               .fontColor($r('app.color.text_secondary'))
               .textAlign(TextAlign.Center)
+            this.EmptyPaneTasks()
           } else {
             Text() {
               Span(this.singleScreen

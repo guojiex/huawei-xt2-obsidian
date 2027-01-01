@@ -929,6 +929,7 @@ export struct VaultSidebar {
               this.onReferenceNote(relPath, vaultId);
             },
             onCreateInDir: (dirRelPath: string): void => { this.onCreateInDir(dirRelPath); },
+            onCreateNote: (): void => { this.onCreateNote(); },
             onRenamePath: (relPath: string, isDir: boolean): void => { this.onRenamePath(relPath, isDir); },
             onMovePath: (relPath: string, isDir: boolean): void => { this.onMovePath(relPath, isDir); },
             onDeletePath: (relPath: string, isDir: boolean): void => { this.onDeletePath(relPath, isDir); },

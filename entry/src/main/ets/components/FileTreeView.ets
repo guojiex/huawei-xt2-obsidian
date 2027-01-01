@@ -187,6 +187,8 @@ export struct FileTreeView {
    * 所以入口形态是我们自己补的 —— 目录行 + 预填路径的对话框。
    */
   onCreateInDir: (dirRelPath: string) => void = (dirRelPath: string) => {};
+  /** v2.80 80.4：空库目录栏空态的「新建笔记」按钮（与目录头部 ＋ 同链，由父级执行）。 */
+  onCreateNote: () => void = () => {};
   /**
    * 左滑操作条（1.6 三档）的三个按钮回调。侧栏只透传，对话框与执行都在父级（Index）：
    * - onRenamePath / onMovePath：拉起 RenamePathDialog / MovePathDialog；
@@ -1477,20 +1479,83 @@ export struct FileTreeView {
       .border({ width: 1, color: $r('app.color.line') })
   }
 
-  /** 空库提示（新建库、或库里全是别的文件类型时） */
+  /** v2.80 80.4：目录栏空态任务行（纯文字说明，不创建笔记）。 */
+  @Builder
+  EmptyHintTask(title: string, detail: string) {
+    Column({ space: Space.s1 }) {
+      Text(title)
+        .fontSize(FontSize.caption)
+        .fontWeight(Weight.semibold)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+      Text(detail)
+        .fontSize(FontSize.caption)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+    }
+    .width('100%')
+    .padding({ top: Space.s1, bottom: Space.s1 })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  EmptyHintTasks() {
+    Column({ space: Space.s1 }) {
+      this.EmptyHintTask('记下第一条',
+        '点「新建笔记」开始写；不想打字，点输入法键盘上的麦克风用说的。')
+      this.EmptyHintTask('带进已有笔记',
+        '库名下拉 →「管理库…」→「＋ 导入库…」：手机文件夹 / ZIP / Git 仓库。')
+      this.EmptyHintTask('展开看看', '展开后左右两栏对照两篇笔记。')
+    }
+    .width('100%')
+    .margin({ top: Space.s2 })
+    .padding({ left: Space.s2, right: Space.s2 })
+    .alignItems(HorizontalAlign.Start)
+    .accessibilityGroup(true)
+    .accessibilityText('三步上手：记下第一条，带进已有笔记，展开看看')
+  }
+
+  /** 空库提示（新建库、或库里全是别的文件类型时；窄栏 / 大字号下可滚动） */
   @Builder
   EmptyHint() {
-    Column() {
-      Icon('doc', 24, $r('app.color.text_tertiary'))
-      Text('库里还没有笔记')
-        .fontSize(FontSize.body2)
-        .fontColor($r('app.color.text_tertiary'))
-        .margin({ top: Space.s2 })
+    Scroll() {
+      Column() {
+        Icon('doc', 24, $r('app.color.text_tertiary'))
+        Text('库里还没有笔记')
+          .fontSize(FontSize.body2)
+          .fontColor($r('app.color.text_tertiary'))
+          .margin({ top: Space.s2 })
+        if (!this.referenceOnly) {
+          this.EmptyHintTasks()
+          Row({ space: Space.s2 }) {
+            Icon('plus', Space.s4, $r('app.color.brand'))
+            Text('新建笔记')
+              .fontSize(FontSize.body2)
+              .fontWeight(Weight.medium)
+              .fontColor($r('app.color.brand'))
+          }
+          .width('100%')
+          .height(Size.touch)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(VerticalAlign.Center)
+          .margin({ top: Space.s2 })
+          .borderRadius(Radius.control)
+          .border({ width: 1, color: $r('app.color.line') })
+          .backgroundColor($r('app.color.bg_card'))
+          .focusable(true)
+          .id('tree-empty-create')
+          .onClick((): void => { this.onCreateNote(); })
+          .accessibilityText('新建笔记')
+        }
+      }
+      .width('100%')
+      .padding({ left: Space.s3, right: Space.s3, top: Space.s3, bottom: Space.s3 })
+      .alignItems(HorizontalAlign.Center)
     }
     .layoutWeight(1)
     .width('100%')
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
+    .scrollBar(BarState.Off)
+    .edgeEffect(EdgeEffect.Spring)
   }
 
   /**
