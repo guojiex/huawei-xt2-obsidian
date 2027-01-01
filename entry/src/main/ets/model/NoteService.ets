@@ -21,9 +21,13 @@ import { FileTree } from './FileTree';
 import { NoteDraftService } from './NoteDraftService';
 import { FullTextSearchService } from './FullTextSearchService';
 import { WikiLinkService, WikiLinkUpdateReport } from './WikiLinkService';
-import { VaultAccess } from './VaultAccess';
+import { VaultAccess, VaultFileStat } from './VaultAccess';
 import { VisionIndexSync } from './VisionIndexSync';
 import { isCopyableNotePath, uniqueCopyNotePath } from './CopyNoteLogic';
+import {
+  CAPTURE_FOLDER, CAPTURE_NOTE_RETRY_LIMIT, captureBody, captureCanSave,
+  captureFileTitle, captureFolderBlockedReason, captureUniqueFileName
+} from './CaptureNoteLogic';
 
 const NOTE_DOMAIN: number = 0x0003;
 const NOTE_TAG: string = 'NoteService';
@@ -154,6 +158,50 @@ export class NoteService {
       }
     }
     throw new Error('副本创建失败，请重试');
+  }
+
+  /**
+   * v2.79 随手记：在当前库「随手记」文件夹新建一篇普通 Markdown 笔记并返回实际相对路径。
+   * - 目标库由调用方锁定并只经 `registry.accessFor(vaultId)` 访问，外部授权库与沙箱库同口径；
+   * - 「随手记」被同名笔记占用时明确报冲突，不覆盖、不另择隐藏目录；
+   * - 标题只经 `captureFileTitle` 起文件名，正文经 `captureBody` 保真后由
+   *   `createNoteWithContent` → 保存队列 → `AtomicFile` 原子写（mustBeNew 不覆盖）；
+   * - 竞争由 CREATE_CONFLICT 重算 -2/-3… 序号，其他写入错误原样抛出，失败不留半成品。
+   */
+  static async captureNote(registry: VaultRegistry, vaultId: string, title: string,
+    body: string, now: Date): Promise<string> {
+    if (!captureCanSave(body)) {
+      throw new Error('请先输入正文');
+    }
+    const access: VaultAccess = registry.accessFor(vaultId);
+    const folder: VaultFileStat | null = access.stat(CAPTURE_FOLDER);
+    const blocked: string = captureFolderBlockedReason(folder !== null, folder !== null && folder.isDir);
+    if (blocked.length > 0) {
+      throw new Error(blocked);
+    }
+    access.ensureDir(CAPTURE_FOLDER);
+    const content: string = captureBody(body);
+    const base: string = captureFileTitle(title, now);
+    const attempted: string[] = [];
+    for (let attempt = 0; attempt < CAPTURE_NOTE_RETRY_LIMIT; attempt++) {
+      const name: string = captureUniqueFileName(base, (candidate: string): boolean => {
+        return access.stat(CAPTURE_FOLDER + '/' + candidate) !== null ||
+          attempted.indexOf(candidate) >= 0;
+      });
+      const rel: string = CAPTURE_FOLDER + '/' + name + '.md';
+      try {
+        await NoteService.createNoteWithContent(registry, vaultId, rel, content);
+        return rel;
+      } catch (error) {
+        const err = error as Error;
+        const message: string = err.message ?? '';
+        if (message.indexOf('CREATE_CONFLICT') !== 0) {
+          throw new Error(message.length > 0 ? message : '写入随手记失败');
+        }
+        attempted.push(name + '.md');
+      }
+    }
+    throw new Error('随手记保存失败，请重试');
   }
 
   /**

@@ -45,6 +45,8 @@ const P_NOTE: string = 'M14 3H6C4.9 3 4 3.9 4 5V19C4 20.1 4.9 21 6 21H18C19.1 21
 const P_COPY_NOTE: string = 'M8 8h12v12H8zM4 16V4h12';
 /** v2.114 遮住加粗与高亮：自绘「闭眼」路径，不凭记忆新增 sys.symbol id。 */
 const P_READING_COVER: string = 'M3 3L21 21M9.5 5.3C10.3 5.1 11.1 5 12 5C17 5 21 12 21 12C21 12 20 13.8 18.4 15.5M6.2 6.8C4.3 8.1 3 12 3 12C3 12 7 19 12 19C13 19 14 18.7 15 18.2M10.4 10.4A2.2 2.2 0 0 0 13.6 13.6';
+/** v2.79 随手记：笔 + 底线（原型 #captureEntry / #mobileCapture 同形），不凭记忆新增 sys.symbol id。 */
+const P_CAPTURE: string = 'M4 20h4L19 9l-4-4L4 16zM14 20h6';
 const P_PLUS: string = 'M12 5v14M5 12h14';
 // 缩小（v2.13 知识图谱缩放按钮）：与 P_PLUS 同字重的一条横线
 const P_MINUS: string = 'M5 12h14';
@@ -184,6 +186,8 @@ function pathOf(name: string): string {
     return P_COPY_NOTE;
   } else if (name === 'readingCover') {
     return P_READING_COVER;
+  } else if (name === 'capture') {
+    return P_CAPTURE;
   } else if (name === 'plus') {
     return P_PLUS;
   } else if (name === 'minus') {

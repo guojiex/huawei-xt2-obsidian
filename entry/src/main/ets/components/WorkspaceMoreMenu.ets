@@ -31,6 +31,8 @@ export struct WorkspaceMoreMenuButton {
   /** v2.114：激活栏阅读态可开启遮挡；开关状态由该栏 PreviewBridge 持有。 */
   @Prop readingCoverAvailable: boolean = false;
   @Prop readingCoverOn: boolean = false;
+  /** v2.79：随手记入口可用性（只取决于当前库可用，无当前笔记也可打开）。 */
+  @Prop captureEnabled: boolean = false;
   @Prop activeBacklinksShown: boolean = false;
   @Prop hasWikiLinks: boolean = false;
   @Prop followPreviewEnabled: boolean = false;
@@ -53,6 +55,8 @@ export struct WorkspaceMoreMenuButton {
   onCopyNote: () => void = (): void => {};
   /** v2.114：切换激活栏阅读遮挡（执行在 Index）。 */
   onToggleReadingCover: () => void = (): void => {};
+  /** v2.79：打开随手记面板（执行在 Index）。 */
+  onOpenCapture: () => void = (): void => {};
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraphFromNote: () => void = (): void => {};
   onOpenGraphGlobal: () => void = (): void => {};
@@ -264,6 +268,10 @@ export struct WorkspaceMoreMenuButton {
       if (this.singleScreen && this.showGitEntry) {
         this.MobileMoreGitSyncItem()
       }
+      // v2.79：随手记（原型 #mobileCapture；当前库不可写时禁用，无当前笔记仍可用）。
+      this.MobileMoreMenuItem('capture', 'capture', '随手记', this.captureEnabled, (): void => {
+        this.onOpenCapture();
+      })
       // v1.67：写作统计统一放在「应用」组的设置与关于之前；行尾是连写缓存值。
       if (this.statsEnabled) {
         this.MobileMoreStatsItem()

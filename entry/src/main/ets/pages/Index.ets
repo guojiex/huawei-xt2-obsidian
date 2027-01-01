@@ -83,6 +83,8 @@ import {
   RenamePathDialog,
   TrashPreviewDialog
 } from '../components/NoteDialogs';
+import { CaptureDialogControl, CaptureNoteDialog } from '../components/CaptureNoteDialog';
+import { CaptureDraft } from '../model/CaptureNoteLogic';
 import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
 import { NoteHistoryEntry, NoteHistorySaveResult, NoteHistoryService } from '../model/NoteHistoryService';
 import { NoteLintDialog } from '../components/NoteLintDialog';
@@ -987,6 +989,12 @@ struct Index {
   private downgradeDialogCtl: CustomDialogController | null = null;
   private upgradeDialogCtl: CustomDialogController | null = null;
   private createNoteCtl: CustomDialogController | null = null;
+  /** v2.79 随手记面板：锁定目标库与按库内存草稿，不持久化、不写日志。 */
+  private captureCtl: CustomDialogController | null = null;
+  private captureControl: CaptureDialogControl | null = null;
+  private captureVaultId: string = '';
+  private captureDrafts: Map<string, CaptureDraft> = new Map<string, CaptureDraft>();
+  private captureSaving: boolean = false;
   /** 删除确认（文件/目录）对话框 controller（2026-10-18 方案 A 配套） */
   private deletePathCtl: CustomDialogController | null = null;
   /** 回收站永久删除确认 controller（47.3） */
@@ -3409,6 +3417,11 @@ struct Index {
    * ⑥ 链接跳转返回历史（v2.9）；都不是则返 false 走系统默认（退出应用）。
    */
   onBackPress(): boolean {
+    // v2.79：随手记面板打开时，返回键 / Esc 先走未提交输入确认，不直接关闭丢稿。
+    if (this.captureCtl) {
+      this.requestCloseCapture();
+      return true;
+    }
     // v2.68 BB-02：速查面板最优先消费 Esc，关闭后原界面与焦点留在原位。
     if (this.keyboardShortcutsOpen) {
       this.keyboardShortcutsOpen = false;
@@ -9550,6 +9563,141 @@ struct Index {
   }
 
   /**
+   * v2.79 随手记：入口 / 面板 / 事务编排。
+   * 目标库在打开面板时锁定并记入 captureVaultId，草稿按库留在内存 Map；
+   * 保存经 NoteService.captureNote（锁定 VaultAccess + AtomicFile 不覆盖），
+   * 成功后只刷新文件树，不跳转、不重载当前笔记、不触碰当前编辑器 buffer。
+   */
+  private captureEnabled(): boolean {
+    return this.quickNoteBlockedReason().length === 0;
+  }
+
+  private captureHint(): string {
+    const reason: string = this.quickNoteBlockedReason();
+    return reason.length > 0 ? reason : '随手记：在当前库快速记一条';
+  }
+
+  private captureDraftFor(vaultId: string): CaptureDraft {
+    let draft: CaptureDraft | undefined = this.captureDrafts.get(vaultId);
+    if (draft === undefined) {
+      draft = { title: '', body: '' };
+      this.captureDrafts.set(vaultId, draft);
+    }
+    return draft;
+  }
+
+  private requestCloseCapture(): void {
+    this.captureControl?.requestClose();
+  }
+
+  private openCaptureDialog(): void {
+    if (this.captureCtl !== null) {
+      return;
+    }
+    const reason: string = this.quickNoteBlockedReason();
+    if (reason.length > 0) {
+      promptAction.showToast({ message: reason });
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const draft: CaptureDraft = this.captureDraftFor(vaultId);
+    this.captureVaultId = vaultId;
+    this.moreMenuOpen = false;
+    this.captureCtl = new CustomDialogController({
+      builder: CaptureNoteDialog({
+        initialTitle: draft.title,
+        initialBody: draft.body,
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
+        onDraftChange: (title: string, body: string): void => {
+          this.onCaptureDraftChange(title, body);
+        },
+        onSave: (title: string, body: string,
+          done: (relPath: string, error: string) => void): void => {
+          void this.onCaptureSave(title, body, done);
+        },
+        onOpenSaved: (relPath: string): void => {
+          this.onCaptureOpenSaved(relPath);
+        },
+        onClosed: (): void => {
+          this.captureCtl = null;
+          this.captureControl = null;
+        },
+        onControlReady: (control: CaptureDialogControl): void => {
+          this.captureControl = control;
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      // 关闭 / 返回键先走面板自己的「放弃输入」确认链，不直接 dismiss。
+      autoCancel: false,
+      cancel: (): void => {
+        this.requestCloseCapture();
+      },
+      onWillDismiss: (action: DismissDialogAction): void => {
+        this.requestCloseCapture();
+      },
+      customStyle: true
+    });
+    this.captureCtl.open();
+  }
+
+  private onCaptureDraftChange(title: string, body: string): void {
+    const vaultId: string = this.captureVaultId;
+    if (vaultId.length === 0) {
+      return;
+    }
+    const draft: CaptureDraft = this.captureDraftFor(vaultId);
+    draft.title = title;
+    draft.body = body;
+  }
+
+  /** 可读错误仅限操作 / 类别，不复制正文、标题或底层绝对路径。 */
+  private captureErrorMessage(error: Object): string {
+    const message: string = (error as Error).message ?? '';
+    if (message.indexOf('随手记') >= 0 && message.indexOf('文件夹') >= 0) {
+      return '「随手记」名称已被占用，无法保存';
+    }
+    if (message.indexOf('CREATE_CONFLICT') >= 0) {
+      return '保存冲突，请重试';
+    }
+    return '保存失败，请检查知识库是否可写后重试';
+  }
+
+  private async onCaptureSave(title: string, body: string,
+    done: (relPath: string, error: string) => void): Promise<void> {
+    if (this.captureSaving) {
+      return;
+    }
+    const vaultId: string = this.captureVaultId;
+    if (vaultId.length === 0 || vaultId !== this.currentVaultId) {
+      done('', '知识库已切换，这条没有保存');
+      return;
+    }
+    this.captureSaving = true;
+    try {
+      const actual: string = await NoteService.captureNote(
+        VaultRegistry.get(), vaultId, title, body, new Date());
+      // 只刷新树以列出新文件：不设 revealPath、不打开、不重载当前笔记、不动编辑器 buffer。
+      this.refreshFileTree();
+      done(actual, '');
+    } catch (error) {
+      done('', this.captureErrorMessage(error));
+    } finally {
+      this.captureSaving = false;
+    }
+  }
+
+  private onCaptureOpenSaved(relPath: string): void {
+    if (relPath.length === 0 || this.captureVaultId !== this.currentVaultId) {
+      promptAction.showToast({ message: '知识库已切换，无法打开这条笔记' });
+      return;
+    }
+    // 走既有 onSelectFile → loadFile 的未保存原文确认流程，不直接替换 buffer。
+    this.onSelectFile(relPath, this.activePane, true);
+  }
+
+  /**
    * v2.82 82.2：顶栏一键新建（D3）。顺序固定：
    * ① 先确认能切走当前笔记 —— 保护提示里取消时不留空文件；
    * ② 求当前文件夹 + 时间戳名，经唯一 VaultAccess 解析器校验目录（硬约束 14）；
@@ -12543,6 +12691,7 @@ struct Index {
       copyNoteEnabled: this.copyNoteBlockedReason(this.activeFilePath()).length === 0,
       readingCoverAvailable: this.readingCoverAvailable(this.activeNotePane()),
       readingCoverOn: this.readingCoverBridge(this.activeNotePane()).isReadingCoverEnabled(),
+      captureEnabled: this.captureEnabled(),
       activeBacklinksShown: this.backlinksExpanded && this.backlinksPane === this.activeNotePane(),
       hasWikiLinks: this.vaultHasWikiLinks,
       followPreviewEnabled: this.followPreviewEnabled,
@@ -12565,6 +12714,7 @@ struct Index {
       onToggleFavorite: (): void => { this.toggleFavoriteActiveNote(); },
       onCopyNote: (): void => { void this.onCopyNoteTap(this.activeFilePath(), this.activeNotePane()); },
       onToggleReadingCover: (): void => { this.onToggleReadingCover(this.activeNotePane()); },
+      onOpenCapture: (): void => { this.openCaptureDialog(); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(this.activeNotePane()); },
       onOpenGraphFromNote: (): void => { void this.openKnowledgeGraph(this.activeFilePath()); },
       onOpenGraphGlobal: (): void => { void this.openKnowledgeGraph(''); },
@@ -12622,6 +12772,12 @@ struct Index {
       onCreateNote: (): void => {
         this.closeNoteNavigation();
         this.openCreateNoteDialog();
+      },
+      captureEnabled: this.captureEnabled(),
+      captureHint: this.captureHint(),
+      onOpenCapture: (): void => {
+        this.closeNoteNavigation();
+        this.openCaptureDialog();
       },
       onCreateInDir: (dirRelPath: string): void => {
         this.closeNoteNavigation();

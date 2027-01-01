@@ -113,6 +113,10 @@ export struct VaultSidebar {
    * 那里本来就有「+ 新建本地笔记库」入口（原型 index.html #newLocal），两处不重复摆。
    */
   onCreateNote: () => void = () => {};
+  /** v2.79：随手记入口（紧邻「＋」，可在当前库无打开笔记时使用）。 */
+  @Prop captureEnabled: boolean = false;
+  @Prop captureHint: string = '随手记';
+  onOpenCapture: () => void = () => {};
   /** 选中文件回调（向父级传递，由父级决定编辑器行为） */
   onSelectFile: (relPath: string) => void = (relPath: string) => {};
   /** v2.21 21.2：图片行点按回调，父级（Index）在当前活动栏顶层打开图片视图。侧栏只透传。 */
@@ -612,6 +616,15 @@ export struct VaultSidebar {
           mask: false,
           autoCancel: true,
           popupColor: Color.Transparent,
+          onStateChange: (event: PopupStateChangeParam): void => {
+            // 弹层真实可见性是唯一真源：切后台、浮窗 / 折叠形态切换等静默关闭
+            // 路径不走 onWillDismiss，menuOpen 会卡在 true——之后第一次点击被
+            // 当作「关闭」吞掉，要点两次才弹出（2027-01-01 模拟器复现，见
+            // api_notes L-11）。这里强同步，任何路径关闭后首次点击必然可开。
+            if (event.isVisible !== this.menuOpen) {
+              this.menuOpen = event.isVisible;
+            }
+          },
           onWillDismiss: (action: DismissPopupAction): void => {
             action.dismiss();
             this.menuOpen = false;
@@ -821,6 +834,22 @@ export struct VaultSidebar {
                     this.sortMenuOpen = false;
                   }
                 })
+                // v2.79：随手记紧邻「＋」左侧（原型 #captureEntry），当前库不可用则禁用并说明。
+                Row() {
+                  Icon('capture', Size.treeIcon, $r('app.color.text_secondary'))
+                }
+                .height(Size.touch)
+                .width(Size.touch)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(VerticalAlign.Center)
+                .borderRadius(Radius.icon)
+                .opacity(this.captureEnabled ? 1 : 0.4)
+                .enabled(this.captureEnabled)
+                .id('vault-sidebar-quick-capture')
+                .onClick(() => {
+                  this.onOpenCapture();
+                })
+                .accessibilityText(this.captureHint)
                 Row() {
                   Icon('plus', Size.treeIcon, $r('app.color.text_secondary'))
                 }
