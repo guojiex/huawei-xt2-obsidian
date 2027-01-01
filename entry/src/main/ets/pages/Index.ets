@@ -1693,6 +1693,7 @@ struct Index {
     if (pair === null || pair.sourcePane !== pane) {
       return;
     }
+    this.previewBridgeForPane(pair.previewPane).expandHeadingFoldsForLine(anchor.line);
     this.previewBridgeForPane(pair.previewPane).scrollToSourceLine(anchor);
   }
 
@@ -4040,6 +4041,7 @@ struct Index {
       editor.scrollToOffset(lineStart);
     } else {
       const preview: PreviewBridge = pane === 'right' ? this.rightPreviewBridge : this.previewBridge;
+      preview.expandHeadingFoldsForLine(anchorLine);
       const target: PreviewFollowAnchor = {
         line: anchorLine,
         lineProgress: 0,
@@ -5026,17 +5028,22 @@ struct Index {
     }
     const chapter: ChapterEntry = this.chapterEntries[index];
     this.selectedChapterIndex = index;
+    // v2.113：章节跳转命中折叠段自动展开，避免只跳到标题而正文仍收起。
     if (this.experienceMode === 'simple') {
-      this.previewBridgeForPane(this.simpleWorkspacePane()).scrollToHeading(index);
+      const bridge: PreviewBridge = this.previewBridgeForPane(this.simpleWorkspacePane());
+      bridge.expandAllHeadingFolds();
+      bridge.scrollToHeading(index);
     } else if (this.activePane === 'right') {
       if (this.rightEditing) {
         this.rightEditorBridge.scrollToOffset(chapter.offset);
       } else {
+        this.rightPreviewBridge.expandAllHeadingFolds();
         this.rightPreviewBridge.scrollToHeading(index);
       }
     } else if (this.smMode === 'edit') {
       this.editorBridge.scrollToOffset(chapter.offset);
     } else {
+      this.previewBridge.expandAllHeadingFolds();
       this.previewBridge.scrollToHeading(index);
     }
     this.closeNoteNavigation();
@@ -7287,6 +7294,8 @@ struct Index {
         return;
       }
     }
+    // v2.113：搜索命中打开时展开目标栏可能残留的折叠段（同篇重新打开也不例外）。
+    this.previewBridgeForPane(this.quickSwitchTargetPane).expandAllHeadingFolds();
     this.quickSwitchOpen = false;
     this.onSelectFile(relPath, this.quickSwitchTargetPane, true);
   }
@@ -7381,6 +7390,7 @@ struct Index {
       this.rightEditorDirty = draftRecovered;
     }
     // M3 联动：文件加载后预览同步本页内容 + 告知笔记目录（相对图片引用的解析基准）
+    this.previewBridge.clearHeadingFolds();
     this.previewBridge.resetDocument();
     this.previewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushPreview(displayText, true);
@@ -7481,6 +7491,7 @@ struct Index {
     }
     this.applyNoteLintContent('right', targetVaultId, relPath, displayText);
     this.rightEditorDirty = draftRecovered;
+    this.rightPreviewBridge.clearHeadingFolds();
     this.rightPreviewBridge.resetDocument();
     this.rightPreviewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushRightPreview(displayText, true);
@@ -7714,6 +7725,7 @@ struct Index {
       return;
     }
     this.rightLastPreviewText = text;
+    this.rightPreviewBridge.setHeadingFoldNote(this.currentVaultId, 'right', this.rightFilePath);
     if (this.currentVaultId.length > 0 && this.rightFilePath.length > 0) {
       const files: string[] = WikiLinkService.files(VaultRegistry.get(), this.currentVaultId);
       const rendered = WikiLinkParser.renderForPreviewWithSourceMap(text, this.rightFilePath, files);
@@ -8126,6 +8138,7 @@ struct Index {
       return;
     }
     this.lastPreviewText = text;
+    this.previewBridge.setHeadingFoldNote(this.currentVaultId, 'left', this.currentFilePath);
     if (this.currentVaultId.length > 0 && this.currentFilePath.length > 0) {
       const files: string[] = WikiLinkService.files(VaultRegistry.get(), this.currentVaultId);
       const rendered = WikiLinkParser.renderForPreviewWithSourceMap(text, this.currentFilePath, files);

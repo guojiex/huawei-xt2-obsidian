@@ -73,6 +73,7 @@ function createContext() {
       restoreScrollTop() {}
     },
     previewBridge: {
+      clearHeadingFolds: () => {},
       resetDocument: () => calls.push('preview-reset'),
       setNoteDir: () => calls.push('preview-dir'),
       restoreScrollTop() {}

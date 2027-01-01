@@ -48,6 +48,7 @@ import {
   tableSourceFromTsv
 } from './tableCells.mjs'
 import { serializeCalloutBody } from './calloutEdit.mjs'
+import { foldedUnitIndices, headingFoldAria } from './headingFold.mjs'
 
 declare global {
   interface Window {
@@ -87,6 +88,8 @@ declare global {
       insertOcrText?: (textB64: string) => void
       /** v2.14 14.2：粘贴命中剪贴板图片（mimeB64/fileNameB64 为文本 base64，dataB64 为图片原始字节 base64） */
       onPasteImage?: (mimeB64: string, fileNameB64: string, dataB64: string) => void
+      /** v2.113：标题折叠点按上报标题序号，折叠态由原生按「库 + 栏 + 笔记」持有。 */
+      onHeadingFoldToggle?: (index: number) => void
     }
   }
 }
@@ -128,6 +131,8 @@ interface MdPreviewApi {
     from: number, to: number): void
   insertTable(rows: number, columns: number): void
   focusTableCell(from: number, to: number, row: number, column: number): void
+  /** v2.113：下发当前笔记已折叠的标题序号数组（原生为状态真源；重渲染后复用）。 */
+  setHeadingFolds(indices: number[]): void
   scrollToHeading(index: number): void
   scrollToSourceLine(line: number, lineProgress: number, viewportRatio: number, atStart: boolean, atEnd: boolean): void
   cancelSourceFollow(): void
@@ -1271,6 +1276,7 @@ function serializeInline(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return markdownText(node.textContent ?? '')
   if (!(node instanceof HTMLElement)) return ''
   if (node.dataset.sourceMarkdown) return node.dataset.sourceMarkdown
+  if (node.classList?.contains('fold-toggle')) return ''
   if (node.tagName === 'INPUT') return ''
   if (node.tagName === 'BR') return '  \n'
   const children = Array.from(node.childNodes).map((child) => serializeInline(child)).join('')
@@ -1302,7 +1308,8 @@ function serializeList(list: HTMLElement, ordered: boolean): string {
 }
 
 function serializeEditedBlock(block: HTMLElement): string {
-  const children = Array.from(block.children).filter((child) => !child.classList.contains('preview-edit-hint'))
+  const children = Array.from(block.children).filter((child) =>
+    !child.classList.contains('preview-edit-hint') && !child.classList.contains('fold-toggle'))
   if (children.length === 0) return serializeInline(block).trim()
   const rendered = children.map((child) => {
     const element = child as HTMLElement
@@ -3125,6 +3132,89 @@ function handleTaskCheckboxPointerDown(event: PointerEvent): void {
   replaceSourceBlock(block)
 }
 
+/**
+ * v2.113 标题折叠渲染：folded state 由原生按「库 + 栏 + 笔记」持有并经 setHeadingFolds 下发，
+ * Web 只负责装饰标题按钮与隐藏被折叠单元的显示，绝不写回 Markdown。
+ */
+let headingFoldedIndices: Set<number> = new Set()
+
+function applyHeadingFolds(): void {
+  contentElement.querySelectorAll('.fold-hidden').forEach((el) => el.classList.remove('fold-hidden'))
+  contentElement.querySelectorAll('.fold-toggle').forEach((el) => el.remove())
+  contentElement.querySelectorAll('.fold-heading').forEach((el) =>
+    el.classList.remove('fold-heading', 'is-folded'))
+  const body = contentElement.querySelector('.preview-body') as HTMLElement | null
+  if (body === null) return
+  const headings = Array.from(body.querySelectorAll('h1,h2,h3,h4,h5,h6')) as HTMLElement[]
+  if (headings.length === 0) return
+  const headingByElement = new Map<HTMLElement, { index: number, level: number }>()
+  for (let i = 0; i < headings.length; i++) {
+    const heading = headings[i]
+    const level = Number(heading.tagName.slice(1))
+    const folded = headingFoldedIndices.has(i)
+    heading.dataset.chapterIndex = String(i)
+    heading.classList.add('fold-heading')
+    if (folded) heading.classList.add('is-folded')
+    const aria = headingFoldAria(folded)
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.contentEditable = 'false'
+    btn.className = 'fold-toggle'
+    btn.setAttribute('data-fold-toggle', String(i))
+    btn.setAttribute('aria-expanded', aria.expanded)
+    btn.setAttribute('aria-label', aria.label)
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+    heading.insertBefore(btn, heading.firstChild)
+    headingByElement.set(heading, { index: i, level })
+  }
+  const children = Array.from(body.children) as HTMLElement[]
+  const units = children.map((el, index) => {
+    const ownHeading = el.matches('h1,h2,h3,h4,h5,h6') ? el
+      : (el.querySelector(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > h5,:scope > h6') as HTMLElement | null)
+    const meta = ownHeading !== null ? headingByElement.get(ownHeading) : undefined
+    return {
+      index,
+      headingIndex: meta !== undefined ? meta.index : null,
+      headingLevel: meta !== undefined ? meta.level : null
+    }
+  })
+  const hidden = foldedUnitIndices(units, Array.from(headingFoldedIndices))
+  for (const unitIndex of hidden) {
+    children[unitIndex].classList.add('fold-hidden')
+  }
+}
+
+function handleHeadingFoldClick(event: MouseEvent): void {
+  if (!(event.target instanceof HTMLElement)) return
+  const toggle = event.target.closest('.fold-toggle') as HTMLElement | null
+  if (toggle === null && !editable) {
+    // 只读预览点标题亦可折叠；简单模式可编辑标题留给光标，不吞编辑焦点。
+    const heading = event.target.closest('.fold-heading') as HTMLElement | null
+    if (heading === null || event.target.closest('a, button') !== null) return
+    const headingIdx = Number(heading.dataset.chapterIndex)
+    if (!Number.isInteger(headingIdx) || headingIdx < 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const arktsForHeading = window.__arkts
+    if (arktsForHeading && typeof arktsForHeading.onHeadingFoldToggle === 'function') {
+      arktsForHeading.onHeadingFoldToggle(headingIdx)
+    }
+    return
+  }
+  if (toggle === null) return
+  const idx = Number(toggle.getAttribute('data-fold-toggle'))
+  if (!Number.isInteger(idx) || idx < 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  const arkts = window.__arkts
+  if (arkts && typeof arkts.onHeadingFoldToggle === 'function') {
+    arkts.onHeadingFoldToggle(idx)
+  }
+}
+
+// v2.113：折叠点击先于沉浸轻点 / 编辑态点击分发（捕获阶段按注册序）
+contentElement.addEventListener('click', handleHeadingFoldClick, true)
+
 // v2.34 34.5：沉浸只读点击分发必须最先注册（捕获阶段同一目标按注册序派发），
 // 早于下方任务框与编辑态点击监听，才能在非交互轻点时拦住后续编辑逻辑。
 contentElement.addEventListener('click', handleImmersiveClick, true)
@@ -3334,14 +3424,12 @@ const api: MdPreviewApi = {
     observeSourceBlocks()
     configureEditableBlocks(el, bodyOffset)
     applyImmersiveState()
-    const headings = el.querySelectorAll('h1,h2,h3,h4,h5,h6')
-    for (let i = 0; i < headings.length; i++) {
-      headings[i].setAttribute('data-chapter-index', String(i))
-    }
     const generation = ++mermaidRenderGeneration
     mermaidRender = renderMermaidBlocks(el, generation)
     localizeImages(el)
     updateImageBounds()
+    // v2.113：图片几何先按完整 DOM 计算，再叠加标题折叠显示态，避免折叠态污染图片锚点。
+    applyHeadingFolds()
     console.log('[mdpreview] setContent: rendered')
   },
 
@@ -3754,6 +3842,12 @@ const api: MdPreviewApi = {
 
   activateLockedContent(from: number, to: number, inlineIndex: number = -1): void {
     activateLockedContent(from, to, inlineIndex)
+  },
+
+  setHeadingFolds(indices: number[]): void {
+    headingFoldedIndices = new Set(indices.filter((value) =>
+      Number.isInteger(value) && value >= 0))
+    applyHeadingFolds()
   },
 
   scrollToHeading(index: number): void {

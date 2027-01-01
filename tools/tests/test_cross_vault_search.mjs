@@ -235,6 +235,8 @@ function createSelectHarness({
   app.onSelectFile = (relPath, pane, focus) => {
     calls.push(`open:${relPath}:${pane}:${focus}`);
   };
+  // v2.113：快搜命中先展开目标栏折叠段，桩无副作用。
+  app.previewBridgeForPane = () => ({ expandAllHeadingFolds: () => {} });
   return { app, calls, targetVaultId };
 }
 

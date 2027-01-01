@@ -20,6 +20,10 @@ import { BridgeCodec } from '../common/BridgeCodec';
 import { FontSize } from '../common/Tokens';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { WikiLinkPreviewEdit } from '../model/WikiLinkParser';
+import {
+  HeadingFoldRange, headingFoldKey, headingIndicesCoveringLine,
+  parseHeadingFoldRanges, toggleHeadingFoldIndex
+} from '../model/HeadingFoldLogic';
 
 export interface PreviewCaptureResult {
   scrollHeight: number;
@@ -521,6 +525,8 @@ class PreviewNativeProxy {
   /** v2.14 14.2：用户粘贴命中剪贴板图片（简单模式预览）——mime / 源文件名 + 图片字节 base64；dataB64 空串 = Web 侧读取失败。 */
   pasteImageHandler: (mime: string, fileName: string, dataB64: string) => void =
     (_mime: string, _fileName: string, _dataB64: string) => {};
+  /** v2.113：Web 标题折叠开关上报标题序号。 */
+  headingFoldToggleHandler: (index: number) => void = (_index: number) => {};
 
   readAsset(relB64: string): string {
     return this.readAssetHandler(relB64);
@@ -698,6 +704,14 @@ class PreviewNativeProxy {
   }
 
   /** v2.14 14.2：粘贴命中图片；mime / 源文件名为文本 base64，dataB64 为图片原始字节 base64。 */
+  /** v2.113：Web 标题折叠开关；非法序号忽略，状态由 PreviewBridge 按「库 + 栏 + 笔记」持有。 */
+  onHeadingFoldToggle(index: number): void {
+    if (!Number.isInteger(index) || index < 0) {
+      return;
+    }
+    this.headingFoldToggleHandler(index);
+  }
+
   onPasteImage(mimeB64: string, fileNameB64: string, dataB64: string): void {
     try {
       this.pasteImageHandler(BridgeCodec.decode(mimeB64), BridgeCodec.decode(fileNameB64), dataB64);
@@ -744,6 +758,10 @@ class PreviewImpl {
     const sourcePayload = BridgeCodec.encode(sourceText);
     const mapPayload = BridgeCodec.encode(JSON.stringify(sourceEdits));
     this.enqueue(`window.__mdpreview.setContent('${payload}','${sourcePayload}','${mapPayload}')`);
+  }
+
+  setHeadingFolds(indices: number[]): void {
+    this.enqueue(`window.__mdpreview.setHeadingFolds(${JSON.stringify(indices)})`);
   }
 
   setEditable(editable: boolean): void {
@@ -999,6 +1017,9 @@ export class PreviewBridge {
   private workspaceScrollTop: number = 0;
   private hasWorkspaceScrollTop: boolean = false;
   private noteDir: string = '';
+  /** v2.113：折叠态按「库 + 栏 + 笔记」存在本次会话内存，零落盘。 */
+  private headingFoldNoteKey: string = '';
+  private headingFoldSets: Map<string, number[]> = new Map<string, number[]>();
   private theme: string = 'light';
   private previewZoomPercent: number = 100;
   private zoomControlsVisible: boolean = false;
@@ -1031,6 +1052,7 @@ export class PreviewBridge {
     impl.setPreviewZoomControlsVisible(this.zoomControlsVisible);
     if (this.hasContent) {
       impl.setContent(this.content, this.sourceContent, this.sourceEdits);
+      impl.setHeadingFolds(this.currentHeadingFolds());
     }
     if (this.hasWorkspaceScrollTop) {
       impl.restoreScrollTop(this.workspaceScrollTop);
@@ -1083,6 +1105,80 @@ export class PreviewBridge {
     this.sourceEdits = sourceEdits;
     this.hasContent = true;
     this.impl?.setContent(text, sourceText, sourceEdits);
+    // v2.113：重渲染后重放本笔记折叠态，刷新 / 重开笔记前由调用方清空则恢复全展开。
+    this.impl?.setHeadingFolds(this.currentHeadingFolds());
+  }
+
+  private currentHeadingFolds(): number[] {
+    if (this.headingFoldNoteKey.length === 0) {
+      return [];
+    }
+    return this.headingFoldSets.get(this.headingFoldNoteKey) ?? [];
+  }
+
+  /** v2.113：切换当前笔记 / 库时绑定折叠态分组；键为空表示无笔记，不折叠。 */
+  setHeadingFoldNote(vaultId: string, pane: string, notePath: string): void {
+    const key: string = headingFoldKey(vaultId, pane, notePath);
+    if (key === this.headingFoldNoteKey) {
+      return;
+    }
+    this.headingFoldNoteKey = key;
+    this.impl?.setHeadingFolds(this.currentHeadingFolds());
+  }
+
+  /** v2.113：切库 / 关闭笔记时清空会话内存折叠态，重开恢复全部展开。 */
+  clearHeadingFolds(): void {
+    this.headingFoldSets.clear();
+    this.headingFoldNoteKey = '';
+    this.impl?.setHeadingFolds([]);
+  }
+
+  /** v2.113：Web 点按折叠开关，仅改内存态并回灌显示，不写文件、不触发保存。 */
+  handleHeadingFoldToggle(index: number): void {
+    if (this.headingFoldNoteKey.length === 0) {
+      return;
+    }
+    const current: number[] = this.currentHeadingFolds();
+    const next: number[] = toggleHeadingFoldIndex(current, index);
+    if (next.length === current.length) {
+      return;
+    }
+    this.headingFoldSets.set(this.headingFoldNoteKey, next);
+    this.impl?.setHeadingFolds(next);
+  }
+
+  /** v2.113：章节列表 / 搜索命中当前笔记时展开全部折叠段。 */
+  expandAllHeadingFolds(): void {
+    if (this.headingFoldNoteKey.length === 0) {
+      return;
+    }
+    if (!this.headingFoldSets.has(this.headingFoldNoteKey)) {
+      return;
+    }
+    this.headingFoldSets.delete(this.headingFoldNoteKey);
+    this.impl?.setHeadingFolds([]);
+  }
+
+  /** v2.113：跳转命中折叠段（含嵌套父节）时按源行号自动展开。 */
+  expandHeadingFoldsForLine(line: number): void {
+    if (this.headingFoldNoteKey.length === 0 || !Number.isInteger(line) || line < 1) {
+      return;
+    }
+    const folded: number[] = this.currentHeadingFolds();
+    if (folded.length === 0) {
+      return;
+    }
+    const ranges: HeadingFoldRange[] = parseHeadingFoldRanges(this.sourceContent);
+    const covering: number[] = headingIndicesCoveringLine(ranges, line);
+    if (covering.length === 0) {
+      return;
+    }
+    const next: number[] = folded.filter((index: number): boolean => covering.indexOf(index) < 0);
+    if (next.length === folded.length) {
+      return;
+    }
+    this.headingFoldSets.set(this.headingFoldNoteKey, next);
+    this.impl?.setHeadingFolds(next);
   }
 
   setEditable(editable: boolean): void {
@@ -1584,6 +1680,10 @@ export struct PreviewWebView {
     this.proxy.pasteImageHandler = (mime: string, fileName: string, dataB64: string): void => {
       this.onPasteImage(mime, fileName, dataB64);
     };
+    // v2.113：折叠开关由 PreviewBridge 持有内存态，Web 只上报序号
+    this.proxy.headingFoldToggleHandler = (index: number): void => {
+      this.bridge.handleHeadingFoldToggle(index);
+    };
     this.bridge.onEditableContentChange = (content: string): void => {
       this.onEditableContentChange(content);
     };
@@ -1698,7 +1798,8 @@ export struct PreviewWebView {
           'onCodeBlockEditingChange',
           'onCopyCodeBlockContent', 'onCodeBlockCopyFailed', 'onSimpleFormatUnsupported', 'onSimpleTextFocusChange',
           'onNoteTagClick', 'requestImageOcr', 'requestImageSuperRes',
-          'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText', 'onPasteImage']);
+          'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText', 'onPasteImage',
+          'onHeadingFoldToggle']);
       this.proxyRegistered = true;
       hilog.info(PREVIEW_DOMAIN, PREVIEW_TAG, '__arkts 代理已注册（readAsset）');
     } catch (_error) {

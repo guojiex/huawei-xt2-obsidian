@@ -260,6 +260,31 @@ const html = `<!doctype html>
     display: block; margin: 0 0 var(--s4); color: var(--muted);
     font-size: var(--caption); line-height: var(--leading);
   }
+  /* v2.113 标题折叠：颜色 / 尺寸 / 圆角只用 v2 共享 token（与原型 .fold-heading 同源）。 */
+  #content .fold-heading.is-folded { color: var(--muted); }
+  #content .fold-heading .fold-toggle {
+    display: inline-grid; place-items: center; vertical-align: middle;
+    width: calc(var(--touch) - var(--s3)); height: calc(var(--touch) - var(--s3));
+    min-height: 0; margin-inline-end: var(--s1); padding: 0;
+    border: 0; border-radius: var(--pill);
+    background: var(--nav); color: var(--muted); cursor: pointer;
+    user-select: none; -webkit-user-select: none;
+  }
+  #content .fold-heading .fold-toggle:hover,
+  #content .fold-heading .fold-toggle:focus-visible { background: var(--blue-soft); color: var(--blue); }
+  #content .fold-heading .fold-toggle:focus-visible {
+    outline: var(--focus) solid var(--blue); outline-offset: var(--s1);
+  }
+  #content .fold-heading .fold-toggle svg {
+    width: var(--s4); height: var(--s4); fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+    transition: transform var(--ease, 180ms ease);
+  }
+  #content .fold-heading .fold-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+  #content .fold-hidden { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    #content .fold-heading .fold-toggle svg { transition: none; }
+  }
   #content hr { border: none; border-top: var(--stroke) solid var(--line); margin: var(--s8) 0; }
   #content img { max-width: 100%; border-radius: var(--small-r); }
   #content img.preview-local-image {
@@ -363,8 +388,9 @@ const html = `<!doctype html>
     }
     /* 正文缩放（zoom）在 print 下会破坏 Chromium 的分页计算，强制 1 */
     #content .preview-body { zoom: 1; }
-    /* 视口专属的浮层与控件在纸面无意义 */
-    #preview-zoom-controls, #image-viewer { display: none !important; }
+    /* 视口专属的浮层与控件在纸面无意义；折叠只是本次会话显示态，导出不折叠 */
+    #preview-zoom-controls, #image-viewer, #content .fold-toggle { display: none !important; }
+    #content .fold-hidden { display: block !important; }
     /* 标题不与后文分离（53.7 的诉求交给原生分页实现） */
     #content h1, #content h2, #content h3,
     #content h4, #content h5, #content h6 { break-after: avoid; page-break-after: avoid; }
