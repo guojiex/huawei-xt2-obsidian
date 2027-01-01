@@ -36,9 +36,10 @@ test('长图链路 setContent 前必须先展开双链，不得直喂原始 Mark
 });
 
 test('PDF 链路 setContent 前必须先展开双链，不得直喂原始 Markdown', () => {
+  // v2.84 起 PDF 生成体在 generateNotePdf（prepareNotePdfShare 只委托调用）
   const pdfShare = shareFlowSource.match(
-    /private async prepareNotePdfShare\(vaultId: string, notePath: string,[\s\S]*?\n  \}/);
-  assert.ok(pdfShare, '缺少 prepareNotePdfShare');
+    /private async generateNotePdf\(vaultId: string, notePath: string, itemName: string,\s*\n\s*watermarkEnabled: boolean, watermarkSignature: string\): Promise<SharePdfGenerated> \{[\s\S]*?\n  \}/);
+  assert.ok(pdfShare, '缺少 generateNotePdf');
   assert.match(pdfShare[0],
     /bridge\.setContent\(this\.renderForShareCapture\(registry, vaultId, notePath, markdown\)\)/,
     'PDF 捕获的 setContent 必须经 renderForShareCapture');

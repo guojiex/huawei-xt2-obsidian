@@ -70,10 +70,13 @@ test('源级：SharePdfPreviewDialog 规格胶囊 / 缩略图 / 分享按钮（5
   const dialog = readRepoFile('entry/src/main/ets/components/SharePdfPreviewDialog.ets');
   assert.match(dialog, /export struct SharePdfPreviewDialog/);
   // 原型 pdf-specs 四枚胶囊（v1.94：「按段落分页」改为「印刷级分页」——官方引擎走
-  // Chromium print 管线的 CSS Fragmentation，不再是自研块级贪心分页）
-  for (const chip of ['A4 竖版', '浅色纸面', '印刷级分页', '末页水印']) {
+  // Chromium print 管线的 CSS Fragmentation；v2.84 末页水印随开关 / 署名动态显示）
+  for (const chip of ['A4 竖版', '浅色纸面', '印刷级分页']) {
     assert.ok(dialog.includes(`this.SpecChip('${chip}')`), `缺少规格胶囊「${chip}」`);
   }
+  assert.match(dialog, /this\.SpecChip\(this\.watermarkSpecLabel\(\)\)/);
+  assert.match(dialog, /'末页水印：'/);
+  assert.match(dialog, /'无水印'/);
   // 原型 shareMeta：1 个 PDF + 文件名 + N 页
   assert.match(dialog, /'1 个 PDF'/);
   assert.match(dialog, /this\.pageUris\.length\.toString\(\) \+ ' 页'/);
@@ -99,8 +102,8 @@ test('源级：PDF 预览会话在 SharePdfPreviewFlow，弹窗控制器在 Shar
   const index = readRepoFile('entry/src/main/ets/components/ShareFlowPanel.ets');
   const flow = readRepoFile('entry/src/main/ets/model/SharePdfPreviewFlow.ets');
   // Panel：导入流程类与弹窗组件并持有实例 + struct 成员控制器
-  assert.match(index, /import \{ SharePdfPreviewFlow, SharePdfPreviewRequest \} from '\.\.\/model\/SharePdfPreviewFlow';/);
-  assert.match(index, /import \{ SharePdfPreviewDialog \} from '\.\/SharePdfPreviewDialog';/);
+  assert.match(index, /import \{ SharePdfGenerated, SharePdfPreviewFlow, SharePdfPreviewRequest \} from '\.\.\/model\/SharePdfPreviewFlow';/);
+  assert.match(index, /import \{ SharePdfPreviewDialog, SharePdfPreviewResult \} from '\.\/SharePdfPreviewDialog';/);
   assert.match(index, /private sharePdfPreviewFlow: SharePdfPreviewFlow = new SharePdfPreviewFlow\(\);/);
   // 官方约束：CustomDialogController 仅作为 @Component struct 成员、struct 内赋值才有效；
   // 普通类里 new 出来的 open() 静默不显示（XT2 真机 PDF 分享无响应根因，2026-11-18）

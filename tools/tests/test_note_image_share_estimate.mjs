@@ -12,18 +12,30 @@ const { transformSync } = require('esbuild');
 // esbuild transformSync + vm 执行（对齐 test_note_image_share_pagination.mjs 的 harness）。
 const source = readSourceFile(new URL(
   '../../entry/src/main/ets/model/NoteImageShareEstimate.ets', import.meta.url));
+const watermarkSource = readSourceFile(new URL(
+  '../../entry/src/main/ets/model/ShareWatermarkLogic.ets', import.meta.url));
+const watermarkModule = { exports: {} };
+vm.runInContext(transformSync(watermarkSource, { loader: 'ts', format: 'cjs' }).code, vm.createContext({
+  module: watermarkModule,
+  exports: watermarkModule.exports
+}));
 const code = transformSync(source, { loader: 'ts', format: 'cjs' }).code;
 const moduleObj = { exports: {} };
 const context = vm.createContext({
   module: moduleObj,
   exports: moduleObj.exports,
-  require: () => ({
-    // NoteImageShareService 桩：只提供拒绝线常量（与源文件一致）
-    NoteImageShareService: {
-      MAX_PIXEL_MAP_BYTES: 96 * 1024 * 1024,
-      MIN_IMAGE_WIDTH: 640
+  require: (id) => {
+    if (String(id).includes('ShareWatermarkLogic')) {
+      return watermarkModule.exports;
     }
-  })
+    // NoteImageShareService 桩：只提供拒绝线常量（与源文件一致）
+    return {
+      NoteImageShareService: {
+        MAX_PIXEL_MAP_BYTES: 96 * 1024 * 1024,
+        MIN_IMAGE_WIDTH: 640
+      }
+    };
+  }
 });
 vm.runInContext(code, context);
 const { NoteImageShareEstimate } = context.module.exports;

@@ -1,7 +1,15 @@
 import { LengthMetrics, UIUtils } from '@kit.ArkUI';
-import { FontSize, Radius, Size, Space, Weight } from '../common/Tokens';
+import { FontSize, Interaction, Radius, Size, Space, Weight } from '../common/Tokens';
 import { shareFailureMessage } from '../model/UserErrorMessages';
+import { ShareWatermarkLogic } from '../model/ShareWatermarkLogic';
 import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
+
+/** v2.84：PDF 按新的水印设置重新生成后的结果。 */
+export interface SharePdfPreviewResult {
+  pageUris: string[];
+  watermarkEnabled: boolean;
+  watermarkSignature: string;
+}
 
 /**
  * PDF 分页预览弹窗（v1.53 53.7，对齐 v2 原型 previewPdfShare）：
@@ -19,10 +27,120 @@ export struct SharePdfPreviewDialog {
   @Prop windowWidthVp: number = 0;
   @Prop windowHeightVp: number = 0;
   @Prop singleScreen: boolean = false;
+  @Prop initialWatermarkEnabled: boolean = true;
+  @Prop initialWatermarkSignature: string = '';
   onConfirm: () => Promise<void> = async (): Promise<void> => {};
+  /** v2.84：水印设置变化后按新状态重新生成 PDF 预览。 */
+  onGenerate: (enabled: boolean, signature: string) => Promise<SharePdfPreviewResult> =
+    async (_enabled: boolean, _signature: string): Promise<SharePdfPreviewResult> => {
+      throw new Error('PDF 预览生成未连接');
+    };
   onCancel: () => void = () => {};
   @State sharing: boolean = false;
+  @State preparing: boolean = false;
+  @State selectedWatermarkEnabled: boolean = true;
+  @State selectedWatermarkSignature: string = '';
+  @State appliedWatermarkEnabled: boolean = true;
+  @State appliedWatermarkSignature: string = '';
+  @State watermarkLimitHit: boolean = false;
   @State errorMessage: string = '';
+  private regeneratePending: boolean = false;
+  private signatureTimer: number = -1;
+  private signatureController: TextInputController = new TextInputController();
+
+  aboutToAppear(): void {
+    this.selectedWatermarkEnabled = this.initialWatermarkEnabled;
+    this.selectedWatermarkSignature = this.initialWatermarkSignature;
+    this.appliedWatermarkEnabled = this.initialWatermarkEnabled;
+    this.appliedWatermarkSignature = this.initialWatermarkSignature;
+  }
+
+  aboutToDisappear(): void {
+    if (this.signatureTimer >= 0) {
+      clearTimeout(this.signatureTimer);
+      this.signatureTimer = -1;
+    }
+  }
+
+  private selectWatermarkEnabled(enabled: boolean): void {
+    if (this.selectedWatermarkEnabled === enabled) {
+      return;
+    }
+    this.selectedWatermarkEnabled = enabled;
+    this.scheduleWatermarkRegenerate();
+  }
+
+  private onSignatureInput(value: string): void {
+    this.watermarkLimitHit = ShareWatermarkLogic.isSignatureInputLimited(value);
+    const clamped: string = ShareWatermarkLogic.clampSignatureInput(value);
+    if (clamped !== value) {
+      const range: TextRange = { start: 0, end: value.length };
+      this.signatureController.deleteText(range);
+      if (clamped.length > 0) {
+        this.signatureController.addText(clamped);
+      }
+    }
+    if (clamped !== this.selectedWatermarkSignature) {
+      this.selectedWatermarkSignature = clamped;
+    }
+    if (this.signatureTimer >= 0) {
+      clearTimeout(this.signatureTimer);
+    }
+    this.signatureTimer = setTimeout((): void => {
+      this.signatureTimer = -1;
+      this.scheduleWatermarkRegenerate();
+    }, 350);
+  }
+
+  private scheduleWatermarkRegenerate(): void {
+    if (this.sharing) {
+      return;
+    }
+    if (this.preparing) {
+      this.regeneratePending = true;
+      return;
+    }
+    void this.generatePreview();
+  }
+
+  private watermarkNoteText(): string {
+    return this.watermarkLimitHit ? '最多 20 个字 · 长图与 PDF 共用' : '长图与 PDF 共用';
+  }
+
+  private watermarkSpecLabel(): string {
+    if (!this.appliedWatermarkEnabled) {
+      return '无水印';
+    }
+    return '末页水印：' + ShareWatermarkLogic.footerText(true, this.appliedWatermarkSignature);
+  }
+
+  private async generatePreview(): Promise<void> {
+    if (this.sharing) {
+      return;
+    }
+    if (this.preparing) {
+      this.regeneratePending = true;
+      return;
+    }
+    this.preparing = true;
+    this.errorMessage = '';
+    const enabled: boolean = this.selectedWatermarkEnabled;
+    const signature: string = this.selectedWatermarkSignature;
+    try {
+      const result: SharePdfPreviewResult = await this.onGenerate(enabled, signature);
+      this.pageUris = result.pageUris;
+      this.appliedWatermarkEnabled = result.watermarkEnabled;
+      this.appliedWatermarkSignature = result.watermarkSignature;
+    } catch (error) {
+      this.errorMessage = shareFailureMessage(error, 'file_prepare');
+    } finally {
+      this.preparing = false;
+      if (this.regeneratePending && !this.sharing) {
+        this.regeneratePending = false;
+        void this.generatePreview();
+      }
+    }
+  }
 
   private back(): void {
     this.controller?.close();
@@ -78,16 +196,65 @@ export struct SharePdfPreviewDialog {
   }
 
   @Builder
+  WatermarkGroup() {
+    Column({ space: Space.s1 }) {
+      Row({ space: Space.s2 }) {
+        Text('水印')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+          .width(Space.s10)
+        Row({ space: Space.s2 }) {
+          Toggle({ type: ToggleType.Switch, isOn: this.selectedWatermarkEnabled })
+            .accessibilityText('显示水印')
+            .onChange((isOn: boolean): void => {
+              this.selectWatermarkEnabled(isOn);
+            })
+          TextInput({ text: this.selectedWatermarkSignature, controller: this.signatureController,
+            placeholder: '署名（可选）' })
+            .layoutWeight(1)
+            .height(Space.s10)
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_tertiary'))
+            .backgroundColor($r('app.color.bg_secondary'))
+            .borderRadius(Radius.control)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .enabled(this.selectedWatermarkEnabled)
+            .opacity(this.selectedWatermarkEnabled ? 1 : Interaction.disabledOpacity)
+            .accessibilityText('水印署名（可选）')
+            .onChange((value: string): void => {
+              this.onSignatureInput(value);
+            })
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(this.watermarkNoteText())
+        .fontSize(FontSize.caption)
+        .fontColor(this.watermarkLimitHit ? $r('app.color.danger') : $r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Space.s10 + Space.s2 })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   DialogContent() {
     Column({ space: Space.s2 }) {
-      Row({ space: Space.s1 }) {
+      this.WatermarkGroup()
+
+      Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(Space.s1), cross: LengthMetrics.vp(Space.s1) } }) {
         this.SpecChip('A4 竖版')
         this.SpecChip('浅色纸面')
         // v1.94：官方引擎（ArkWeb createPdf）下分页由 Chromium print 管线按
         // CSS Fragmentation 规则实现（行级断页 / orphans / widows / break-inside），
         // 不再是旧的自研「按段落分页」。
         this.SpecChip('印刷级分页')
-        this.SpecChip('末页水印')
+        this.SpecChip(this.watermarkSpecLabel())
       }
       .width('100%')
 
@@ -147,9 +314,10 @@ export struct SharePdfPreviewDialog {
           this.back();
         }, true)
       UtilityDialogAction(
-        UIUtils.makeBinding<string>(() => this.sharing ? '正在生成…' : '分享 PDF'),
+        UIUtils.makeBinding<string>(() =>
+          this.sharing || this.preparing ? '正在生成…' : '分享 PDF'),
         'primary', this.singleScreen,
-        UIUtils.makeBinding<boolean>(() => !this.sharing),
+        UIUtils.makeBinding<boolean>(() => !this.sharing && !this.preparing),
         (): void => {
           void this.share();
         }, true)

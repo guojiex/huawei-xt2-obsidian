@@ -98,6 +98,7 @@ const html = `<!doctype html>
   #content .share-watermark {
     margin-top: var(--s8); padding-top: var(--s3); border-top: var(--stroke) solid var(--line);
     color: var(--muted); font-size: var(--caption); line-height: var(--leading); text-align: right;
+    overflow-wrap: anywhere;
   }
   .preview-source-block { display: contents; }
   /* display:contents 的元素无法被聚焦（无盒模型可命中），可编辑宿主必须恢复盒子；
@@ -428,7 +429,7 @@ const html = `<!doctype html>
       position: static !important; display: block !important;
       right: auto; bottom: auto; margin: var(--s8) 0 0; padding: var(--s3) 0 0;
       border-top: var(--stroke) solid var(--line);
-      background: transparent; border-radius: 0;
+      background: transparent; border-radius: 0; text-align: right; overflow-wrap: anywhere;
       break-inside: avoid; page-break-inside: avoid;
     }
   }

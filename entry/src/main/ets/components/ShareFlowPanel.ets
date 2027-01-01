@@ -20,7 +20,7 @@ import { PreviewBridge, PreviewCaptureResult, PreviewWebView } from './PreviewWe
 import { ShareFormatOption, ShareNoteDialog, ShareScopeOption } from './ShareNoteDialog';
 import { ShareImagePreviewDialog, ShareImagePreviewImage } from './ShareImagePreviewDialog';
 import { ShareFilePreviewDialog } from './ShareFilePreviewDialog';
-import { SharePdfPreviewDialog } from './SharePdfPreviewDialog';
+import { SharePdfPreviewDialog, SharePdfPreviewResult } from './SharePdfPreviewDialog';
 import { ShareTextPreviewDialog } from './ShareTextPreviewDialog';
 import { SaveShareDialog } from './SaveShareDialog';
 import { FocusRequest } from '../common/FocusRequest';
@@ -28,7 +28,7 @@ import { isShareSheetLayout } from '../common/LayoutPredicate';
 import { noteDisplayName } from '../common/NoteDisplayName';
 import { shareFailureMessage } from '../model/UserErrorMessages';
 import { ShareIngestDraft, ShareIngestPayload, ShareIngestService } from '../model/ShareIngestService';
-import { SharePdfPreviewFlow, SharePdfPreviewRequest } from '../model/SharePdfPreviewFlow';
+import { SharePdfGenerated, SharePdfPreviewFlow, SharePdfPreviewRequest } from '../model/SharePdfPreviewFlow';
 import { NoteShareService, PreparedNoteShare } from '../model/NoteShareService';
 import { NoteImageShareGeometry, NoteImageShareService } from '../model/NoteImageShareService';
 import { NoteImageShareEstimate } from '../model/NoteImageShareEstimate';
@@ -122,6 +122,9 @@ export struct ShareFlowPanel {
    * 普通类里 new 出来的 open() 静默不显示——XT2 真机 PDF 分享无响应根因（2026-11-18）。 */
   private sharePdfPreviewCtl: CustomDialogController | null = null;
   private shareImagePreferenceStore: ShareImagePreferenceStore | null = null;
+  /** v2.84：长图与 PDF 共用的水印状态（偏好真源在 ShareImagePreferenceStore）。 */
+  private shareWatermarkEnabled: boolean = true;
+  private shareWatermarkSignature: string = '';
   private shareCaptureBridge: PreviewBridge = new PreviewBridge();
   private readonly shareCaptureComponentId: string = 'note-image-share-capture';
   private shareCaptureReadyResolver: (() => void) | null = null;
@@ -163,6 +166,10 @@ export struct ShareFlowPanel {
     this.ensureShareImagePreferenceStore();
     this.shareCaptureTheme = (this.shareImagePreferenceStore as ShareImagePreferenceStore).loadTheme();
     this.shareCaptureWidthId = (this.shareImagePreferenceStore as ShareImagePreferenceStore).loadWidth();
+    this.shareWatermarkEnabled =
+      (this.shareImagePreferenceStore as ShareImagePreferenceStore).loadWatermarkEnabled();
+    this.shareWatermarkSignature =
+      (this.shareImagePreferenceStore as ShareImagePreferenceStore).loadWatermarkSignature();
     // v1.56 56.4：冷启动分享——EntryAbility 的载荷可能早于页面挂载就已写进 AppStorage
     //（@Watch 不触发），这里兜底消费一次（原 Index aboutToAppear 的兜底随拆分迁入；
     // 子组件挂载先于任何用户交互，语义不变）。
@@ -716,7 +723,8 @@ export struct ShareFlowPanel {
       const ready: Promise<void> = this.waitForShareCaptureReady();
       await ready;
       await bridge.requestShareCaptureMetrics();
-      const initial: PreviewCaptureResult = await bridge.appendShareWatermark();
+      const initial: PreviewCaptureResult = await bridge.appendShareWatermark(
+        this.shareWatermarkEnabled, this.shareWatermarkSignature);
       const captureTops: number[] = NoteImageShareService.pageTops(initial.scrollHeight, initial.viewportHeight);
       const prepared: PreviewCaptureResult = await bridge.prepareShareCapturePages(captureTops.length);
       // 临时调试：53.8 长图分页度量诊断（定位「长图分段尺寸不足」真因后移除）
@@ -878,6 +886,17 @@ export struct ShareFlowPanel {
    */
   private async prepareNotePdfShare(vaultId: string, notePath: string,
     itemName: string): Promise<void> {
+    const generated: SharePdfGenerated = await this.generateNotePdf(vaultId, notePath, itemName,
+      this.shareWatermarkEnabled, this.shareWatermarkSignature);
+    const sessionId: string = generated.sessionId;
+    const previewImages: string[] = generated.previewImages;
+    const pdfPath: string = generated.pdfPath;
+    this.openSharePdfPreview(itemName, notePath, sessionId, previewImages, pdfPath, vaultId);
+  }
+
+  /** v2.84：按给定水印状态生成 PDF 预览（会话、缩略图、产物路径），失败清理自身临时目录。 */
+  private async generateNotePdf(vaultId: string, notePath: string, itemName: string,
+    watermarkEnabled: boolean, watermarkSignature: string): Promise<SharePdfGenerated> {
     const registry: VaultRegistry = VaultRegistry.get();
     if (!NotePdfEngineService.isSupported()) {
       throw new Error('此设备不支持 PDF 导出');
@@ -903,8 +922,8 @@ export struct ShareFlowPanel {
         throw new Error('分享预览未就绪，请重试');
       }
       // 水印：print 媒体下由 web 侧 CSS 改为整篇末尾的静态页脚
-      // （web/mdpreview/build.mjs 的 @media print 块）；此处只需把流内水印插入文档。
-      await bridge.appendShareWatermark();
+      // （web/mdpreview/build.mjs 的 @media print 块）；此处按水印开关与署名插入 / 清除流内水印。
+      await bridge.appendShareWatermark(watermarkEnabled, watermarkSignature);
       sessionId = NoteImageShareService.createSession(registry);
       const sessionDir: string = registry.sharePath(sessionId);
       const pdfPath: string = sessionDir + '/note.pdf';
@@ -931,7 +950,10 @@ export struct ShareFlowPanel {
       this.shareCaptureActive = false;
       this.shareCapturePdfMode = false;
       this.shareCaptureController = null;
-      this.openSharePdfPreview(itemName, notePath, sessionId, previewImages, pdfPath, vaultId);
+      const result: SharePdfGenerated = {
+        sessionId: sessionId, previewImages: previewImages, pdfPath: pdfPath
+      };
+      return result;
     } catch (error) {
       this.shareCaptureActive = false;
       this.shareCapturePdfMode = false;
@@ -1002,6 +1024,39 @@ export struct ShareFlowPanel {
         windowWidthVp: request.windowWidthVp,
         windowHeightVp: request.windowHeightVp,
         singleScreen: request.singleScreen,
+        initialWatermarkEnabled: this.shareWatermarkEnabled,
+        initialWatermarkSignature: this.shareWatermarkSignature,
+        onGenerate: async (enabled: boolean, signature: string): Promise<SharePdfPreviewResult> => {
+          const generated: SharePdfGenerated = await this.generateNotePdf(vaultId, notePath, itemName,
+            enabled, signature);
+          this.sharePdfPreviewFlow.cleanup();
+          const nextRequest: SharePdfPreviewRequest = new SharePdfPreviewRequest();
+          nextRequest.itemName = itemName;
+          nextRequest.fileName = this.pdfFileNameOf(itemName);
+          nextRequest.sessionId = generated.sessionId;
+          nextRequest.previewImages = generated.previewImages;
+          nextRequest.pdfPath = generated.pdfPath;
+          nextRequest.windowWidthVp = this.windowWidthVp;
+          nextRequest.windowHeightVp = this.windowHeightVp;
+          nextRequest.singleScreen = request.singleScreen;
+          const nextPageUris: string[] = this.sharePdfPreviewFlow.openSession(nextRequest);
+          this.shareWatermarkEnabled = enabled;
+          this.shareWatermarkSignature = signature;
+          this.ensureShareImagePreferenceStore();
+          if (!(this.shareImagePreferenceStore as ShareImagePreferenceStore).saveWatermarkEnabled(enabled)) {
+            promptAction.showToast({ message: '本次水印设置已应用，但未能保存分享偏好' });
+          }
+          if (!(this.shareImagePreferenceStore as ShareImagePreferenceStore).saveWatermarkSignature(
+            signature)) {
+            promptAction.showToast({ message: '本次水印设置已应用，但未能保存分享偏好' });
+          }
+          const result: SharePdfPreviewResult = {
+            pageUris: nextPageUris,
+            watermarkEnabled: enabled,
+            watermarkSignature: signature
+          };
+          return result;
+        },
         onConfirm: async (): Promise<void> => {
           const pdfPath: string = await this.sharePdfPreviewFlow.composePdf();
           this.sharePdfPreviewCtl?.close();
@@ -1036,7 +1091,13 @@ export struct ShareFlowPanel {
         paneWidthVp: resolvedPaneWidthVp,
         initialWidthId: this.shareCaptureWidthId,
         initialTheme: this.shareCaptureTheme,
+        initialWatermarkEnabled: this.shareWatermarkEnabled,
+        initialWatermarkSignature: this.shareWatermarkSignature,
         initialError: initialError,
+        onWatermarkChange: (enabled: boolean, signature: string): void => {
+          this.shareWatermarkEnabled = enabled;
+          this.shareWatermarkSignature = signature;
+        },
         onConfirm: (): Promise<void> => {
           const image: ShareImagePreviewImage = this.shareImagePreviewImage;
           const title: string = this.shareImagePreviewTitle;
@@ -1055,6 +1116,14 @@ export struct ShareFlowPanel {
           }
           if (!(this.shareImagePreferenceStore as ShareImagePreferenceStore).saveWidth(widthId)) {
             promptAction.showToast({ message: '本次宽度已应用，但未能保存长图偏好' });
+          }
+          if (!(this.shareImagePreferenceStore as ShareImagePreferenceStore).saveWatermarkEnabled(
+            this.shareWatermarkEnabled)) {
+            promptAction.showToast({ message: '本次水印设置已应用，但未能保存分享偏好' });
+          }
+          if (!(this.shareImagePreferenceStore as ShareImagePreferenceStore).saveWatermarkSignature(
+            this.shareWatermarkSignature)) {
+            promptAction.showToast({ message: '本次水印设置已应用，但未能保存分享偏好' });
           }
           return preview;
         },
@@ -1134,7 +1203,8 @@ export struct ShareFlowPanel {
         this.activeSharePaneWidthVp());
       try {
         const noteMarkdown: string = await this.noteMarkdownForShare(vault.id, notePath);
-        hideImageOption = NoteImageShareEstimate.exceedsLongImageLimit(noteMarkdown, captureWidthVp);
+        hideImageOption = NoteImageShareEstimate.exceedsLongImageLimit(noteMarkdown, captureWidthVp,
+          this.shareWatermarkEnabled, this.shareWatermarkSignature);
         // 同一份正文快照同时驱动长图估算与文件行预判，不二次读取。
         if (NoteShareService.hasLocalImageRefs(noteMarkdown)) {
           fileOptionLabel = 'ZIP 压缩包';
@@ -1160,7 +1230,7 @@ export struct ShareFlowPanel {
     if (!hideImageOption) {
       noteOptions.push({
         value: 'image', label: '长图',
-        detail: '整篇笔记合成一张带水印的图片。', icon: 'image'
+        detail: '整篇笔记生成一张图片。', icon: 'image'
       });
     }
     if (NotePdfEngineService.isSupported()) {

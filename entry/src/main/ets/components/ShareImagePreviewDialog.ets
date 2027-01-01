@@ -1,6 +1,7 @@
 import { UIUtils } from '@kit.ArkUI';
-import { FontSize, Radius, Size, Space, Weight } from '../common/Tokens';
+import { FontSize, Interaction, Radius, Size, Space, Weight } from '../common/Tokens';
 import { shareFailureMessage } from '../model/UserErrorMessages';
+import { ShareWatermarkLogic } from '../model/ShareWatermarkLogic';
 import { ShareImageWidthOption, ShareImageWidthPresets } from './ShareImageSettingsDialog';
 import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
 
@@ -25,6 +26,8 @@ export struct ShareImagePreviewDialog {
   @Prop paneWidthVp: number = 0;
   @Prop initialWidthId: string = 'phone';
   @Prop initialTheme: string = 'light';
+  @Prop initialWatermarkEnabled: boolean = true;
+  @Prop initialWatermarkSignature: string = '';
   @Prop initialError: string = '';
   @Prop image: ShareImagePreviewImage = { uri: '', aspectRatio: 1, width: 0, height: 0, theme: 'light', scaled: false, widthId: 'phone' };
   onConfirm: () => Promise<void> = async (): Promise<void> => {};
@@ -32,6 +35,9 @@ export struct ShareImagePreviewDialog {
     async (_widthId: string, _theme: string): Promise<ShareImagePreviewImage> => {
       throw new Error('长图预览生成未连接');
     };
+  /** v2.84：水印设置变更后同步给父组件（在重新生成前调用，父组件按最新状态生成并落盘偏好）。 */
+  onWatermarkChange: (enabled: boolean, signature: string) => void =
+    (_enabled: boolean, _signature: string): void => {};
   onCancel: () => void = () => {};
   @State sharing: boolean = false;
   @State preparing: boolean = false;
@@ -40,18 +46,39 @@ export struct ShareImagePreviewDialog {
   };
   @State selectedWidthId: string = 'phone';
   @State selectedTheme: string = 'light';
+  @State selectedWatermarkEnabled: boolean = true;
+  @State selectedWatermarkSignature: string = '';
+  @State appliedWatermarkEnabled: boolean = true;
+  @State appliedWatermarkSignature: string = '';
+  @State watermarkLimitHit: boolean = false;
   @State settingsChanged: boolean = false;
   @State errorMessage: string = '';
+  private regeneratePending: boolean = false;
+  private signatureTimer: number = -1;
+  private signatureController: TextInputController = new TextInputController();
 
   aboutToAppear(): void {
     this.previewImage = this.image;
     this.errorMessage = this.initialError;
     this.selectedWidthId = this.initialWidthId;
     this.selectedTheme = this.initialTheme === 'dark' ? 'dark' : 'light';
+    this.selectedWatermarkEnabled = this.initialWatermarkEnabled;
+    this.selectedWatermarkSignature = this.initialWatermarkSignature;
+    this.appliedWatermarkEnabled = this.initialWatermarkEnabled;
+    this.appliedWatermarkSignature = this.initialWatermarkSignature;
     this.settingsChanged = this.previewImage.uri.length === 0 ||
-      this.selectedWidthId !== this.previewImage.widthId || this.selectedTheme !== this.previewImage.theme;
+      this.selectedWidthId !== this.previewImage.widthId || this.selectedTheme !== this.previewImage.theme ||
+      this.selectedWatermarkEnabled !== this.appliedWatermarkEnabled ||
+      this.selectedWatermarkSignature !== this.appliedWatermarkSignature;
     if (this.previewImage.uri.length === 0 && this.errorMessage.length === 0) {
       void this.generatePreview();
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.signatureTimer >= 0) {
+      clearTimeout(this.signatureTimer);
+      this.signatureTimer = -1;
     }
   }
 
@@ -77,15 +104,59 @@ export struct ShareImagePreviewDialog {
     }
   }
 
+  private selectWatermarkEnabled(enabled: boolean): void {
+    if (this.selectedWatermarkEnabled === enabled) {
+      return;
+    }
+    this.selectedWatermarkEnabled = enabled;
+    this.refreshSettingsChanged();
+    this.regenerateAfterSettingChange();
+  }
+
+  private onSignatureInput(value: string): void {
+    const limited: boolean = ShareWatermarkLogic.isSignatureInputLimited(value);
+    this.watermarkLimitHit = limited;
+    const clamped: string = ShareWatermarkLogic.clampSignatureInput(value);
+    if (clamped !== value) {
+      const range: TextRange = { start: 0, end: value.length };
+      this.signatureController.deleteText(range);
+      if (clamped.length > 0) {
+        this.signatureController.addText(clamped);
+      }
+    }
+    if (clamped !== this.selectedWatermarkSignature) {
+      this.selectedWatermarkSignature = clamped;
+    }
+    this.refreshSettingsChanged();
+    if (this.signatureTimer >= 0) {
+      clearTimeout(this.signatureTimer);
+    }
+    this.signatureTimer = setTimeout((): void => {
+      this.signatureTimer = -1;
+      this.regenerateAfterSettingChange();
+    }, 350);
+  }
+
+  private watermarkNoteText(): string {
+    return this.watermarkLimitHit ? '最多 20 个字 · 长图与 PDF 共用' : '长图与 PDF 共用';
+  }
+
   private refreshSettingsChanged(): void {
     this.settingsChanged = this.previewImage.uri.length === 0 ||
-      this.selectedWidthId !== this.previewImage.widthId || this.selectedTheme !== this.previewImage.theme;
+      this.selectedWidthId !== this.previewImage.widthId || this.selectedTheme !== this.previewImage.theme ||
+      this.selectedWatermarkEnabled !== this.appliedWatermarkEnabled ||
+      this.selectedWatermarkSignature !== this.appliedWatermarkSignature;
   }
 
   private regenerateAfterSettingChange(): void {
-    if (this.previewImage.uri.length > 0 || this.errorMessage.length > 0) {
-      void this.generatePreview();
+    if (this.sharing) {
+      return;
     }
+    if (this.preparing) {
+      this.regeneratePending = true;
+      return;
+    }
+    void this.generatePreview();
   }
 
   private widthSummary(): string {
@@ -100,21 +171,34 @@ export struct ShareImagePreviewDialog {
   }
 
   private async generatePreview(): Promise<void> {
-    if (this.sharing || this.preparing) {
+    if (this.sharing) {
+      return;
+    }
+    if (this.preparing) {
+      this.regeneratePending = true;
       return;
     }
     this.preparing = true;
     this.errorMessage = '';
     const widthId: string = this.selectedWidthId;
     const theme: string = this.selectedTheme;
+    const watermarkEnabled: boolean = this.selectedWatermarkEnabled;
+    const watermarkSignature: string = this.selectedWatermarkSignature;
     this.previewImage = {
       uri: '', aspectRatio: 1, width: 0, height: 0, theme: theme, scaled: false, widthId: widthId
     };
     this.settingsChanged = true;
     try {
+      if (typeof this.onWatermarkChange === 'function') {
+        this.onWatermarkChange(watermarkEnabled, watermarkSignature);
+      }
       this.previewImage = await this.onGenerate(widthId, theme);
+      this.appliedWatermarkEnabled = watermarkEnabled;
+      this.appliedWatermarkSignature = watermarkSignature;
       this.settingsChanged = this.selectedWidthId !== this.previewImage.widthId ||
-        this.selectedTheme !== this.previewImage.theme;
+        this.selectedTheme !== this.previewImage.theme ||
+        this.selectedWatermarkEnabled !== this.appliedWatermarkEnabled ||
+        this.selectedWatermarkSignature !== this.appliedWatermarkSignature;
     } catch (error) {
       const err = error as Error;
       if (err.message !== '分享图片生成已取消') {
@@ -122,6 +206,10 @@ export struct ShareImagePreviewDialog {
       }
     } finally {
       this.preparing = false;
+      if (this.regeneratePending && !this.sharing) {
+        this.regeneratePending = false;
+        void this.generatePreview();
+      }
     }
   }
 
@@ -175,6 +263,53 @@ export struct ShareImagePreviewDialog {
   }
 
   @Builder
+  WatermarkGroup() {
+    Column({ space: Space.s1 }) {
+      Row({ space: Space.s2 }) {
+        Text('水印')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_secondary'))
+          .width(Space.s10)
+        Row({ space: Space.s2 }) {
+          Toggle({ type: ToggleType.Switch, isOn: this.selectedWatermarkEnabled })
+            .accessibilityText('显示水印')
+            .onChange((isOn: boolean): void => {
+              this.selectWatermarkEnabled(isOn);
+            })
+          TextInput({ text: this.selectedWatermarkSignature, controller: this.signatureController,
+            placeholder: '署名（可选）' })
+            .layoutWeight(1)
+            .height(Space.s10)
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.text_primary'))
+            .placeholderColor($r('app.color.text_tertiary'))
+            .backgroundColor($r('app.color.bg_secondary'))
+            .borderRadius(Radius.control)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .enabled(this.selectedWatermarkEnabled)
+            .opacity(this.selectedWatermarkEnabled ? 1 : Interaction.disabledOpacity)
+            .accessibilityText('水印署名（可选）')
+            .onChange((value: string): void => {
+              this.onSignatureInput(value);
+            })
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text(this.watermarkNoteText())
+        .fontSize(FontSize.caption)
+        .fontColor(this.watermarkLimitHit ? $r('app.color.danger') : $r('app.color.text_tertiary'))
+        .width('100%')
+        .padding({ left: Space.s10 + Space.s2 })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   DialogContent() {
     Column({ space: Space.s2 }) {
       Row({ space: Space.s2 }) {
@@ -211,6 +346,8 @@ export struct ShareImagePreviewDialog {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+
+      this.WatermarkGroup()
 
       if (this.previewImage.uri.length > 0) {
         Column({ space: Space.s1 }) {

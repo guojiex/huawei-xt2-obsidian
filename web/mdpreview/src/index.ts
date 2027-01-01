@@ -147,7 +147,7 @@ interface MdPreviewApi {
   completeCodeBlockEdit(id: number, applied: boolean): void
   copyCodeBlock(from: number, to: number): void
   requestShareCaptureMetrics(id: number): void
-  appendShareWatermark(id: number): void
+  appendShareWatermark(id: number, settingsJson: string): void
   prepareShareCapturePages(id: number, pageCount: number): void
   setShareCaptureScrollTop(id: number, top: number): void
   /** v2.15 图片 AI 工具箱回呼：OCR / 超分结果与保存结果（ArkTS → Web，requestId 配对）。 */
@@ -4002,9 +4002,23 @@ const api: MdPreviewApi = {
     }
   },
 
-  async appendShareWatermark(id: number): Promise<void> {
+  async appendShareWatermark(id: number, settingsJson?: string): Promise<void> {
     try {
-      appendShareWatermark(document.getElementById('content') as HTMLElement, document)
+      let enabled = true
+      let signature = ''
+      if (typeof settingsJson === 'string' && settingsJson.length > 0) {
+        try {
+          const parsed = JSON.parse(settingsJson) as { enabled?: unknown; signature?: unknown }
+          if (parsed && typeof parsed === 'object') {
+            enabled = parsed.enabled !== false
+            signature = typeof parsed.signature === 'string' ? parsed.signature : ''
+          }
+        } catch (parseError) {
+          // 非法设置串按默认「开启、无署名」处理
+        }
+      }
+      appendShareWatermark(document.getElementById('content') as HTMLElement, document,
+        { enabled, signature })
       await nextRenderedFrame()
       sendShareCaptureResult(id)
     } catch (error) {

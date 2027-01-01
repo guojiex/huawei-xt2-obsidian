@@ -14,8 +14,11 @@ assert.ok(classStart >= 0, 'could not find ShareImagePreferenceStore');
 const classSource = source.slice(classStart)
   .replace('export class ShareImagePreferenceStore extends BasePreferenceStore {',
     'class ShareImagePreferenceStore extends BasePreferenceStore {');
+const watermarkSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/ShareWatermarkLogic.ets', import.meta.url))
+  .replace(/^export /gm, '');
 const code = transformSync(
-  `${basePreferenceStoreSource}\n${classSource}\nmodule.exports = ShareImagePreferenceStore;`, {
+  `${watermarkSource}\n${basePreferenceStoreSource}\n${classSource}\nmodule.exports = ShareImagePreferenceStore;`, {
     loader: 'ts',
     format: 'cjs'
   }).code;

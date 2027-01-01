@@ -940,8 +940,8 @@ class PreviewImpl {
     this.enqueue(`window.__mdpreview.requestShareCaptureMetrics(${id})`);
   }
 
-  appendShareWatermark(id: number): void {
-    this.enqueue(`window.__mdpreview.appendShareWatermark(${id})`);
+  appendShareWatermark(id: number, settingsJson: string): void {
+    this.enqueue(`window.__mdpreview.appendShareWatermark(${id},${JSON.stringify(settingsJson)})`);
   }
 
   setShareCaptureScrollTop(id: number, top: number): void {
@@ -1476,9 +1476,11 @@ export class PreviewBridge {
     });
   }
 
-  appendShareWatermark(): Promise<PreviewCaptureResult> {
+  appendShareWatermark(enabled: boolean, signature: string): Promise<PreviewCaptureResult> {
     return this.requestCapture((id: number): void => {
-      this.impl?.appendShareWatermark(id);
+      const settingsJson: string = '{"enabled":' + (enabled ? 'true' : 'false') +
+        ',"signature":' + JSON.stringify(signature) + '}';
+      this.impl?.appendShareWatermark(id, settingsJson);
     });
   }
 

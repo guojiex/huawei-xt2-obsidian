@@ -1,4 +1,5 @@
 import { NoteImageShareService } from './NoteImageShareService';
+import { ShareWatermarkLogic } from './ShareWatermarkLogic';
 
 /**
  * v1.96：分享格式列表阶段的长图超限预估（用户拍板 B 方案：按内容估算隐藏入口，接受误伤）。
@@ -63,8 +64,8 @@ export class NoteImageShareEstimate {
   static readonly HR_TOP_VP: number = 32;
   static readonly HR_HEIGHT_VP: number = 1;
   static readonly HR_BOTTOM_VP: number = 32;
-  /** 分享水印（.share-watermark margin-top --s8 + padding-top --s3 + 1px 边线 + caption 行高）。 */
-  static readonly WATERMARK_VP: number = 32 + 12 + 1 + 12 * 1.85;
+  /** 分享水印单行基线（v2.84 起按开关 / 署名换行状态估算，见 watermarkHeightVp）。 */
+  static readonly WATERMARK_VP: number = ShareWatermarkLogic.BASE_HEIGHT_VP;
 
   /** 长图高度拒绝线（vp）：与 longImageGeometry「缩放后宽 < MIN_IMAGE_WIDTH」等价。 */
   static maxHeightVp(captureWidthVp: number): number {
@@ -73,13 +74,19 @@ export class NoteImageShareEstimate {
     return ratio * captureWidthVp;
   }
 
+  /** v2.84：按水印开关与署名（换行）估算页脚高度，关闭时为 0。 */
+  static watermarkHeightVp(enabled: boolean, signature: string, captureWidthVp: number): number {
+    return ShareWatermarkLogic.estimateWatermarkHeightVp(enabled, signature, captureWidthVp);
+  }
+
   /** 预估超限则隐藏「长图」行；空笔记 / 无效宽度一律不隐藏（fail-open）。 */
-  static exceedsLongImageLimit(markdown: string, captureWidthVp: number): boolean {
+  static exceedsLongImageLimit(markdown: string, captureWidthVp: number,
+    watermarkEnabled: boolean = true, watermarkSignature: string = ''): boolean {
     if (captureWidthVp <= 0 || markdown.length === 0) {
       return false;
     }
     return NoteImageShareEstimate.estimateHeightVp(markdown, captureWidthVp) +
-      NoteImageShareEstimate.WATERMARK_VP >
+      NoteImageShareEstimate.watermarkHeightVp(watermarkEnabled, watermarkSignature, captureWidthVp) >
       NoteImageShareEstimate.maxHeightVp(captureWidthVp);
   }
 

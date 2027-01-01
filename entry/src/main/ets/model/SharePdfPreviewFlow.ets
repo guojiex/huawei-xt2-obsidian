@@ -6,6 +6,13 @@ import { VaultRegistry } from './VaultRegistry';
 const DOMAIN: number = 0x0000;
 const TAG: string = 'SharePdfPreviewFlow';
 
+/** v2.84：PDF 预览生成结果（水印设置变化后重新生成时复用）。 */
+export interface SharePdfGenerated {
+  sessionId: string;
+  previewImages: string[];
+  pdfPath: string;
+}
+
 /** PDF 分页预览请求：会话数据 + 弹窗布局参数 + 确认 / 取消回调（53.7 / 53.12）。 */
 export class SharePdfPreviewRequest {
   itemName: string = '';
