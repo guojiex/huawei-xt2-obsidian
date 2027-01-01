@@ -24,6 +24,9 @@ import {
   HeadingFoldRange, headingFoldKey, headingIndicesCoveringLine,
   parseHeadingFoldRanges, toggleHeadingFoldIndex
 } from '../model/HeadingFoldLogic';
+import {
+  readingCoverKey, toggleReadingCoverRevealed
+} from '../model/ReadingCoverLogic';
 
 export interface PreviewCaptureResult {
   scrollHeight: number;
@@ -527,6 +530,8 @@ class PreviewNativeProxy {
     (_mime: string, _fileName: string, _dataB64: string) => {};
   /** v2.113：Web 标题折叠开关上报标题序号。 */
   headingFoldToggleHandler: (index: number) => void = (_index: number) => {};
+  /** v2.114：Web 遮挡内容点按 / 键盘上报目标序号。 */
+  readingCoverToggleHandler: (index: number) => void = (_index: number) => {};
 
   readAsset(relB64: string): string {
     return this.readAssetHandler(relB64);
@@ -712,6 +717,14 @@ class PreviewNativeProxy {
     this.headingFoldToggleHandler(index);
   }
 
+  /** v2.114：Web 遮挡单处揭开 / 再遮住；非法序号忽略。 */
+  onReadingCoverToggle(index: number): void {
+    if (!Number.isInteger(index) || index < 0) {
+      return;
+    }
+    this.readingCoverToggleHandler(index);
+  }
+
   onPasteImage(mimeB64: string, fileNameB64: string, dataB64: string): void {
     try {
       this.pasteImageHandler(BridgeCodec.decode(mimeB64), BridgeCodec.decode(fileNameB64), dataB64);
@@ -762,6 +775,10 @@ class PreviewImpl {
 
   setHeadingFolds(indices: number[]): void {
     this.enqueue(`window.__mdpreview.setHeadingFolds(${JSON.stringify(indices)})`);
+  }
+
+  setReadingCover(enabled: boolean, revealedIndices: number[]): void {
+    this.enqueue(`window.__mdpreview.setReadingCover(${enabled},${JSON.stringify(revealedIndices)})`);
   }
 
   setEditable(editable: boolean): void {
@@ -1020,6 +1037,10 @@ export class PreviewBridge {
   /** v2.113：折叠态按「库 + 栏 + 笔记」存在本次会话内存，零落盘。 */
   private headingFoldNoteKey: string = '';
   private headingFoldSets: Map<string, number[]> = new Map<string, number[]>();
+  /** v2.114：遮挡开关与逐处揭开状态按「库 + 栏 + 笔记」存在本次会话内存，零落盘。 */
+  private readingCoverNoteKey: string = '';
+  private readingCoverEnabled: Map<string, boolean> = new Map<string, boolean>();
+  private readingCoverRevealed: Map<string, number[]> = new Map<string, number[]>();
   private theme: string = 'light';
   private previewZoomPercent: number = 100;
   private zoomControlsVisible: boolean = false;
@@ -1053,6 +1074,7 @@ export class PreviewBridge {
     if (this.hasContent) {
       impl.setContent(this.content, this.sourceContent, this.sourceEdits);
       impl.setHeadingFolds(this.currentHeadingFolds());
+      impl.setReadingCover(this.currentReadingCoverEnabled(), this.currentReadingCoverRevealed());
     }
     if (this.hasWorkspaceScrollTop) {
       impl.restoreScrollTop(this.workspaceScrollTop);
@@ -1105,8 +1127,68 @@ export class PreviewBridge {
     this.sourceEdits = sourceEdits;
     this.hasContent = true;
     this.impl?.setContent(text, sourceText, sourceEdits);
-    // v2.113：重渲染后重放本笔记折叠态，刷新 / 重开笔记前由调用方清空则恢复全展开。
+    // v2.113 / v2.114：重渲染后重放本笔记折叠与遮挡态；加载时已清空则恢复全展开 / 全部揭开。
     this.impl?.setHeadingFolds(this.currentHeadingFolds());
+    this.impl?.setReadingCover(this.currentReadingCoverEnabled(), this.currentReadingCoverRevealed());
+  }
+
+  private currentReadingCoverEnabled(): boolean {
+    if (this.readingCoverNoteKey.length === 0) {
+      return false;
+    }
+    return this.readingCoverEnabled.get(this.readingCoverNoteKey) ?? false;
+  }
+
+  private currentReadingCoverRevealed(): number[] {
+    if (this.readingCoverNoteKey.length === 0) {
+      return [];
+    }
+    return this.readingCoverRevealed.get(this.readingCoverNoteKey) ?? [];
+  }
+
+  /** v2.114：切换当前笔记 / 栏 / 库时绑定遮挡态分组；切笔记后默认关闭且全部揭开。 */
+  setReadingCoverNote(vaultId: string, pane: string, notePath: string): void {
+    const key: string = readingCoverKey(vaultId, pane, notePath);
+    if (key === this.readingCoverNoteKey) {
+      return;
+    }
+    this.readingCoverNoteKey = key;
+    this.impl?.setReadingCover(this.currentReadingCoverEnabled(), this.currentReadingCoverRevealed());
+  }
+
+  /** v2.114：切笔记 / 切库 / 重开时清空遮挡开关与逐处揭开状态。 */
+  clearReadingCover(): void {
+    this.readingCoverEnabled.clear();
+    this.readingCoverRevealed.clear();
+    this.readingCoverNoteKey = '';
+    this.impl?.setReadingCover(false, []);
+  }
+
+  isReadingCoverEnabled(): boolean {
+    return this.currentReadingCoverEnabled();
+  }
+
+  /** v2.114：更多菜单开关；关闭时一并清空已揭开集合，重开从全遮开始。 */
+  setReadingCoverEnabled(enabled: boolean): void {
+    if (this.readingCoverNoteKey.length === 0) {
+      return;
+    }
+    this.readingCoverEnabled.set(this.readingCoverNoteKey, enabled);
+    if (!enabled) {
+      this.readingCoverRevealed.delete(this.readingCoverNoteKey);
+    }
+    this.impl?.setReadingCover(enabled, this.currentReadingCoverRevealed());
+  }
+
+  /** v2.114：点按色块揭开 / 重新遮住，仅改显示，不写文件。 */
+  handleReadingCoverToggle(index: number): void {
+    if (this.readingCoverNoteKey.length === 0 || !this.currentReadingCoverEnabled()) {
+      return;
+    }
+    const current: number[] = this.currentReadingCoverRevealed();
+    const next: number[] = toggleReadingCoverRevealed(current, index);
+    this.readingCoverRevealed.set(this.readingCoverNoteKey, next);
+    this.impl?.setReadingCover(true, next);
   }
 
   private currentHeadingFolds(): number[] {
@@ -1684,6 +1766,9 @@ export struct PreviewWebView {
     this.proxy.headingFoldToggleHandler = (index: number): void => {
       this.bridge.handleHeadingFoldToggle(index);
     };
+    this.proxy.readingCoverToggleHandler = (index: number): void => {
+      this.bridge.handleReadingCoverToggle(index);
+    };
     this.bridge.onEditableContentChange = (content: string): void => {
       this.onEditableContentChange(content);
     };
@@ -1799,7 +1884,7 @@ export struct PreviewWebView {
           'onCopyCodeBlockContent', 'onCodeBlockCopyFailed', 'onSimpleFormatUnsupported', 'onSimpleTextFocusChange',
           'onNoteTagClick', 'requestImageOcr', 'requestImageSuperRes',
           'confirmSaveEnhancedImage', 'cancelEnhancedImage', 'copyOcrText', 'insertOcrText', 'onPasteImage',
-          'onHeadingFoldToggle']);
+          'onHeadingFoldToggle', 'onReadingCoverToggle']);
       this.proxyRegistered = true;
       hilog.info(PREVIEW_DOMAIN, PREVIEW_TAG, '__arkts 代理已注册（readAsset）');
     } catch (_error) {

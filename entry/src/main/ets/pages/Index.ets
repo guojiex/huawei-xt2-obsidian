@@ -7391,6 +7391,7 @@ struct Index {
     }
     // M3 联动：文件加载后预览同步本页内容 + 告知笔记目录（相对图片引用的解析基准）
     this.previewBridge.clearHeadingFolds();
+    this.previewBridge.clearReadingCover();
     this.previewBridge.resetDocument();
     this.previewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushPreview(displayText, true);
@@ -7492,6 +7493,7 @@ struct Index {
     this.applyNoteLintContent('right', targetVaultId, relPath, displayText);
     this.rightEditorDirty = draftRecovered;
     this.rightPreviewBridge.clearHeadingFolds();
+    this.rightPreviewBridge.clearReadingCover();
     this.rightPreviewBridge.resetDocument();
     this.rightPreviewBridge.setNoteDir(relPath.indexOf('/') >= 0 ? relPath.substring(0, relPath.lastIndexOf('/')) : '');
     this.pushRightPreview(displayText, true);
@@ -7726,6 +7728,7 @@ struct Index {
     }
     this.rightLastPreviewText = text;
     this.rightPreviewBridge.setHeadingFoldNote(this.currentVaultId, 'right', this.rightFilePath);
+    this.rightPreviewBridge.setReadingCoverNote(this.currentVaultId, 'right', this.rightFilePath);
     if (this.currentVaultId.length > 0 && this.rightFilePath.length > 0) {
       const files: string[] = WikiLinkService.files(VaultRegistry.get(), this.currentVaultId);
       const rendered = WikiLinkParser.renderForPreviewWithSourceMap(text, this.rightFilePath, files);
@@ -8139,6 +8142,7 @@ struct Index {
     }
     this.lastPreviewText = text;
     this.previewBridge.setHeadingFoldNote(this.currentVaultId, 'left', this.currentFilePath);
+    this.previewBridge.setReadingCoverNote(this.currentVaultId, 'left', this.currentFilePath);
     if (this.currentVaultId.length > 0 && this.currentFilePath.length > 0) {
       const files: string[] = WikiLinkService.files(VaultRegistry.get(), this.currentVaultId);
       const rendered = WikiLinkParser.renderForPreviewWithSourceMap(text, this.currentFilePath, files);
@@ -9754,6 +9758,28 @@ struct Index {
     } finally {
       this.copyNoteBusy = false;
     }
+  }
+
+  /** v2.114：阅读遮挡只在非编辑的在线 Markdown 预览栏生效；编辑态 / 无笔记禁用。 */
+  private readingCoverAvailable(pane: string): boolean {
+    if (this.copyNoteBlockedReason(this.paneFilePath(pane)).length > 0) {
+      return false;
+    }
+    if (this.experienceMode === 'simple') {
+      return !this.isPaneEditable(pane);
+    }
+    return pane === 'right' ? !this.rightEditing : this.smMode !== 'edit';
+  }
+
+  private readingCoverBridge(pane: string): PreviewBridge {
+    return this.experienceMode === 'simple'
+      ? this.previewBridgeForPane(this.simpleWorkspacePane())
+      : this.previewBridgeForPane(pane);
+  }
+
+  private onToggleReadingCover(pane: string): void {
+    const bridge: PreviewBridge = this.readingCoverBridge(pane);
+    bridge.setReadingCoverEnabled(!bridge.isReadingCoverEnabled());
   }
 
   /**
@@ -11909,11 +11935,14 @@ struct Index {
         this.paneFilePath(pane).length > 0,
       paneFavorite: this.isFavoriteNote(this.paneFilePath(pane)),
       copyNoteEnabled: this.copyNoteBlockedReason(this.paneFilePath(pane)).length === 0,
+      readingCoverAvailable: this.readingCoverAvailable(pane),
+      readingCoverOn: this.readingCoverBridge(pane).isReadingCoverEnabled(),
       backlinksShown: this.backlinksExpanded && this.backlinksPane === pane,
       hasWikiLinks: this.vaultHasWikiLinks,
       onMenuOpenChange: (open: boolean): void => { this.paneMoreMenuPane = open ? pane : ''; },
       onToggleFavorite: (): void => { this.toggleFavoriteNote(this.paneFilePath(pane)); },
       onCopyNote: (): void => { void this.onCopyNoteTap(this.paneFilePath(pane), pane); },
+      onToggleReadingCover: (): void => { this.onToggleReadingCover(pane); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(pane); },
       onOpenGraph: (): void => { void this.openKnowledgeGraph(this.paneFilePath(pane)); },
       onEnterImmersive: (): void => { this.enterImmersiveReading(pane); },
@@ -12512,6 +12541,8 @@ struct Index {
       hasActiveNote: this.activeFilePath().length > 0,
       activeFavorite: this.isFavoriteNote(this.activeFilePath()),
       copyNoteEnabled: this.copyNoteBlockedReason(this.activeFilePath()).length === 0,
+      readingCoverAvailable: this.readingCoverAvailable(this.activeNotePane()),
+      readingCoverOn: this.readingCoverBridge(this.activeNotePane()).isReadingCoverEnabled(),
       activeBacklinksShown: this.backlinksExpanded && this.backlinksPane === this.activeNotePane(),
       hasWikiLinks: this.vaultHasWikiLinks,
       followPreviewEnabled: this.followPreviewEnabled,
@@ -12533,6 +12564,7 @@ struct Index {
       onShareNote: (): void => { this.shareFlowApi?.openShareNoteDialog(); },
       onToggleFavorite: (): void => { this.toggleFavoriteActiveNote(); },
       onCopyNote: (): void => { void this.onCopyNoteTap(this.activeFilePath(), this.activeNotePane()); },
+      onToggleReadingCover: (): void => { this.onToggleReadingCover(this.activeNotePane()); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(this.activeNotePane()); },
       onOpenGraphFromNote: (): void => { void this.openKnowledgeGraph(this.activeFilePath()); },
       onOpenGraphGlobal: (): void => { void this.openKnowledgeGraph(''); },

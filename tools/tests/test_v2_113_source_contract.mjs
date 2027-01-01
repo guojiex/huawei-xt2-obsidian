@@ -19,7 +19,7 @@ test('113.1/113.2 原生桥：Web→ArkTS 上报与 ArkTS→Web 下发均已注�
   assert.match(webTs, /onHeadingFoldToggle\?: \(index: number\) => void/);
   assert.match(preview, /headingFoldToggleHandler: \(index: number\) => void/);
   assert.match(preview, /this\.proxy\.headingFoldToggleHandler = \(index: number\): void => \{\s*this\.bridge\.handleHeadingFoldToggle\(index\);/);
-  assert.match(preview, /'onHeadingFoldToggle'\]\)/);
+  assert.match(preview, /'onHeadingFoldToggle'(?:, 'onReadingCoverToggle')?\]\)/);
   assert.match(preview, /setHeadingFolds\(indices: number\[\]\): void \{\s*this\.enqueue\(`window\.__mdpreview\.setHeadingFolds\(\$\{JSON\.stringify\(indices\)\}\)`\);/);
 });
 

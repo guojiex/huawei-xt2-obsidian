@@ -282,6 +282,21 @@ const html = `<!doctype html>
   }
   #content .fold-heading .fold-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
   #content .fold-hidden { display: none !important; }
+  /* v2.114 遮住再加：等宽色块只用 v2 共享 token 派生，深浅色自动适配（与原型同源）。 */
+  #content .cover-target { cursor: pointer; }
+  #content .cover-hidden-el {
+    color: transparent !important;
+    background: color-mix(in srgb, var(--muted) 24%, var(--paper));
+    border-radius: var(--s1);
+    box-shadow: 0 0 0 var(--s1) color-mix(in srgb, var(--muted) 24%, var(--paper));
+    user-select: none; -webkit-user-select: none; text-shadow: none;
+  }
+  #content .cover-hidden-el * {
+    color: transparent !important; text-decoration-color: transparent !important;
+  }
+  #content .cover-hidden-el:focus-visible {
+    outline: var(--focus) solid var(--blue); outline-offset: var(--s1);
+  }
   @media (prefers-reduced-motion: reduce) {
     #content .fold-heading .fold-toggle svg { transition: none; }
   }
@@ -391,6 +406,11 @@ const html = `<!doctype html>
     /* 视口专属的浮层与控件在纸面无意义；折叠只是本次会话显示态，导出不折叠 */
     #preview-zoom-controls, #image-viewer, #content .fold-toggle { display: none !important; }
     #content .fold-hidden { display: block !important; }
+    #content .cover-hidden-el, #content .cover-hidden-el * {
+      color: inherit !important; background: none !important;
+      box-shadow: none !important; text-decoration-color: inherit !important;
+      user-select: auto; -webkit-user-select: auto;
+    }
     /* 标题不与后文分离（53.7 的诉求交给原生分页实现） */
     #content h1, #content h2, #content h3,
     #content h4, #content h5, #content h6 { break-after: avoid; page-break-after: avoid; }

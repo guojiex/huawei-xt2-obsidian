@@ -24,10 +24,15 @@ export struct PaneMoreMenuButton {
   @Prop hasWikiLinks: boolean = false;
   /** v2.115：当前栏笔记可复制（在线 Markdown 笔记且库可用）；不可用时菜单项禁用。 */
   @Prop copyNoteEnabled: boolean = false;
+  /** v2.114：当前栏阅读态可开启遮挡（非编辑态）；开关状态由 Index 的 PreviewBridge 持有。 */
+  @Prop readingCoverAvailable: boolean = false;
+  @Prop readingCoverOn: boolean = false;
   onMenuOpenChange: (open: boolean) => void = (open: boolean): void => {};
   onToggleFavorite: () => void = (): void => {};
   /** v2.115：复制当前栏笔记为新笔记（执行在 Index）。 */
   onCopyNote: () => void = (): void => {};
+  /** v2.114：切换当前栏阅读遮挡（执行在 Index）。 */
+  onToggleReadingCover: () => void = (): void => {};
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraph: () => void = (): void => {};
   onEnterImmersive: () => void = (): void => {};
@@ -99,6 +104,12 @@ export struct PaneMoreMenuButton {
       this.PaneMoreMenuItem('copyNote', 'copyNote', '复制为新笔记', this.copyNoteEnabled, (): void => {
         this.onCopyNote();
       })
+      // v2.114：遮住加粗与高亮（阅读辅助开关，仅预览 / 简单模式非编辑阅读可用）。
+      this.PaneMoreMenuItem('readingCover', 'readingCover',
+        this.readingCoverOn ? '显示全部（取消遮挡）' : '遮住加粗与高亮',
+        this.readingCoverAvailable, (): void => {
+          this.onToggleReadingCover();
+        })
       this.PaneMoreMenuItem('backlinks', 'link',
         this.backlinksShown ? '隐藏反链' : '查看反链', true, (): void => {
           this.onToggleBacklinks();

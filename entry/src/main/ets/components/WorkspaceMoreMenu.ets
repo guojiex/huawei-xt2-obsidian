@@ -28,6 +28,9 @@ export struct WorkspaceMoreMenuButton {
   @Prop activeFavorite: boolean = false;
   /** v2.115：「复制为新笔记」可用性（当前笔记为在线 Markdown 笔记且库可用）。 */
   @Prop copyNoteEnabled: boolean = false;
+  /** v2.114：激活栏阅读态可开启遮挡；开关状态由该栏 PreviewBridge 持有。 */
+  @Prop readingCoverAvailable: boolean = false;
+  @Prop readingCoverOn: boolean = false;
   @Prop activeBacklinksShown: boolean = false;
   @Prop hasWikiLinks: boolean = false;
   @Prop followPreviewEnabled: boolean = false;
@@ -48,6 +51,8 @@ export struct WorkspaceMoreMenuButton {
   onToggleFavorite: () => void = (): void => {};
   /** v2.115：复制当前笔记为新笔记（执行在 Index）。 */
   onCopyNote: () => void = (): void => {};
+  /** v2.114：切换激活栏阅读遮挡（执行在 Index）。 */
+  onToggleReadingCover: () => void = (): void => {};
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraphFromNote: () => void = (): void => {};
   onOpenGraphGlobal: () => void = (): void => {};
@@ -173,6 +178,11 @@ export struct WorkspaceMoreMenuButton {
       this.MobileMoreMenuItem('copyNote', 'copyNote', '复制为新笔记',
         this.copyNoteEnabled, (): void => {
           this.onCopyNote();
+        })
+      this.MobileMoreMenuItem('readingCover', 'readingCover',
+        this.readingCoverOn ? '显示全部（取消遮挡）' : '遮住加粗与高亮',
+        this.readingCoverAvailable, (): void => {
+          this.onToggleReadingCover();
         })
       this.MobileMoreMenuItem('backlinks', 'link',
         this.activeBacklinksShown ? '隐藏反链' : '查看反链',

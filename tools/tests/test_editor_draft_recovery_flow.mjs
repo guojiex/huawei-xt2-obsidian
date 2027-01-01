@@ -83,8 +83,8 @@ function createHarness(options = {}) {
       async setContent(value) { calls.push('right-set'); rightContent.push(value); return 1; },
       restoreScrollTop() {}
     },
-    previewBridge: { clearHeadingFolds() {}, resetDocument() {}, setNoteDir() {}, restoreScrollTop() {} },
-    rightPreviewBridge: { clearHeadingFolds() {}, resetDocument() {}, setNoteDir() {}, restoreScrollTop() {} },
+    previewBridge: { clearHeadingFolds() {}, clearReadingCover() {}, resetDocument() {}, setNoteDir() {}, restoreScrollTop() {} },
+    rightPreviewBridge: { clearHeadingFolds() {}, clearReadingCover() {}, resetDocument() {}, setNoteDir() {}, restoreScrollTop() {} },
     clearStaleSaveNotice() {},
     pushPreview(value) { calls.push(`left-preview:${value}`); },
     pushRightPreview(value) { calls.push(`right-preview:${value}`); },

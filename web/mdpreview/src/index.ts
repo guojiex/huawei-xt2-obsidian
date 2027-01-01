@@ -49,6 +49,9 @@ import {
 } from './tableCells.mjs'
 import { serializeCalloutBody } from './calloutEdit.mjs'
 import { foldedUnitIndices, headingFoldAria } from './headingFold.mjs'
+import {
+  filterCoveredSegments, isCoverableElementTag, readingCoverAria, selectionSegments
+} from './readingCover.mjs'
 
 declare global {
   interface Window {
@@ -90,6 +93,8 @@ declare global {
       onPasteImage?: (mimeB64: string, fileNameB64: string, dataB64: string) => void
       /** v2.113：标题折叠点按上报标题序号，折叠态由原生按「库 + 栏 + 笔记」持有。 */
       onHeadingFoldToggle?: (index: number) => void
+      /** v2.114：遮挡内容点按 / 键盘揭开或重新遮住，上报目标序号。 */
+      onReadingCoverToggle?: (index: number) => void
     }
   }
 }
@@ -131,6 +136,8 @@ interface MdPreviewApi {
     from: number, to: number): void
   insertTable(rows: number, columns: number): void
   focusTableCell(from: number, to: number, row: number, column: number): void
+  /** v2.114：下发当前栏遮挡开关与逐处已揭开序号；编辑态不生效，不写文件。 */
+  setReadingCover(enabled: boolean, revealedIndices: number[]): void
   /** v2.113：下发当前笔记已折叠的标题序号数组（原生为状态真源；重渲染后复用）。 */
   setHeadingFolds(indices: number[]): void
   scrollToHeading(index: number): void
@@ -3186,6 +3193,7 @@ function applyHeadingFolds(): void {
 
 function handleHeadingFoldClick(event: MouseEvent): void {
   if (!(event.target instanceof HTMLElement)) return
+  if (event.target.closest('.cover-target') !== null) return
   const toggle = event.target.closest('.fold-toggle') as HTMLElement | null
   if (toggle === null && !editable) {
     // 只读预览点标题亦可折叠；简单模式可编辑标题留给光标，不吞编辑焦点。
@@ -3214,6 +3222,74 @@ function handleHeadingFoldClick(event: MouseEvent): void {
 
 // v2.113：折叠点击先于沉浸轻点 / 编辑态点击分发（捕获阶段按注册序）
 contentElement.addEventListener('click', handleHeadingFoldClick, true)
+
+/**
+ * v2.114 遮住再加：加粗 / 高亮替换为等宽色块，点按单处揭开 / 再点遮住。
+ * 公开开关与逐处揭开状态由原生按栏持有；Web 只改显示与剪贴板过滤，不改 DOM 文本。
+ */
+let readingCoverOn = false
+let readingCoverRevealed: Set<number> = new Set()
+
+function applyReadingCover(): void {
+  const targets = contentElement.querySelectorAll('.cover-target')
+  for (let i = 0; i < targets.length; i++) {
+    const el = targets[i] as HTMLElement
+    el.classList.remove('cover-target', 'cover-hidden-el')
+    el.removeAttribute('data-cover-key')
+    el.removeAttribute('aria-label')
+    el.removeAttribute('role')
+    el.removeAttribute('tabindex')
+  }
+  if (!readingCoverOn || editable) return
+  const boldAndMark = Array.from(contentElement.querySelectorAll('strong,b,mark')) as HTMLElement[]
+  let index = 0
+  for (const el of boldAndMark) {
+    if (!isCoverableElementTag(el.tagName)) continue
+    if (el.closest('pre,code,button,.fold-hidden') !== null) continue
+    const hidden = !readingCoverRevealed.has(index)
+    el.classList.add('cover-target')
+    el.setAttribute('data-cover-key', String(index))
+    el.setAttribute('aria-label', readingCoverAria(hidden))
+    el.setAttribute('role', 'button')
+    el.setAttribute('tabindex', '0')
+    if (hidden) el.classList.add('cover-hidden-el')
+    index++
+  }
+}
+
+function handleReadingCoverEvent(event: Event): void {
+  if (!(event.target instanceof HTMLElement)) return
+  const target = event.target.closest('.cover-target') as HTMLElement | null
+  if (target === null) return
+  const index = Number(target.getAttribute('data-cover-key'))
+  if (!Number.isInteger(index) || index < 0) return
+  event.preventDefault()
+  event.stopPropagation()
+  const arkts = window.__arkts
+  if (arkts && typeof arkts.onReadingCoverToggle === 'function') {
+    arkts.onReadingCoverToggle(index)
+  }
+}
+
+contentElement.addEventListener('click', handleReadingCoverEvent, true)
+contentElement.addEventListener('keydown', (event: KeyboardEvent): void => {
+  if (event.key === 'Enter' || event.key === ' ') handleReadingCoverEvent(event)
+}, true)
+// D3：复制选区静默跳过未揭开的遮挡内容，揭开后按原文复制。
+contentElement.addEventListener('copy', (event: ClipboardEvent): void => {
+  if (!readingCoverOn || editable) return
+  const selection = window.getSelection()
+  if (selection === null || selection.rangeCount === 0) return
+  const range = selection.getRangeAt(0)
+  const segments = selectionSegments(range, (el) =>
+    el !== null && el.closest('.cover-hidden-el') !== null)
+  if (!segments.some((segment) => segment.hidden)) return
+  const filtered = filterCoveredSegments(segments)
+  if (event.clipboardData !== null) {
+    event.clipboardData.setData('text/plain', filtered)
+  }
+  event.preventDefault()
+}, true)
 
 // v2.34 34.5：沉浸只读点击分发必须最先注册（捕获阶段同一目标按注册序派发），
 // 早于下方任务框与编辑态点击监听，才能在非交互轻点时拦住后续编辑逻辑。
@@ -3428,8 +3504,9 @@ const api: MdPreviewApi = {
     mermaidRender = renderMermaidBlocks(el, generation)
     localizeImages(el)
     updateImageBounds()
-    // v2.113：图片几何先按完整 DOM 计算，再叠加标题折叠显示态，避免折叠态污染图片锚点。
+    // v2.113 / v2.114：图片几何先按完整 DOM 计算，再叠加标题折叠与遮挡显示态。
     applyHeadingFolds()
+    applyReadingCover()
     console.log('[mdpreview] setContent: rendered')
   },
 
@@ -3456,6 +3533,7 @@ const api: MdPreviewApi = {
     const bodyOffset = sourceText.length - split.body.length
     configureEditableBlocks(contentElement, bodyOffset)
     applyImmersiveState()
+    applyReadingCover()
   },
 
   // v2.34 34.5：沉浸阅读只读模式。不重跑 configureEditableBlocks（避免整块重配），
@@ -3842,6 +3920,13 @@ const api: MdPreviewApi = {
 
   activateLockedContent(from: number, to: number, inlineIndex: number = -1): void {
     activateLockedContent(from, to, inlineIndex)
+  },
+
+  setReadingCover(enabled: boolean, revealedIndices: number[]): void {
+    readingCoverOn = Boolean(enabled)
+    readingCoverRevealed = new Set(revealedIndices.filter((value) =>
+      Number.isInteger(value) && value >= 0))
+    applyReadingCover()
   },
 
   setHeadingFolds(indices: number[]): void {
