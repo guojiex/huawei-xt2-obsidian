@@ -2568,7 +2568,7 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 
 <footer class="caption"><span>V2 / 清爽原生 × 安静阅读 · 可体验独立参考面板、专注、源码编辑、章节跳转与摘录撤销</span><span><a href="./设计说明.md">设计说明</a> · <a href="https://developer.huawei.com/consumer/cn/design/concept/" target="_blank" rel="noopener">HarmonyOS 设计参考</a></span></footer></div>
 <div class="toast hidden" id="toast" role="status"><span id="toastText"></span><button id="undo" class="hidden">撤销摘录</button></div>
-<div class="block-bar hidden" id="blockBar" role="group" aria-label="当前块操作"><button type="button" data-block-op="insert-row" aria-label="在当前行下方插入一行">下加行</button><button type="button" data-block-op="insert-col" aria-label="在当前列右侧插入一列">右加列</button><button type="button" data-block-op="del-row" aria-label="删除当前行">删除</button><button type="button" class="more" data-block-op="more" aria-label="打开当前块设置">更多</button></div>
+<div class="block-bar hidden" id="blockBar" role="group" aria-label="当前块操作"><button type="button" data-block-op="insert-row" aria-label="在当前行下方插入一行">下加行</button><button type="button" data-block-op="insert-col" aria-label="在当前列右侧插入一列">右加列</button><button type="button" data-block-op="del-row" aria-label="删除当前行">删除</button><button type="button" data-block-op="ask" aria-label="下次问">下次问</button><button type="button" class="more" data-block-op="more" aria-label="打开当前块设置">更多</button></div>
 <!-- v2.49 49.5：图片跟手浮条，视觉复用 .block-bar；编辑态点按笔记内本地图片浮出（演示由「图片删除演示」开关启用） -->
 <div class="block-bar hidden" id="imageActionBar" role="group" aria-label="图片操作"><button type="button" data-image-op="view" aria-label="查看大图">查看大图</button><button type="button" data-image-op="replace" aria-label="替换图片">替换图片</button><button type="button" class="danger" data-image-op="delete" aria-label="删除图片">删除</button><button type="button" class="more" data-image-op="more" aria-label="打开图片属性">更多</button></div>
 <dialog id="imageDeleteDialog" class="utility-dialog file-action-form" aria-labelledby="imageDeleteTitle"><header class="utility-head"><h2 id="imageDeleteTitle">删除图片</h2><button id="closeImageDelete" aria-label="关闭删除图片">×</button></header><p id="imageDeleteTarget"></p><p class="hidden" id="imageDeleteRefNote"></p><div class="utility-actions"><button id="cancelImageDelete" type="button">取消</button><button id="removeImageRefOnly" type="button">仅移除引用</button><button id="moveImageToTrash" class="danger-text" type="button">移入回收站</button></div><p class="search-note">本页仅演示界面与文案；刷新恢复样例，不写入设备。</p></dialog>
@@ -3859,6 +3859,15 @@ function deleteTableRow(){
 }
 function applyBlockOp(op){
  if(!blockTarget)return;
+ if(op==='ask'){
+  const block=blockTarget.block,pane=block&&block.closest&&block.closest('#reference')?'right':'left';
+  let quote=String(block&&block.textContent||'').trim().replace(/\s+/g,' ');
+  if(quote.length>60)quote=quote.slice(0,60)+'…';
+  const sourceEnd=Number(block&&block.getAttribute&&block.getAttribute('data-source-end'));
+  closeBlockUi();
+  if(typeof window.openAskDialog==='function')window.openAskDialog(pane,quote||'当前块内容',Number.isFinite(sourceEnd)&&sourceEnd>=0?sourceEnd:-1);
+  return;
+ }
  if(op==='more'){$('blockSheet').classList.remove('props-sheet','expanded');syncBlockSheetLabels();if(typeof setSheetMode==='function')setSheetMode(blockTarget.block);$('blockScrim').classList.remove('hidden');$('blockSheet').classList.remove('hidden');positionBlockSheet();positionBlockBar();$('blockSheetClose').focus();return;}
  if(op==='insert-col')insertTableColumn(blockSides.col);
  else if(op==='insert-row')insertTableRow(blockSides.row);
@@ -6948,7 +6957,8 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
     {id:'word',ver:'v2.85',title:'Word 导出预览',marks:['.share-word-card','#shareContinue'],run(){setViewport(reviewPreset||'wide');switchVault('local');openInPane('tob','left');$('shareBtn').click();$('shareWord').click();},look:['笔记范围的格式列表里，PDF 后面多了「Word 文档」，说明「可在 WPS / Office 中继续编辑。」。','选中后进入 Word 预览：文件名 .docx、大小、降级说明（公式以源码保留等）；主按钮为「分享 Word」。','切到文件夹 / 知识库范围：没有 Word 行。原型不生成 docx。']},
     {id:'mentions',ver:'v2.75',title:'未链接提及',marks:['#leftMentionsTab','.mention-context','.mention-convert'],run(){setViewport(reviewPreset||'wide');openInPane('reading_concept','left');activatePane('left');toggleBacklinks('left');backlinksTab.left='mentions';renderBacklinksPanel('left');},look:['当前笔记《概念卡片》旁的反链面板多了「未链接」页签，2 条分别来自《阅读周记》《周回顾》。','每条显示上下文并高亮「概念卡片」；点上下文打开来源并定位，不自动改稿。','点「转为双链」后只把该处变成指向当前笔记的双链，其余原文不动；提示条可「撤销」。']},
     {id:'wikilink',ver:'v2.78',title:'搜索并插入双链',marks:['#wikiInsertInput','.wiki-result','#wikiInsertConfirm'],run(){setViewport(reviewPreset||'wide');switchVault('reading');openInPane('reading_stream','left');experience='professional';syncExperience();setEditing(true,false);const ed=$('editor');ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);openWikiInsert('left');$('wikiInsertInput').value='概念';$('wikiInsertInput').dispatchEvent(new Event('input'));},look:['编辑入口（Aa 格式面板「插入双链」/ 简单模式 Aa 菜单）打开当前库笔记搜索面板，只列已有笔记的名称与路径。','上下键选择、Enter 或「插入双链」确认；空选区插入 [[目标]]，非空选区替换为 [[目标|原文]]；换行或 | ]] 拒绝并说明。','取消不改正文与选区；插入后一次撤销可还原（原型为浏览器编辑器原生撤销）；切笔记 / 切库后面板作废。']},
-    {id:'photo',ver:'v2.90',title:'拍照新建（一拍即存）',marks:['#photoNewDialog','#photoNewSkip','#photoNewDone'],run(){setViewport(reviewPreset||'wide');openPhotoNew();},look:['顶栏「新建笔记」长按出三项菜单（新建笔记 / 拍照新建 / 新建…），更多菜单也有「拍照新建」。','拍照确认后显示非阻塞「正在识别文字…」+ 进度条与「跳过」。','点跳过只存照片并打开新笔记；选演示识别结果后点完成识别：识别成功会带文字，未识别 / 不可用仍存照片并提示原因。']}
+    {id:'photo',ver:'v2.90',title:'拍照新建（一拍即存）',marks:['#photoNewDialog','#photoNewSkip','#photoNewDone'],run(){setViewport(reviewPreset||'wide');openPhotoNew();},look:['顶栏「新建笔记」长按出三项菜单（新建笔记 / 拍照新建 / 新建…），更多菜单也有「拍照新建」。','拍照确认后显示非阻塞「正在识别文字…」+ 进度条与「跳过」。','点跳过只存照片并打开新笔记；选演示识别结果后点完成识别：识别成功会带文字，未识别 / 不可用仍存照片并提示原因。']},
+    {id:'blockask',ver:'v2.112',title:'简单模式块浮条「下次问」',marks:['#blockBar [data-block-op="ask"]','#blockBar'],run(){setViewport(reviewPreset||'wide');switchVault('reading');const table=$('article').querySelector('table.simple-table');if(table)openBlockUi(table,table.querySelector('td'));},look:['简单模式点表格块，浮条在下加行 / 右加列 / 删除 / 更多之间多了「下次问」。','点「下次问」关闭浮条并打开现有「下次问」弹窗，上方是当前块文字，下方写明写到哪篇、哪里；确认后写入待办。']}
   ];
   const active=reviewParam,dark=reviewDark;
   const link=(item,theme)=>'?ui=2&vault=reading&review='+item.id+(theme?'&theme='+theme:'');
