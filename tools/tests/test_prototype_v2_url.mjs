@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readSourceFile } from './lib/source.mjs';
 import vm from 'node:vm';
 const html=readSourceFile(new URL('../../docs/prototype/v2/index.html',import.meta.url));
-const code=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const scripts=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),match=>match[1]);
+const code=scripts.find(script=>script.includes('/* URL_STATE_BEGIN */'));
+if(!code)throw new Error('main prototype script with URL_STATE_BEGIN not found');
 const markupIds=new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g),match=>match[1]));
 test('footer links to the current v2 design notes without restoring the deleted prototype entry',()=>{
  assert.match(html,/<a href="\.\/设计说明\.md">设计说明<\/a>/);
@@ -38,12 +40,12 @@ test('save-success feedback stays hidden until the simulated save succeeds, then
 function fixture(href='file:///repo/docs/prototype/v2/index.html?ui=2&experience=professional&vault=reading&left=reading_stream&right=reading_reading_journal',storage=new Map()){
  const nodes=new Map(),events={document:{},window:{}},pending=[];
  const listen=(area,key,fn)=>(events[area][key]??=[]).push(fn);
- const get=id=>{if(!nodes.has(id))nodes.set(id,{clientWidth:1200,clientHeight:300,scrollHeight:1000,scrollTop:0,innerHTML:'',value:'',textContent:'',dataset:{},attrs:{},style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}},classList:{values:new Set(),contains(k){return this.values.has(k)},add(...keys){keys.forEach(k=>this.values.add(k))},remove(...keys){keys.forEach(k=>this.values.delete(k))},toggle(k,on=!this.values.has(k)){on?this.values.add(k):this.values.delete(k);return on}},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelectorAll(){return[]},querySelector(){return null},listeners:{},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)},dispatch(type,event){for(const fn of this.listeners[type]||[])fn(event)},getBoundingClientRect(){return this.rect||(/^(formatBtn|rightFormatBtn)$/.test(id)?{left:100,right:148,top:700,bottom:748,width:48,height:48}:id==='formatDialog'?{left:0,right:360,top:0,bottom:400,width:360,height:400}:{left:0,right:1200,top:0,bottom:800,width:1200,height:800})},focus(){this.focused=true},select(){this.selected=true},contains(){return false},removeAttribute(k){delete this.attrs[k];if(k==='src')this.src=''},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b},setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.selectionStart=start;this.selectionEnd=start+text.length},show(){this.open=true},showModal(){this.open=true},close(){this.open=false}});return nodes.get(id);};
+ const get=id=>{if(!nodes.has(id))nodes.set(id,{clientWidth:1200,clientHeight:300,scrollHeight:1000,scrollTop:0,innerHTML:'',value:'',textContent:'',dataset:{},attrs:{},style:{setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}},classList:{values:new Set(),contains(k){return this.values.has(k)},add(...keys){keys.forEach(k=>this.values.add(k))},remove(...keys){keys.forEach(k=>this.values.delete(k))},toggle(k,on=!this.values.has(k)){on?this.values.add(k):this.values.delete(k);return on}},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},querySelectorAll(){return[]},querySelector(){return null},listeners:{},addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)},dispatch(type,event){for(const fn of this.listeners[type]||[])fn(event)},getBoundingClientRect(){return this.rect||(/^(formatBtn|rightFormatBtn)$/.test(id)?{left:100,right:148,top:700,bottom:748,width:48,height:48}:id==='formatDialog'?{left:0,right:360,top:0,bottom:400,width:360,height:400}:{left:0,right:1200,top:0,bottom:800,width:1200,height:800})},focus(){this.focused=true},select(){this.selected=true},contains(){return false},removeAttribute(k){delete this.attrs[k];if(k==='src')this.src=''},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b},setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end);this.selectionStart=start;this.selectionEnd=start+text.length},show(){this.open=true},showModal(){this.open=true},close(){this.open=false},querySelector(selector){return selector==='.menu-label'?get(id+'Label'):null}});return nodes.get(id);};
  const sharePaper=get('sharePaper'),shareStage=get('shareStage');shareStage.clientWidth=520;sharePaper.parentElement=shareStage;sharePaper.scrollHeight=800;sharePaper.style[Symbol.iterator]=function*(){};
  const rootStyle=new Set(['--ink','--paper','--line','--muted','--nav','--blue']);rootStyle.getPropertyValue=name=>name==='--ink'?'#202530':'';
  for(const id of ['navSplitter','contentSplitter'])get(id).querySelector=selector=>selector==='.split-tip'?get(id+'Tip'):null;
  for(const id of ['leftPane','referencePane'])get(id).querySelector=selector=>selector==='.pane-label'?get(id+'Label'):null;
- for(const id of ['switchPane','mobileBacklinks','mobileFollow','mobileFavorite'])get(id).querySelector=selector=>selector==='.menu-label'?get(id+'Label'):null;
+ for(const id of ['switchPane','mobileBacklinks','mobileFollow','mobileFavorite','mobileLater'])get(id).querySelector=selector=>selector==='.menu-label'?get(id+'Label'):null;
  for(const id of ['leftEmpty','rightEmpty']){
   const box=get(id),prefix=id==='rightEmpty'?'rightEmpty':'empty';
   box.querySelector=selector=>selector==='.pane-empty-reopen'?null:selector==='.primary'?get(prefix+'NewNote'):null;
@@ -62,7 +64,7 @@ function fixture(href='file:///repo/docs/prototype/v2/index.html?ui=2&experience
   const node=get(id);
   node.insertAdjacentHTML=(position,markup)=>{node.insertions??=[];node.insertions.push({position,markup});};
  }
- const run=s=>vm.runInContext(s,context);run(code);
+ const run=s=>vm.runInContext(s,context);const early=scripts.find(script=>script.includes('var todoOpen=false'));if(early)run(early);run(code);
  return {get,run,href:()=>location.href,flush(){while(pending.length)pending.shift()()},event(area,type,event={}){for(const fn of events[area][type]||[])fn(event)},back(){assert(index>0);location=new URL(history[--index]);for(const fn of events.window.popstate||[])fn({})},forward(){assert(index<history.length-1);location=new URL(history[++index]);for(const fn of events.window.popstate||[])fn({})},history};
 }
 test('vault manager shares the selected library as ZIP and restores focus',()=>{
@@ -450,7 +452,7 @@ test('phone more menu groups actions and updates labels without replacing icons'
  const menu=html.match(/<details[^>]*id="mobileMore"[\s\S]*?<\/details>/)[0];
  assert(menu.indexOf('aria-label="当前笔记"')<menu.indexOf('aria-label="快捷编辑模式"'));
  assert(menu.indexOf('aria-label="快捷编辑模式"')<menu.indexOf('aria-label="应用"'));
-   assert.equal((menu.match(/class="menu-icon"/g)||[]).length,14); // v2.4 关系图谱入口 + v2.33 沉浸阅读入口 + v2.66 朗读入口（当前笔记组）
+   assert.equal((menu.match(/class="menu-icon"/g)||[]).length,18); // 原 14 + v2.76 稍后再看 + v2.90 拍照新建 + v2.109 固定参考栏 / 切回另一篇等入口
  assert.match(menu,/class="git-sync-count"/);
  const f=fixture();f.run("setViewport('phone');backlinksPane=activePane;updatePaneChrome()");
  assert.equal(f.get('mobileBacklinksLabel').textContent,'隐藏反链');
