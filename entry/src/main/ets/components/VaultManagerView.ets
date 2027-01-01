@@ -10,11 +10,14 @@
  * 卡片路径/类型/篇数说明、状态纯文字、操作按钮换行、云入口图标与单行摘要。
  */
 import { LengthMetrics } from '@kit.ArkUI';
+import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { VaultEntry } from '../model/Vault';
-import { Space, Radius, FontSize, Size, Weight, Interaction } from '../common/Tokens';
+import { Space, Radius, Shadow, FontSize, Size, Weight, Interaction } from '../common/Tokens';
 import { CloudPillTone } from '../model/CloudUiText';
 import { Icon } from '../common/Icons';
+import { FocusRequest } from '../common/FocusRequest';
 import { vaultManagerMeta } from '../model/VaultManagerText';
+import { VaultManagerActions, VaultMenuAction } from '../model/VaultManagerActions';
 import {
   MIGRATION_TO_CLOUD,
   migrationEntryAvailability
@@ -89,6 +92,9 @@ export struct VaultManagerView {
   @Prop migrationPendingIds: string[] = [];
   @Prop migrationPendingDirections: string[] = [];
   onMigrate: (id: string) => void = (id: string) => {};
+  /** v2.83：当前打开「更多」菜单的库 id（同一时刻只开一张卡片）。 */
+  @State openMenuVaultId: string = '';
+  @State menuHoveredAction: string = '';
 
   private migrationDirection(v: VaultEntry): string {
     const rootKind: string = v.rootKind !== undefined ? v.rootKind : 'sandbox';
@@ -141,6 +147,52 @@ export struct VaultManagerView {
     return px2vp(Math.max(0, this.navIndicatorHeightPx));
   }
 
+  /** v2.83：卡片「更多」菜单项（门控 / 顺序 / 色调由纯函数给出）。 */
+  private menuActions(v: VaultEntry): VaultMenuAction[] {
+    return VaultManagerActions.menuActions(v, this.canMigrate(v), this.migrationLabel(v));
+  }
+
+  private menuTextColor(tone: string): ResourceColor {
+    if (tone === 'danger') {
+      return $r('app.color.danger');
+    }
+    if (tone === 'brand') {
+      return $r('app.color.brand');
+    }
+    return $r('app.color.text_primary');
+  }
+
+  private dismissMoreMenu(): void {
+    this.openMenuVaultId = '';
+    this.menuHoveredAction = '';
+  }
+
+  private closeMoreMenu(focusVaultId: string = ''): void {
+    const previous: string = this.openMenuVaultId;
+    this.openMenuVaultId = '';
+    this.menuHoveredAction = '';
+    const focusId: string = focusVaultId.length > 0 ? focusVaultId : previous;
+    if (focusId.length > 0) {
+      FocusRequest.safely(this.getUIContext(), 'vault-manager-more-' + focusId);
+    }
+  }
+
+  /** 菜单项选择：先关菜单并准备焦点回「更多」，再调用既有回调（确认框与结果不变）。 */
+  private runMenuAction(v: VaultEntry, action: VaultMenuAction): void {
+    this.openMenuVaultId = '';
+    this.menuHoveredAction = '';
+    FocusRequest.safely(this.getUIContext(), 'vault-manager-more-' + v.id);
+    if (action.kind === 'migrate') {
+      this.onMigrate(v.id);
+    } else if (action.kind === 'downgrade') {
+      this.onDowngrade(v.id);
+    } else if (action.kind === 'upgrade') {
+      this.onUpgrade(v.id);
+    } else if (action.kind === 'delete') {
+      this.onDelete(v.id);
+    }
+  }
+
   /**
    * v2.38 38.4：库管理页顶部「华为云空间」入口卡（设计 §2，在新建操作区之前）。
    * 与 CloudSyncPage 共享 Index 装配的同一份快照，四态摘要永远同源；关闭态不渲染整块。
@@ -189,6 +241,69 @@ export struct VaultManagerView {
     .id('vault-manager-cloud-entry')
     .onClick(() => {
       this.onOpenCloudSync();
+    })
+  }
+
+  /**
+   * v2.83：库卡片「更多」弹出菜单（沿用 PaneMoreMenu / VaultSidebar 的 bindPopup 写法：
+   * 272vp 定宽、悬停态、可聚焦项、Esc 关闭并归还焦点；不新增菜单组件或状态机制）。
+   */
+  @Builder
+  VaultMoreMenu(v: VaultEntry) {
+    Column() {
+      ForEach(this.menuActions(v), (item: VaultMenuAction) => {
+        if (item.kind === 'separator') {
+          Column()
+            .width('100%')
+            .height(1)
+            .backgroundColor($r('app.color.line'))
+            .margin({ top: Space.s1, bottom: Space.s1 })
+        } else {
+          Row({ space: Space.s3 }) {
+            Text(item.label)
+              .fontSize(FontSize.body1)
+              .fontColor(this.menuTextColor(item.tone))
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .height(Size.touch)
+          .padding({ left: Space.s3, right: Space.s3 })
+          .borderRadius(Radius.control)
+          .backgroundColor(this.menuHoveredAction === v.id + '|' + item.kind
+            ? $r('app.color.bg_secondary') : Color.Transparent)
+          .focusable(true)
+          .id(item.id)
+          .accessibilityText(item.label)
+          .onHover((isHover: boolean): void => {
+            this.menuHoveredAction = isHover ? v.id + '|' + item.kind : '';
+          })
+          .onClick((): void => {
+            this.runMenuAction(v, item);
+          })
+          .onKeyEvent((event: KeyEvent): boolean => {
+            if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ENTER) {
+              this.runMenuAction(v, item);
+              return true;
+            }
+            return false;
+          })
+        }
+      }, (item: VaultMenuAction): string => v.id + '|' + item.kind + '|' + item.label)
+    }
+    .width(Space.s16 * 4.25)
+    .padding({ top: Space.s1, bottom: Space.s1, left: Space.s2, right: Space.s2 })
+    .borderRadius(Radius.menu)
+    .backgroundColor($r('app.color.bg_card'))
+    .border({ width: 1, color: $r('app.color.line') })
+    .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 8 })
+    .onKeyEvent((event: KeyEvent): boolean => {
+      if (event.type === KeyType.Down && event.keyCode === KeyCode.KEYCODE_ESCAPE) {
+        this.closeMoreMenu(v.id);
+        return true;
+      }
+      return false;
     })
   }
 
@@ -248,15 +363,17 @@ export struct VaultManagerView {
                 .width('100%')
                 .alignItems(VerticalAlign.Top)
 
-                // 操作行：设为当前（非当前库才有）/ 分享 / 改名 / 删除
+                // v2.83 操作行：常用三项（设为当前 / 分享 / 改名）+「更多」；
+                // 停止同步 / 恢复同步 / 迁移 / 删除（解除关联）收进更多菜单。
                 Flex({
                   wrap: FlexWrap.Wrap,
                   space: { main: LengthMetrics.vp(Space.s2), cross: LengthMetrics.vp(Space.s2) }
                 }) {
-                  if (v.id !== this.currentVaultId) {
+                  if (VaultManagerActions.showsSetCurrent(v.id === this.currentVaultId)) {
                     Text('设为当前')
                       .actionBtn($r('app.color.text_primary'))
                       .onClick(() => {
+                        this.dismissMoreMenu();
                         this.onSetCurrent(v.id);
                       })
                   }
@@ -269,44 +386,49 @@ export struct VaultManagerView {
                     .accessibilityText(this.vaultHasNoNotes(v.id)
                       ? '分享知识库，已禁用，这个库还没有笔记' : '分享知识库')
                     .onClick(() => {
+                      this.dismissMoreMenu();
                       this.onShare(v.id, 'vault-manager-share-' + v.id);
                     })
                   Text('改名')
                     .actionBtn($r('app.color.text_primary'))
                     .onClick(() => {
+                      this.dismissMoreMenu();
                       this.onRename(v.id);
                     })
-                  if (v.type === 'git' && v.rootKind !== 'external') {
-                    Text('停止同步')
+                  if (this.menuActions(v).length > 0) {
+                    Text('更多')
                       .actionBtn($r('app.color.text_primary'))
-                      .id('vault-manager-downgrade-' + v.id)
+                      .focusable(true)
+                      .id('vault-manager-more-' + v.id)
+                      .accessibilityText('更多操作：' + v.id)
+                      .accessibilityTextHint(this.openMenuVaultId === v.id ? '收起操作菜单' : '展开操作菜单')
+                      .bindPopup(this.openMenuVaultId === v.id, {
+                        builder: this.VaultMoreMenu(v),
+                        placement: Placement.BottomRight,
+                        enableArrow: false,
+                        offset: { x: 0, y: Space.s1 },
+                        mask: false,
+                        autoCancel: true,
+                        popupColor: Color.Transparent,
+                        onStateChange: (event: PopupStateChangeParam): void => {
+                          if (event.isVisible !== (this.openMenuVaultId === v.id)) {
+                            this.openMenuVaultId = event.isVisible ? v.id : '';
+                            if (!event.isVisible) {
+                              this.menuHoveredAction = '';
+                            }
+                          }
+                        },
+                        onWillDismiss: (action: DismissPopupAction): void => {
+                          action.dismiss();
+                          this.dismissMoreMenu();
+                          FocusRequest.safely(this.getUIContext(), 'vault-manager-more-' + v.id);
+                        }
+                      })
                       .onClick(() => {
-                        this.onDowngrade(v.id);
+                        this.openMenuVaultId = this.openMenuVaultId === v.id ? '' : v.id;
+                        this.menuHoveredAction = '';
                       })
                   }
-                  if (v.type === 'local' && v.remote !== undefined && v.rootKind !== 'external') {
-                    Text('恢复同步')
-                      .actionBtn($r('app.color.text_primary'))
-                      .id('vault-manager-upgrade-' + v.id)
-                      .onClick(() => {
-                        this.onUpgrade(v.id);
-                      })
-                  }
-                  if (this.canMigrate(v)) {
-                    Text(this.migrationLabel(v))
-                      .actionBtn($r('app.color.brand'))
-                      .id('vault-manager-migrate-' + v.id)
-                      .onClick(() => {
-                        this.onMigrate(v.id);
-                      })
-                  }
-                  Text(v.rootKind === 'external' ? '解除关联'
-                    : (v.type === 'git' ? '移除' : '删除'))
-                    .actionBtn($r('app.color.danger'))
-                    .id('vault-manager-delete-' + v.id)
-                    .onClick(() => {
-                      this.onDelete(v.id);
-                    })
                 }
                 .width('100%')
                 .margin({ top: Space.s3 })

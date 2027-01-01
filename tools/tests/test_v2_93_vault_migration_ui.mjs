@@ -115,11 +115,14 @@ test('93.4 VaultManagerView：迁移按钮文案、id 与回调只在 canMigrate
   assert.match(label, /return '继续迁移';/);
   assert.match(label, /this\.migrationDirection\(v\) === MIGRATION_TO_CLOUD \? '迁到云空间' : '迁回本机'/);
 
-  const button = between(managerSrc, 'if (this.canMigrate(v)) {', 'Text(v.rootKind === \'external\'');
-  assert.match(button, /Text\(this\.migrationLabel\(v\)\)/);
-  assert.match(button, /\.actionBtn\(\$r\('app\.color\.brand'\)\)/);
-  assert.match(button, /\.id\('vault-manager-migrate-' \+ v\.id\)/);
-  assert.match(button, /this\.onMigrate\(v\.id\)/);
+  // v2.83：迁移项收进卡片「更多」菜单；门控 / 文案 / id 在纯逻辑，组件按 kind 回调。
+  const actionsSrc = readSourceFile(new URL(
+    '../../entry/src/main/ets/model/VaultManagerActions.ets', import.meta.url));
+  assert.match(actionsSrc, /label: migrationLabel,/);
+  assert.match(actionsSrc, /id: 'vault-manager-migrate-' \+ v\.id,/);
+  assert.match(actionsSrc, /tone: 'brand'/);
+  const runner = between(managerSrc, 'private runMenuAction(', '@Builder');
+  assert.match(runner, /if \(action\.kind === 'migrate'\) \{\s*this\.onMigrate\(v\.id\);/);
 });
 
 /* ---------------- VaultMigrationDialog：三态、进度与隐私 ---------------- */

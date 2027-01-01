@@ -95,9 +95,12 @@ test('81.1 #5–#9：库卡片与新建说明不出现 vaults/ 前缀', () => {
 });
 
 test('81.1 #8 #13 管理页：按钮改词，技术说明卡保持不回归', () => {
-  assert.match(manager, /Text\('停止同步'\)/);
-  assert.match(manager, /Text\('恢复同步'\)/);
-  assert.doesNotMatch(manager, /转为本地库|升回 Git 库|本地库改名会改 vaults\/|降级时保留的远端配置/);
+  // v2.83：次级操作文案迁入「更多」菜单纯逻辑 VaultManagerActions。
+  const actions = readSourceFile(new URL(
+    '../../entry/src/main/ets/model/VaultManagerActions.ets', import.meta.url));
+  assert.match(actions, /label: '停止同步'/);
+  assert.match(actions, /label: '恢复同步'/);
+  assert.doesNotMatch(manager + actions, /转为本地库|升回 Git 库|本地库改名会改 vaults\/|降级时保留的远端配置/);
 });
 
 test('81.1 #14 导入库 Git 段：预览显示库名，不显示 vaults/ 路径', () => {

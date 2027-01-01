@@ -104,14 +104,17 @@ test('92.3 分享禁用态用透明度，删除类全部 nav 底 + danger 字', 
   assert.match(share, /\.actionBtn\(\$r\('app\.color\.text_primary'\)\)/,
     '原型禁用态只降透明度，不另外把文字换成 tertiary');
   assert.doesNotMatch(share, /\.padding\(/);
-  const deleteStart = manager.indexOf("Text(v.rootKind === 'external' ? '解除关联'");
-  const deleteBlock = manager.slice(deleteStart, manager.indexOf(".id('vault-manager-delete-'", deleteStart));
-  assert.match(deleteBlock, /'解除关联'/);
-  assert.match(deleteBlock, /'移除'/);
-  assert.match(deleteBlock, /'删除'/);
-  assert.match(deleteBlock, /\.actionBtn\(\$r\('app\.color\.danger'\)\)/);
-  assert.doesNotMatch(deleteBlock, /backgroundColor|danger_bg|bg_secondary/);
-  assert.match(prototype, /\.vault-card-actions \[data-vault-action=delete\]\{color:var\(--danger\)\}/);
+  // v2.83：删除 / 解除关联收进「更多」菜单，文案与危险色由模型给出；解除关联为普通色。
+  const actions = readSourceFile(new URL(
+    '../../entry/src/main/ets/model/VaultManagerActions.ets', import.meta.url));
+  assert.match(actions, /'解除关联'/);
+  assert.match(actions, /'移除'/);
+  assert.match(actions, /'删除'/);
+  assert.match(actions, /tone: v\.rootKind === 'external' \? 'default' : 'danger'/);
+  assert.match(manager, /if \(tone === 'danger'\) \{\s*return \$r\('app\.color\.danger'\);/);
+  const menuCode = manager.slice(manager.indexOf('private menuTextColor('), manager.indexOf('build() {'));
+  assert.doesNotMatch(menuCode, /danger_bg/);
+  assert.match(prototype, /\.vault-card-menu button\[data-vault-danger=true\]\{color:var\(--danger\)\}/);
 });
 
 test('92.4 云入口：40vp 圆形图标底、单行摘要省略、pill 内边距与箭头', () => {

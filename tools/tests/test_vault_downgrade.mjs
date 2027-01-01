@@ -234,9 +234,12 @@ test('降级弹窗：默认不勾选删除，勾选警示不可恢复，不出�
 });
 
 test('库管理入口只对沙箱 Git 库显示「停止同步」', () => {
-  assert.match(managerSource,
+  // v2.83：门控与菜单项收进纯逻辑 VaultManagerActions，组件按菜单 kind 回调 onDowngrade。
+  const actionsSource = readSourceFile(new URL(
+    '../../entry/src/main/ets/model/VaultManagerActions.ets', import.meta.url));
+  assert.match(actionsSource,
     /if \(v\.type === 'git' && v\.rootKind !== 'external'\)/,
-    '操作行必须按 git + 非外部库分流');
+    '菜单项必须按 git + 非外部库分流');
   assert.match(managerSource, /onDowngrade/, '组件必须暴露 onDowngrade 回调');
   assert.match(indexSource, /onDowngrade: \(id: string\): void =>/, 'Index 必须接线 onDowngrade');
 });

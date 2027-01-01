@@ -185,10 +185,13 @@ test('升回弹窗：说明分流文案、路径行、按钮，不出现备份�
 });
 
 test('库管理入口只对降级保留 remote 的沙箱本地库显示「恢复同步」', () => {
-  assert.match(managerSource,
+  // v2.83：门控与菜单项收进纯逻辑 VaultManagerActions，组件按菜单 kind 回调 onUpgrade。
+  const actionsSource = readSourceFile(new URL(
+    '../../entry/src/main/ets/model/VaultManagerActions.ets', import.meta.url));
+  assert.match(actionsSource,
     /if \(v\.type === 'local' && v\.remote !== undefined && v\.rootKind !== 'external'\)/,
-    '操作行必须按 local + remote 保留 + 非外部库分流');
-  assert.match(managerSource, /vault-manager-upgrade-/, '升回按钮必须有稳定 id 锚点');
+    '菜单项必须按 local + remote 保留 + 非外部库分流');
+  assert.match(actionsSource, /vault-manager-upgrade-/, '恢复同步菜单项必须有稳定 id 锚点');
   assert.match(managerSource, /onUpgrade/, '组件必须暴露 onUpgrade 回调');
   assert.match(dialogsSource, /恢复同步后：重新出现在同步入口/, '升回确认框必须说明恢复的同步能力');
   assert.match(dialogsSource, /Text\(this\.remote\)/, '升回确认框必须展示保留的远端地址');
