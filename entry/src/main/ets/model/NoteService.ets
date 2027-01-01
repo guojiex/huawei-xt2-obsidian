@@ -23,9 +23,12 @@ import { FullTextSearchService } from './FullTextSearchService';
 import { WikiLinkService, WikiLinkUpdateReport } from './WikiLinkService';
 import { VaultAccess } from './VaultAccess';
 import { VisionIndexSync } from './VisionIndexSync';
+import { isCopyableNotePath, uniqueCopyNotePath } from './CopyNoteLogic';
 
 const NOTE_DOMAIN: number = 0x0003;
 const NOTE_TAG: string = 'NoteService';
+/** v2.115 复制为新笔记：同名竞争（CREATE_CONFLICT）时重算序号的最大重试次数。 */
+const COPY_NOTE_RETRY_LIMIT: number = 8;
 
 export interface NotePathMutationResult {
   path: string;
@@ -112,6 +115,45 @@ export class NoteService {
     NoteService.ensureParentDirectories(registry, vaultId, relPath);
     await NoteService.enqueueSaveNote(registry, vaultId, relPath, content, null, true);
     hilog.info(NOTE_DOMAIN, NOTE_TAG, '新建笔记');
+  }
+
+  /**
+   * v2.115 复制为新笔记：把已在内存取好的正文（含 frontmatter，逐字）写到同目录新笔记。
+   * - 命名与序号校验走 `CopyNoteLogic` 纯逻辑：`篇名 副本` → `篇名 副本 2`…，不覆盖；
+   * - 经 `createNoteWithContent` → 保存队列 → `AtomicFile` 原子写新路径，失败不留半成品；
+   * - 同名竞争由 `createNoteWithContent` 的 mustBeNew 复核拦下（CREATE_CONFLICT），
+   *   本方法把冲突路径记入 attempted 后重算下一序号，其他写入错误原样抛出（只读存储等）；
+   * - 不改原笔记、不复制附件文件（引用原样保留）、不复制收藏 / 置顶 / 稍后再看 / 历史。
+   */
+  static async copyNoteAsNew(registry: VaultRegistry, vaultId: string, sourceRelPath: string,
+    content: string): Promise<string> {
+    if (!isCopyableNotePath(sourceRelPath)) {
+      throw new Error('只能复制 Markdown 笔记');
+    }
+    if (!NoteService.exists(registry, vaultId, sourceRelPath)) {
+      throw new Error('原笔记已不存在');
+    }
+    const attempted: string[] = [];
+    for (let attempt = 0; attempt < COPY_NOTE_RETRY_LIMIT; attempt++) {
+      const candidate: string = uniqueCopyNotePath(sourceRelPath, (relPath: string): boolean => {
+        return NoteService.exists(registry, vaultId, relPath) || attempted.indexOf(relPath) >= 0;
+      });
+      if (candidate.length === 0) {
+        break;
+      }
+      try {
+        await NoteService.createNoteWithContent(registry, vaultId, candidate, content);
+        return candidate;
+      } catch (error) {
+        const err = error as Error;
+        const message: string = err.message ?? '';
+        if (message.indexOf('CREATE_CONFLICT') !== 0) {
+          throw new Error(message.length > 0 ? message : '写入副本失败');
+        }
+        attempted.push(candidate);
+      }
+    }
+    throw new Error('副本创建失败，请重试');
   }
 
   /**

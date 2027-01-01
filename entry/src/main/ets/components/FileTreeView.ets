@@ -197,6 +197,8 @@ export struct FileTreeView {
   onDeletePath: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
   /** 文件 / 文件夹分享回调，入口放在左滑操作菜单。 */
   onSharePath: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
+  /** v2.115：复制为新笔记回调（仅在线 Markdown 笔记行提供；侧栏只透传，执行在 Index）。 */
+  onCopyPath: (relPath: string) => void = (relPath: string) => {};
   /**
    * 「滑到底直接删除」回调（1.6 第三档 → 1.7）：越过操作条 + DEL_EXTRA 后松手触发。
    * 只有文件行接（原型同款：目录不给滑到底删除，误删一棵子树的代价不该这么轻）；
@@ -603,6 +605,8 @@ export struct FileTreeView {
       this.onSharePath(node.relPath, true);
     } else if (action === 'rename') {
       this.onRenamePath(node.relPath, node.isDir);
+    } else if (action === 'copy' && !node.isDir) {
+      this.onCopyPath(node.relPath);
     } else if (action === 'move') {
       this.onMovePath(node.relPath, node.isDir);
     } else if (action === 'delete') {
@@ -1568,6 +1572,22 @@ export struct FileTreeView {
         hilog.info(TREE_DOMAIN, TREE_TAG, '文件树操作：重命名');
         this.onRenamePath(n.relPath, n.isDir);
       })
+      // v2.115：复制为新笔记（左滑条仅文件行出，位于改名与移动之间）。
+      Row() {
+        Text('复制')
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.brand'))
+      }
+      .width(Size.touch)
+      .height('100%')
+      .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor($r('app.color.brand_bg'))
+      .accessibilityText('复制为新笔记：' + n.name)
+      .onClick(() => {
+        hilog.info(TREE_DOMAIN, TREE_TAG, '文件树操作：复制为新笔记');
+        this.onCopyPath(n.relPath);
+      })
       Row() {
         Text('移动')
           .fontSize(FontSize.caption)
@@ -1639,6 +1659,7 @@ export struct FileTreeView {
         this.PathMenuItem(n, 'pin', this.isPinned(n.relPath) ? '取消置顶' : '置顶',
           'pin', false, false)
         this.PathMenuItem(n, 'rename', '改名', 'rename', false, false)
+        this.PathMenuItem(n, 'copy', '复制为新笔记', 'copyNote', false, false)
       }
       this.PathMenuItem(n, 'move', '移动', 'move', false, false)
       this.PathMenuItem(n, 'delete', '删除', 'trash', true, false)

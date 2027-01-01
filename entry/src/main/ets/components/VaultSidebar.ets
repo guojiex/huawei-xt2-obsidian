@@ -134,6 +134,8 @@ export struct VaultSidebar {
   onMovePath: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
   onDeletePath: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
   onSharePath: (relPath: string, isDir: boolean) => void = (relPath: string, isDir: boolean) => {};
+  /** v2.115：复制为新笔记回调（仅文件行；侧栏只透传，执行在父级 Index）。 */
+  onCopyPath: (relPath: string) => void = (relPath: string) => {};
   onSwipeDelete: (relPath: string) => void = (relPath: string) => {};
   /** 回收站恢复回调，执行与原撤销条一致的恢复服务。 */
   onRestoreTrash: (relPath: string) => void = (relPath: string) => {};
@@ -873,6 +875,7 @@ export struct VaultSidebar {
             onMovePath: (relPath: string, isDir: boolean): void => { this.onMovePath(relPath, isDir); },
             onDeletePath: (relPath: string, isDir: boolean): void => { this.onDeletePath(relPath, isDir); },
             onSharePath: (relPath: string, isDir: boolean): void => { this.onSharePath(relPath, isDir); },
+            onCopyPath: (relPath: string): void => { this.onCopyPath(relPath); },
             onSwipeDelete: (relPath: string): void => { this.onSwipeDelete(relPath); },
             onRestoreTrash: (relPath: string): void => { this.onRestoreTrash(relPath); },
             onPurgeTrash: (relPath: string): void => { this.onPurgeTrash(relPath); },

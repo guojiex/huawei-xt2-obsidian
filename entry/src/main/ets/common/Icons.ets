@@ -41,6 +41,8 @@ const P_CHECK: string = 'M5 12L9 16L19 6';
 const P_DOC: string = 'M7 3h6l4 4v14H7zM13 3v7h4';
 // 文件树笔记（按 v2 icons.note 绘制；圆角用三次贝塞尔代替椭圆弧，缩放参数无 flag 歧义）。
 const P_NOTE: string = 'M14 3H6C4.9 3 4 3.9 4 5V19C4 20.1 4.9 21 6 21H18C19.1 21 20 20.1 20 19V9ZM14 3V9H20M8 13H16M8 17H13';
+// 复制为新笔记（v2.115）：两层错位方框（原型 24 viewBox 双矩形改为同构直线路径）；未在 SYMBOLS 核实，走自绘兜底。
+const P_COPY_NOTE: string = 'M8 8h12v12H8zM4 16V4h12';
 const P_PLUS: string = 'M12 5v14M5 12h14';
 // 缩小（v2.13 知识图谱缩放按钮）：与 P_PLUS 同字重的一条横线
 const P_MINUS: string = 'M5 12h14';
@@ -176,6 +178,8 @@ function pathOf(name: string): string {
     return P_DOC;
   } else if (name === 'note') {
     return P_NOTE;
+  } else if (name === 'copyNote') {
+    return P_COPY_NOTE;
   } else if (name === 'plus') {
     return P_PLUS;
   } else if (name === 'minus') {

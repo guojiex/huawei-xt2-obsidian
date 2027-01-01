@@ -30,6 +30,7 @@ import { AgentMemoryStore } from '../model/AgentMemoryStore';
 import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
 import { QuickNoteDiscardInput, quickNoteDir, quickNoteName, shouldDiscardQuickNote } from '../model/QuickNoteLogic';
+import { isCopyableNotePath } from '../model/CopyNoteLogic';
 import { paneLocationText, paneTitleAccessibility } from '../model/PaneTitleText';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
@@ -496,6 +497,8 @@ struct Index {
   @State private quickNoteCreating: boolean = false;
   // v2.82 82.3：本会话经顶栏一键新建的路径，仅内存、不持久化、不做启动补删。
   private quickNotePaths: string[] = [];
+  // v2.115：复制为新笔记防重入（一次点击最多建一篇副本）。
+  private copyNoteBusy: boolean = false;
   @State paneCloseHovered: string = '';
   private recentOpenStore: RecentOpenStore | null = null;
   private recentErrorStore: RecentErrorStore | null = null;
@@ -9633,6 +9636,114 @@ struct Index {
   }
 
   /**
+   * v2.115 D1：复制为新笔记的入口门禁。只对在线 `.md` / `.markdown` 笔记可用：
+   * 未打开笔记、附件 / 图片行、非 Markdown 路径与库不可用（快照失败或授权失效）都给出
+   * 原因并禁用；回收站条目不在文件树 / 当前笔记链路里，走不到本方法。
+   * 只读存储的写入失败由 copyNoteAsNew 原子写抛错、toastRegistryError 呈现，不留半成品。
+   */
+  private copyNoteBlockedReason(sourcePath: string): string {
+    if (this.currentVaultId.length === 0) {
+      return '还没有笔记本';
+    }
+    if (sourcePath.length === 0) {
+      return '请先打开一篇笔记';
+    }
+    if (!isCopyableNotePath(sourcePath)) {
+      return '只能复制 Markdown 笔记';
+    }
+    try {
+      const report = VaultRegistry.get().accessFor(this.currentVaultId).snapshotReport();
+      if (report.failed) {
+        return '当前知识库不可用';
+      }
+    } catch (_error) {
+      return '当前知识库不可用';
+    }
+    return '';
+  }
+
+  /** v2.115：来源笔记是否正开在工作区某栏（打开状态才优先读编辑器正文）。 */
+  private copyNoteSourceOpen(sourcePath: string): boolean {
+    if (this.topView !== 'note') {
+      return false;
+    }
+    if (sourcePath === this.currentFilePath) {
+      return true;
+    }
+    return !this.isSingleScreenLayout() && sourcePath === this.rightFilePath;
+  }
+
+  /**
+   * v2.115 D3：取待复制正文（含 frontmatter，逐字，不做任何改写）。打开的笔记优先读
+   * 编辑器正文（含未保存修改；不触发保存、不写原笔记 / 不改其 mtime，简单模式先把预览
+   * 待同步编辑回写进编辑器桥，与分享取正文同口径）；未打开或桥未就绪时直接读盘。
+   */
+  private async copyNoteSourceMarkdown(vaultId: string, sourcePath: string): Promise<string> {
+    if (this.copyNoteSourceOpen(sourcePath)) {
+      if (this.experienceMode === 'simple') {
+        await this.flushSimplePreviewChanges();
+      }
+      const bridge: EditorBridge = this.editorBridgeForPath(sourcePath);
+      if (bridge.ready) {
+        try {
+          const live: string = await bridge.getContent();
+          if (this.currentVaultId === vaultId) {
+            return live;
+          }
+        } catch (_error) {
+          // 编辑器桥读取失败：回落读盘，保持只读不改原笔记。
+        }
+      }
+    }
+    const text: string | null = NoteService.tryReadNote(VaultRegistry.get(), vaultId, sourcePath);
+    if (text === null) {
+      throw new Error('无法读取原笔记');
+    }
+    return text;
+  }
+
+  /**
+   * v2.115 115.2：复制为新笔记。顺序：
+   * ① 前置门禁（在线 Markdown 笔记 + 库可用）→ ② 取正文（不保存原笔记）→
+   * ③ `NoteService.copyNoteAsNew`（同目录「篇名 副本」/ 同名序号 + 冲突重试 +
+   * `AtomicFile` 原子写；失败不留半成品）→ ④ 在来源栏打开副本、刷新文件树并定位、
+   * 按模式沿用新建笔记的聚焦行为。创建中防重入；点击时锁定 vaultId，异步途中切库不打开。
+   * 不复制收藏 / 置顶 / 稍后再看 / 历史版本（新路径天然无这些关系），不复制附件文件。
+   */
+  private async onCopyNoteTap(sourcePath: string, targetPane: string): Promise<void> {
+    if (this.copyNoteBusy) {
+      return;
+    }
+    const reason: string = this.copyNoteBlockedReason(sourcePath);
+    if (reason.length > 0) {
+      promptAction.showToast({ message: reason });
+      return;
+    }
+    const vaultId: string = this.currentVaultId;
+    const pane: string = targetPane === 'right' ? 'right' : 'left';
+    this.copyNoteBusy = true;
+    try {
+      const content: string = await this.copyNoteSourceMarkdown(vaultId, sourcePath);
+      if (this.currentVaultId !== vaultId) {
+        return;
+      }
+      const created: string = await NoteService.copyNoteAsNew(VaultRegistry.get(), vaultId,
+        sourcePath, content);
+      if (this.currentVaultId !== vaultId) {
+        return;
+      }
+      this.onSelectFile(created, pane, true);
+      this.revealPath = created;
+      this.refreshFileTree();
+      this.focusQuickNoteBody(pane);
+    } catch (error) {
+      this.toastRegistryError('复制笔记失败', error, 'file', 'create');
+    } finally {
+      this.copyNoteBusy = false;
+    }
+  }
+
+  /**
    * 新建笔记（顺序不能乱）：
    * 1. `normalizeRelPath` —— 消毒 + 补 `.md`（非法输入在这一步就抛错，不会落到磁盘）；
    * 2. `createNote` —— 逐级补建父目录 + 写空文件，重名自动加后缀；
@@ -11784,10 +11895,12 @@ struct Index {
       previewInOtherShown: this.experienceMode === 'professional' && !this.isSingleScreenLayout() &&
         this.paneFilePath(pane).length > 0,
       paneFavorite: this.isFavoriteNote(this.paneFilePath(pane)),
+      copyNoteEnabled: this.copyNoteBlockedReason(this.paneFilePath(pane)).length === 0,
       backlinksShown: this.backlinksExpanded && this.backlinksPane === pane,
       hasWikiLinks: this.vaultHasWikiLinks,
       onMenuOpenChange: (open: boolean): void => { this.paneMoreMenuPane = open ? pane : ''; },
       onToggleFavorite: (): void => { this.toggleFavoriteNote(this.paneFilePath(pane)); },
+      onCopyNote: (): void => { void this.onCopyNoteTap(this.paneFilePath(pane), pane); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(pane); },
       onOpenGraph: (): void => { void this.openKnowledgeGraph(this.paneFilePath(pane)); },
       onEnterImmersive: (): void => { this.enterImmersiveReading(pane); },
@@ -12385,6 +12498,7 @@ struct Index {
       scopeLabel: this.activeNoteMenuScopeLabel(),
       hasActiveNote: this.activeFilePath().length > 0,
       activeFavorite: this.isFavoriteNote(this.activeFilePath()),
+      copyNoteEnabled: this.copyNoteBlockedReason(this.activeFilePath()).length === 0,
       activeBacklinksShown: this.backlinksExpanded && this.backlinksPane === this.activeNotePane(),
       hasWikiLinks: this.vaultHasWikiLinks,
       followPreviewEnabled: this.followPreviewEnabled,
@@ -12405,6 +12519,7 @@ struct Index {
       onWikiLinksRefresh: (): void => { this.scheduleWikiLinkPresenceRefresh(); },
       onShareNote: (): void => { this.shareFlowApi?.openShareNoteDialog(); },
       onToggleFavorite: (): void => { this.toggleFavoriteActiveNote(); },
+      onCopyNote: (): void => { void this.onCopyNoteTap(this.activeFilePath(), this.activeNotePane()); },
       onToggleBacklinks: (): void => { this.toggleBacklinks(this.activeNotePane()); },
       onOpenGraphFromNote: (): void => { void this.openKnowledgeGraph(this.activeFilePath()); },
       onOpenGraphGlobal: (): void => { void this.openKnowledgeGraph(''); },
@@ -12482,6 +12597,10 @@ struct Index {
       onSharePath: (relPath: string, isDir: boolean): void => {
         this.closeNoteNavigation();
         this.shareFlowApi?.openSharePath(relPath, isDir);
+      },
+      onCopyPath: (relPath: string): void => {
+        this.closeNoteNavigation();
+        void this.onCopyNoteTap(relPath, this.activePane);
       },
       onSwipeDelete: (relPath: string): void => {
         this.closeNoteNavigation();

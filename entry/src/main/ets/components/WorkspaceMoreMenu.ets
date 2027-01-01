@@ -26,6 +26,8 @@ export struct WorkspaceMoreMenuButton {
   @Prop scopeLabel: string = '当前笔记';
   @Prop hasActiveNote: boolean = false;
   @Prop activeFavorite: boolean = false;
+  /** v2.115：「复制为新笔记」可用性（当前笔记为在线 Markdown 笔记且库可用）。 */
+  @Prop copyNoteEnabled: boolean = false;
   @Prop activeBacklinksShown: boolean = false;
   @Prop hasWikiLinks: boolean = false;
   @Prop followPreviewEnabled: boolean = false;
@@ -44,6 +46,8 @@ export struct WorkspaceMoreMenuButton {
   onWikiLinksRefresh: () => void = (): void => {};
   onShareNote: () => void = (): void => {};
   onToggleFavorite: () => void = (): void => {};
+  /** v2.115：复制当前笔记为新笔记（执行在 Index）。 */
+  onCopyNote: () => void = (): void => {};
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraphFromNote: () => void = (): void => {};
   onOpenGraphGlobal: () => void = (): void => {};
@@ -164,6 +168,11 @@ export struct WorkspaceMoreMenuButton {
         this.activeFavorite ? '取消收藏此笔记' : '收藏此笔记',
         this.hasActiveNote, (): void => {
           this.onToggleFavorite();
+        })
+      // v2.115：复制为新笔记（当前笔记组，收藏之后；只对在线 Markdown 笔记可用）。
+      this.MobileMoreMenuItem('copyNote', 'copyNote', '复制为新笔记',
+        this.copyNoteEnabled, (): void => {
+          this.onCopyNote();
         })
       this.MobileMoreMenuItem('backlinks', 'link',
         this.activeBacklinksShown ? '隐藏反链' : '查看反链',

@@ -22,8 +22,12 @@ export struct PaneMoreMenuButton {
   @Prop paneFavorite: boolean = false;
   @Prop backlinksShown: boolean = false;
   @Prop hasWikiLinks: boolean = false;
+  /** v2.115：当前栏笔记可复制（在线 Markdown 笔记且库可用）；不可用时菜单项禁用。 */
+  @Prop copyNoteEnabled: boolean = false;
   onMenuOpenChange: (open: boolean) => void = (open: boolean): void => {};
   onToggleFavorite: () => void = (): void => {};
+  /** v2.115：复制当前栏笔记为新笔记（执行在 Index）。 */
+  onCopyNote: () => void = (): void => {};
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraph: () => void = (): void => {};
   onEnterImmersive: () => void = (): void => {};
@@ -78,33 +82,37 @@ export struct PaneMoreMenuButton {
     Column() {
       if (this.followToggleShown) {
         this.PaneMoreMenuItem('follow', 'follow',
-          '跟随编辑：' + (this.followPreviewEnabled ? '开' : '关'), (): void => {
+          '跟随编辑：' + (this.followPreviewEnabled ? '开' : '关'), true, (): void => {
             this.onSetPreviewFollow(!this.followPreviewEnabled);
           })
       }
       if (this.previewInOtherShown) {
-        this.PaneMoreMenuItem('preview', 'fileReference', '在另一栏预览', (): void => {
+        this.PaneMoreMenuItem('preview', 'fileReference', '在另一栏预览', true, (): void => {
           this.onPreviewInOtherPane();
         })
       }
       this.PaneMoreMenuItem('favorite', 'star',
-        this.paneFavorite ? '取消收藏此笔记' : '收藏此笔记', (): void => {
+        this.paneFavorite ? '取消收藏此笔记' : '收藏此笔记', true, (): void => {
           this.onToggleFavorite();
         })
+      // v2.115：复制为新笔记（单屏 / 左右栏菜单均在收藏之后；只对在线 Markdown 笔记可用）。
+      this.PaneMoreMenuItem('copyNote', 'copyNote', '复制为新笔记', this.copyNoteEnabled, (): void => {
+        this.onCopyNote();
+      })
       this.PaneMoreMenuItem('backlinks', 'link',
-        this.backlinksShown ? '隐藏反链' : '查看反链', (): void => {
+        this.backlinksShown ? '隐藏反链' : '查看反链', true, (): void => {
           this.onToggleBacklinks();
         })
       if (this.hasWikiLinks) {
-        this.PaneMoreMenuItem('graphFromNote', 'link', '在图谱中查看', (): void => {
+        this.PaneMoreMenuItem('graphFromNote', 'link', '在图谱中查看', true, (): void => {
           this.onOpenGraph();
         })
       }
       // v2.34 34.2：沉浸阅读对该栏生效（需求：位于「在图谱中查看」之后）。
-      this.PaneMoreMenuItem('immersive', 'focus', '沉浸阅读', (): void => {
+      this.PaneMoreMenuItem('immersive', 'focus', '沉浸阅读', true, (): void => {
         this.onEnterImmersive();
       })
-      this.PaneMoreMenuItem('noteHistory', 'archive', '版本历史', (): void => {
+      this.PaneMoreMenuItem('noteHistory', 'archive', '版本历史', true, (): void => {
         this.onOpenNoteHistory();
       })
     }
@@ -126,7 +134,7 @@ export struct PaneMoreMenuButton {
 
   /** 34.2：栏菜单项——视觉与 MobileMoreMenuItem 同源（48 行高、hover 底色、禁用 40% 沿用 token）。 */
   @Builder
-  PaneMoreMenuItem(action: string, icon: string, label: string, onTap: () => void) {
+  PaneMoreMenuItem(action: string, icon: string, label: string, isEnabled: boolean, onTap: () => void) {
     Row({ space: Space.s3 }) {
       Icon(icon, Space.s5, $r('app.color.text_secondary'))
       Text(label)
@@ -142,9 +150,11 @@ export struct PaneMoreMenuButton {
     .borderRadius(Radius.control)
     .backgroundColor(this.paneMoreHoveredAction === this.pane + '|' + action
       ? $r('app.color.bg_secondary') : Color.Transparent)
+    .opacity(isEnabled ? 1 : 0.4)
+    .enabled(isEnabled)
     .focusable(true)
     .onHover((isHover: boolean): void => {
-      this.paneMoreHoveredAction = isHover ? this.pane + '|' + action : '';
+      this.paneMoreHoveredAction = isHover && isEnabled ? this.pane + '|' + action : '';
     })
     .onClick((): void => {
       this.onMenuOpenChange(false);
