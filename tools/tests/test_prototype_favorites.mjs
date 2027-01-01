@@ -160,7 +160,7 @@ test('favorite rows expose the same left-swipe actions as tree file rows', () =>
   // v1.62：滑到底提交按 data-swipe-commit 分派 —— unpin 先于 unfavorite，其余走删除。
   assert.ok(html.includes("if(button.dataset.swipeCommit==='unpin')togglePin(button.dataset.note);else if(button.dataset.swipeCommit==='unfavorite')toggleFavorite(button.dataset.note);else deleteFile(button.dataset.note);"));
   // 改名与移出收藏仍复用现有文件操作与收藏切换流程。
-  assert.ok(html.includes("$('favList').querySelectorAll('[data-file-action]').forEach(b=>b.onclick=()=>b.dataset.fileAction==='delete'?deleteFile(b.dataset.actionNote):openFileAction(b.dataset.fileAction,b.dataset.actionNote));"));
+  assert.ok(html.includes("$('favList').querySelectorAll('[data-file-action]').forEach(b=>b.onclick=()=>b.dataset.fileAction==='delete'?deleteFile(b.dataset.actionNote):b.dataset.fileAction==='copy'?duplicateNote(b.dataset.actionNote):openFileAction(b.dataset.fileAction,b.dataset.actionNote));"));
   assert.ok(html.includes("$('favList').querySelectorAll('[data-fav-open]').forEach(b=>{b.onclick=()=>{if(swipeSuppressed===b.dataset.note){swipeSuppressed=null;return;}selectNote(b.dataset.favOpen);};"));
   // 滑动互斥与 Esc 收起跨容器生效，触屏横向手势交给 JS、纵向手势留给列表滚动。
   assert.ok(html.includes('document.querySelectorAll(\'[data-file-wrap],[data-folder-wrap]\')'));
