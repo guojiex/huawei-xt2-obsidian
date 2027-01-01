@@ -1736,6 +1736,31 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
 .cover-hidden-el *{color:transparent!important;text-decoration-color:transparent!important}
 @media (prefers-reduced-motion:reduce){.fold-heading .fold-toggle svg{transition:none}}
 </style>
+<style id="presentationDesignStyle">
+/* v2.86 演示状态设计稿：按 H2 分页、只读全屏、浮动工具（结束演示 · 页码 · A−/A+ · 浅/深色）、结束确认。 */
+.presentation-overlay{display:none;position:absolute;inset:0;z-index:60;background:var(--paper);color:var(--ink);flex-direction:column}
+.window.presentation-open>.presentation-overlay{display:flex}
+.presentation-body{flex:1;min-height:0;overflow:auto;padding:var(--s16) var(--s10);box-sizing:border-box}
+.presentation-body .article{max-width:var(--reading-width,760px);margin:0 auto;font-size:var(--body);line-height:var(--leading)}
+.presentation-body .article>*{user-select:none;-webkit-user-select:none}
+.presentation-body .article .presentation-hidden{display:none!important}
+.presentation-toolbar{position:absolute;top:var(--s3);right:var(--s4);display:none;align-items:center;gap:var(--s2);padding:var(--s1) var(--s2);border-radius:var(--pill);background:var(--snack-bg,#1f2329);color:var(--snack-text,#fff);box-shadow:var(--float-shadow);z-index:62}
+.window.presentation-open.chrome-on .presentation-toolbar{display:flex}
+.presentation-toolbar button{min-height:var(--s10);padding:0 var(--s3);border:0;border-radius:var(--control-r,10px);background:transparent;color:inherit;font-size:var(--body)}
+.presentation-toolbar button:hover{background:rgba(255,255,255,.14)}
+.presentation-page{position:absolute;right:var(--s4);bottom:var(--s3);font-size:var(--caption);color:var(--muted);z-index:62}
+.presentation-hint{position:absolute;left:50%;bottom:var(--s8);transform:translateX(-50%);padding:var(--s2) var(--s4);border-radius:var(--pill);background:var(--snack-bg,#1f2329);color:var(--snack-text,#fff);font-size:var(--body);z-index:62}
+.presentation-hint.hidden{display:none}
+.presentation-confirm{position:absolute;inset:0;z-index:63;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.28)}
+.window.presentation-open.confirm-on .presentation-confirm{display:flex}
+.presentation-confirm-card{width:min(420px,calc(100% - var(--s8)));padding:var(--s5);border-radius:var(--r);border:var(--stroke) solid var(--line);background:var(--paper);box-shadow:var(--float-shadow)}
+.presentation-confirm-card h3{margin:0 0 var(--s2);font-size:var(--large)}
+.presentation-confirm-card p{margin:0 0 var(--s4);color:var(--muted);font-size:var(--body)}
+.presentation-confirm-actions{display:flex;gap:var(--s3)}
+.presentation-confirm-actions button{flex:1;min-height:var(--touch);border:0;border-radius:var(--pill);font-size:var(--body);font-weight:500}
+#presentationContinue{background:var(--nav);color:var(--ink)}
+#presentationEnd{background:var(--blue);color:var(--paper)}
+</style>
 </head><body>
 <div class="showcase"><header class="intro"><div><div class="eyebrow">MARKYVA NOTES / DESIGN EXPLORATION 02</div><h1>把空间，留给思考。</h1><p>曜石笔记 · 鸿蒙风格概念稿 · 原创样例，编辑仅保留在本页</p></div><div class="controls" id="designControls"><div class="seg" aria-label="窗口预设"><button id="wide" aria-pressed="true">三屏</button><button id="double" aria-pressed="false">双屏</button><button id="phone" aria-pressed="false">单屏</button></div><button id="rotateViewport" class="icon" aria-label="旋转预览窗口90度" title="旋转 90°" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V3m0 0h5M4 3l4 4M20 16v5m0 0h-5m5 0-4-4"/><rect x="8" y="5" width="8" height="14" rx="2"/></svg></button><label class="demo-toggle" title="直接展开当前栏的 Aa 面板，拖动分隔条或旋转观察跟随"><input id="formatFollowDemo" type="checkbox" role="switch" aria-controls="formatDialog">格式面板跟手</label><label class="demo-toggle"><input id="trashDemo" type="checkbox" role="switch">回收站有内容</label><label class="demo-toggle" title="仅展示 Git 库的同步入口、待推送角标和分享格式，不访问远端"><input id="gitShareDemo" type="checkbox" role="switch">Git 库示意</label><label class="demo-toggle" title="预览左侧未选中任何笔记的空态：编辑/预览与分享置灰不可点"><input id="noNoteDemo" type="checkbox" role="switch">未选笔记</label><label class="demo-toggle" title="预览冷启动启动页：品牌入场动效 + 轮播名言（原生落地归后续版本）"><input id="startupDemo" type="checkbox" role="switch" aria-controls="startupMask">启动页预览</label><label class="demo-toggle" title="叠加状态栏与小白条示意：查看顶部融合与图谱 / 图片 / 沉浸阅读时的系统栏隐藏；不进复现链接，可用 ?sysbar=1 截图"><input id="sysbarDemo" type="checkbox" role="switch">系统栏示意</label><label class="demo-toggle" title="预览 v2.49 笔记内图片删除：简单模式点按图片出现跟手浮条（查看 / 替换 / 删除 / 更多）与两级删除；不写入文件，刷新恢复样例"><input id="imageActionDemo" type="checkbox" role="switch">图片删除演示</label><label class="demo-toggle" title="预览 v2.66 键盘快捷键速查面板（也可按 Ctrl + /）；标「可试」的快捷键在原型中直接生效；可用 ?kbd=1 截图"><input id="kbdDemo" type="checkbox" role="switch" aria-controls="kbdSheet">快捷键面板</label><label class="demo-toggle" title="预览 v2.66 桌面服务卡片：2×2 快速记录、2×4 最近笔记、4×4 最近与概览，含库已加锁形态；点卡片行在应用内打开笔记；可用 ?widgets=1 截图"><input id="widgetDemo" type="checkbox" role="switch" aria-controls="widgetStage">桌面卡片</label><label class="demo-toggle" title="模拟系统字号：栏宽下限按 clamp(1, 1.45) 放大、正文字号同步放大；不进复现链接，可用 ?fontScale= 截图复现">系统字号<select id="fontScaleDemo" aria-label="系统字号演示"><option value="1">标准 1.0</option><option value="1.15">大 1.15</option><option value="1.3">更大 1.3</option><option value="1.45">特大 1.45</option><option value="1.75">关怀 1.75</option></select></label><span id="viewportLabel" class="muted"></span><button id="theme" aria-label="切换深色模式" class="icon" title="切换浅色 / 深色"></button></div></header>
     <section aria-labelledby="reviewTitle" class="review-panel" id="reviewPanel">
@@ -1743,7 +1768,16 @@ pre.simple-protected::after,table.simple-table.simple-protected::after{content:n
         <ol class="review-list" id="reviewList"></ol>
         <div aria-live="polite" class="review-now hidden" id="reviewNow"></div>
     </section>
-    <main class="window" data-mode-style="outline" id="window"><div class="sysbar" id="sysbar" aria-hidden="true"><span class="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M4 18v-2M9 18v-5M14 18v-8M19 18V7"/></svg><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M5 10h9v4H5z"/></svg></span></div><div class="sys-indicator" aria-hidden="true"></div><div class="immersive-chrome" id="immersiveChrome"><div class="ic-top" role="toolbar" aria-label="沉浸阅读"><button type="button" class="icon" id="icExit" aria-label="退出沉浸阅读" title="退出（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><div class="ic-title"><strong id="icTitle"></strong><small id="icMeta"></small></div><button type="button" class="ic-text" id="icEdit">编辑</button></div><div class="ic-bottom" role="toolbar" aria-label="阅读设置"><button type="button" class="icon" id="icSmaller" aria-label="缩小字号">A−</button><div class="ic-progress" id="icProgress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="icBar"></i></div><span class="ic-pct" id="icPct">0%</span><button type="button" class="icon" id="icLarger" aria-label="放大字号">A+</button><button type="button" class="icon" id="icTheme" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button></div></div><p class="immersive-hint" id="immersiveHint" aria-live="polite">轻点屏幕显示工具 · Esc 退出</p>
+    <main class="window" data-mode-style="outline" id="window"><div id="presentationOverlay" class="presentation-overlay" role="dialog" aria-modal="true" aria-label="演示状态">
+<div class="presentation-body" id="presentationBody"><article class="article" id="presentationArticle"></article></div>
+<div class="presentation-toolbar" id="presentationToolbar" role="toolbar" aria-label="演示工具">
+<button type="button" id="presentationEnd">结束演示</button><span id="presentationToolbarPage">1 / 1</span>
+<button type="button" id="presentationZoomOut" aria-label="缩小演示字号">A−</button><button type="button" id="presentationZoomIn" aria-label="放大演示字号">A+</button>
+<button type="button" id="presentationTheme">浅色</button></div>
+<span class="presentation-page" id="presentationPage">1 / 1</span>
+<div class="presentation-hint hidden" id="presentationHint">这篇笔记没有二级标题，整篇作为一页显示；用『## 标题』即可分页</div>
+<div class="presentation-confirm" id="presentationConfirm"><div class="presentation-confirm-card"><h3>结束演示？</h3><p>结束演示后回到原来的阅读状态；笔记内容不会被修改。</p><div class="presentation-confirm-actions"><button type="button" id="presentationContinue">继续演示</button><button type="button" id="presentationEndConfirm">结束演示</button></div></div></div>
+</div><div class="sysbar" id="sysbar" aria-hidden="true"><span class="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 24 24"><path d="M4 18v-2M9 18v-5M14 18v-8M19 18V7"/></svg><svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r=".8"/></svg><svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M5 10h9v4H5z"/></svg></span></div><div class="sys-indicator" aria-hidden="true"></div><div class="immersive-chrome" id="immersiveChrome"><div class="ic-top" role="toolbar" aria-label="沉浸阅读"><button type="button" class="icon" id="icExit" aria-label="退出沉浸阅读" title="退出（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button><div class="ic-title"><strong id="icTitle"></strong><small id="icMeta"></small></div><button type="button" class="ic-text" id="icEdit">编辑</button></div><div class="ic-bottom" role="toolbar" aria-label="阅读设置"><button type="button" class="icon" id="icSmaller" aria-label="缩小字号">A−</button><div class="ic-progress" id="icProgress" role="progressbar" aria-label="阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="icBar"></i></div><span class="ic-pct" id="icPct">0%</span><button type="button" class="icon" id="icLarger" aria-label="放大字号">A+</button><button type="button" class="icon" id="icTheme" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button></div></div><p class="immersive-hint" id="immersiveHint" aria-live="polite">轻点屏幕显示工具 · Esc 退出</p>
         <section class="vault-lock hidden" id="vaultLock" role="dialog" aria-modal="true" aria-labelledby="vaultLockTitle"><div class="vault-lock-card"><span class="vault-lock-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><h2 id="vaultLockTitle"></h2><p class="vault-lock-sub">输入访问密码以打开这个知识库</p><form class="vault-lock-form" id="vaultLockForm" autocomplete="off"><input id="vaultLockInput" type="password" inputmode="numeric" aria-label="访问密码" placeholder="访问密码" aria-describedby="vaultLockError"><button type="submit" class="primary" id="vaultLockSubmit">解锁</button></form><p class="vault-lock-error" id="vaultLockError" role="alert"></p><div class="vault-lock-links"><button type="button" id="vaultLockBack">返回上一个知识库</button><button type="button" id="vaultLockForgot" aria-expanded="false" aria-controls="vaultLockHelp">忘记密码？</button></div><p class="vault-lock-help hidden" id="vaultLockHelp">访问密码只是门禁，笔记文件没有加密。忘记时可在「管理库」里通过系统锁屏验证移除密码；无法验证时，删除该库后重新导入原目录即可（本地沙箱库删除即丢失，请先导出）。</p><p class="vault-lock-demo"><span class="import-demo-tag">演示</span><span>本页演示密码 <b>2468</b></span><button type="button" id="vaultLockFill">一键填入</button></p></div></section>
         <aside class="sidebar" id="navSidebar">
             <div class="sidebar-heading">
@@ -7131,6 +7165,43 @@ function captureBody(body){const text=String(body||'').replace(/\r\n?/g,'\n');re
     const mark=()=>{for(const selector of item.marks)for(const el of document.querySelectorAll(selector))el.classList.add('review-mark');};mark();let rounds=0;const again=setInterval(()=>{mark();if(++rounds>=40)clearInterval(again);},500);
     $('reviewNow').classList.remove('hidden');$('reviewNow').innerHTML='<strong>现在看：'+item.ver+' '+esc(item.title)+(dark?'（深色）':'')+'</strong><ul>'+item.look.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>';
   },400));
+})();
+</script>
+<script>
+/* v2.86 演示状态设计稿：按顶层 H2 分页、只读全屏；?present=1 可复现，笔记内容只读不改。 */
+(function(){
+  let pages=[], pageIndex=0, hasH2=true, zoom=150, theme='', sourceNote=null, hintTimer=0;
+  const overlay=()=>$('presentationOverlay');
+  function pageLabel(){return (Math.min(pageIndex,pages.length-1)+1)+' / '+Math.max(1,pages.length);}
+  function applyPage(reset){pages.forEach((p,i)=>p.forEach(el=>el.classList.toggle('presentation-hidden',i!==pageIndex)));if(reset)$('presentationBody').scrollTop=0;$('presentationPage').textContent=pageLabel();$('presentationToolbarPage').textContent=pageLabel();}
+  function applyZoom(){$('presentationArticle').style.fontSize=zoom+'%';}
+  function applyTheme(){const base=document.documentElement.getAttribute('data-theme')==='dark'?'dark':'light';const eff=theme||base;overlay().setAttribute('data-theme',eff);$('presentationTheme').textContent=eff==='dark'?'深色':'浅色';}
+  function enterPresentation(){if(!$('window')||overlay().classList.contains('open'))return;const id=activeNoteId();const noteObj=id?note(id):null;if(!noteObj||!noteObj.text)return;sourceNote=id;
+    const tmp=document.createElement('div');tmp.innerHTML=renderMarkdown(noteObj.text,false,'presentation-',noteObj);
+    const article=$('presentationArticle');article.innerHTML=tmp.innerHTML;
+    const children=Array.from(article.children);pages=[];let start=0;hasH2=false;
+    for(let i=0;i<children.length;i++){if(children[i].tagName==='H2'){hasH2=true;if(i>0){pages.push(children.slice(start,i));start=i;}}}
+    pages.push(children.slice(start));if(pages.length===0)pages.push([]);
+    pageIndex=0;zoom=150;theme='';applyZoom();applyTheme();
+    $('window').classList.add('presentation-open');$('window').classList.remove('chrome-on','confirm-on');overlay().classList.add('open');
+    applyPage(true);$('presentationHint').classList.toggle('hidden',hasH2);clearTimeout(hintTimer);if(!hasH2)hintTimer=setTimeout(()=>$('presentationHint').classList.add('hidden'),3000);
+    $('presentationContinue').focus();
+  }
+  function requestExit(){if(!overlay().classList.contains('open'))return;$('window').classList.add('confirm-on');$('presentationContinue').focus();}
+  function exitPresentation(){$('window').classList.remove('presentation-open','chrome-on','confirm-on');overlay().classList.remove('open');zoom=150;applyZoom();theme='';applyTheme();}
+  function next(){if(pageIndex>=pages.length-1)return;pageIndex++;applyPage(true);}
+  function prev(){if(pageIndex<=0)return;pageIndex--;applyPage(true);}
+  window.enterPresentation=enterPresentation;window.exitPresentation=exitPresentation;
+  if($('presentationEnd'))$('presentationEnd').onclick=requestExit;
+  if($('presentationEndConfirm'))$('presentationEndConfirm').onclick=exitPresentation;
+  if($('presentationContinue'))$('presentationContinue').onclick=()=>$('window').classList.remove('confirm-on');
+  if($('presentationZoomIn'))$('presentationZoomIn').onclick=()=>{zoom=Math.min(200,zoom+25);applyZoom();};
+  if($('presentationZoomOut'))$('presentationZoomOut').onclick=()=>{zoom=Math.max(50,zoom-25);applyZoom();};
+  if($('presentationTheme'))$('presentationTheme').onclick=()=>{const base=document.documentElement.getAttribute('data-theme')==='dark'?'dark':'light';theme=(theme||base)==='dark'?'light':'dark';applyTheme();};
+  if($('presentationOverlay'))$('presentationOverlay').addEventListener('click',e=>{if(e.target.closest('.presentation-toolbar')||e.target.closest('.presentation-confirm'))return;const w=$('window');w.classList.toggle('chrome-on');});
+  document.addEventListener('keydown',e=>{if(!overlay().classList.contains('open'))return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();requestExit();return;}const k=e.key;if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||(k===' '&&!e.shiftKey)){e.preventDefault();next();}else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp'||(k===' '&&e.shiftKey)){e.preventDefault();prev();}else if(k==='Home'){e.preventDefault();pageIndex=0;applyPage(true);}else if(k==='End'){e.preventDefault();pageIndex=pages.length-1;applyPage(true);}},true);
+  const params=new URLSearchParams(window.location.search);
+  if(params.get('present')==='1')setTimeout(enterPresentation,0);
 })();
 </script>
 </body></html>

@@ -41,6 +41,8 @@ export struct PaneMoreMenuButton {
   onToggleBacklinks: () => void = (): void => {};
   onOpenGraph: () => void = (): void => {};
   onEnterImmersive: () => void = (): void => {};
+  /** v2.86：进入演示状态（按二级标题分页的只读全屏演示）。 */
+  onEnterPresentation: () => void = (): void => {};
   onOpenNoteHistory: () => void = (): void => {};
   onPreviewInOtherPane: () => void = (): void => {};
   onSetPreviewFollow: (enabled: boolean) => void = (enabled: boolean): void => {};
@@ -132,6 +134,10 @@ export struct PaneMoreMenuButton {
       // v2.34 34.2：沉浸阅读对该栏生效（需求：位于「在图谱中查看」之后）。
       this.PaneMoreMenuItem('immersive', 'focus', '沉浸阅读', true, (): void => {
         this.onEnterImmersive();
+      })
+      // v2.86：演示（沉浸阅读之后；按 H2 分页只读全屏）。
+      this.PaneMoreMenuItem('presentation', 'presentation', '演示', true, (): void => {
+        this.onEnterPresentation();
       })
       this.PaneMoreMenuItem('noteHistory', 'archive', '版本历史', true, (): void => {
         this.onOpenNoteHistory();

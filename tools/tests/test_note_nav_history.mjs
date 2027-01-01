@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -37,6 +37,7 @@ class NoteNavHarness {
   setDrawerOpen(open) { this.drawerOpen = open; }
   setSidebarCollapsed(collapsed) { this.sidebarCollapsed = collapsed; }
   scheduleWorkspaceSessionSave() {}
+  isPresentationActive() { return typeof this.presentationPane === 'string' && this.presentationPane.length > 0; }
   leaveSecondaryView() { this.topView = 'note'; }
 }
 module.exports = NoteNavHarness;
@@ -59,6 +60,7 @@ function createHarness(overrides = {}) {
     topView: 'note',
     breakpoint: Breakpoint.LG,
     moreMenuOpen: false,
+    presentationPane: '',
     // v2.34 34.2：onBackPress 最前置沉浸消费与栏「⋯」菜单需要这两个字段。
     immersivePane: '',
     immersiveChromeVisible: false,

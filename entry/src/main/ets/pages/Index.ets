@@ -95,6 +95,8 @@ import { NoteLintDialog } from '../components/NoteLintDialog';
 import { NoteLint, NoteLintReport } from '../model/NoteLint';
 import { QuickSwitcher } from '../components/QuickSwitcher';
 import { KeyboardShortcutsSheet } from '../components/KeyboardShortcutsSheet';
+import { PresentationExitDialog } from '../components/PresentationExitDialog';
+import { PresentationLogic } from '../model/PresentationLogic';
 import { TrashService, UndoSnap, TrashItem, PurgeAllOutcome } from '../model/TrashService';
 import { RecentOpenStore } from '../model/RecentOpenStore';
 import {
@@ -819,6 +821,24 @@ struct Index {
    * 只作用于沉浸会话，退出即清空，不写设置项 / 存储键（需求 §4 明确不做）。
    */
   @State immersiveThemeOverride: string = '';
+  /** v2.86 演示状态：与 immersivePane 同层级；记录来源以便退出时回到进入前状态。 */
+  @State presentationPane: string = '';
+  private presentationSource: string = 'note';
+  @State presentationPageIndex: number = 0;
+  @State presentationPageCount: number = 1;
+  @State presentationHasH2: boolean = true;
+  @State presentationZoomPercent: number = PresentationLogic.START_ZOOM_MIN;
+  @State presentationThemeOverride: string = '';
+  @State presentationChromeVisible: boolean = false;
+  @State presentationHintVisible: boolean = false;
+  @State presentationScrollable: boolean = false;
+  @State presentationAtBottom: boolean = true;
+  @State presentationBoundaryPulse: string = '';
+  private presentationBaseZoomPercent: number = 100;
+  private presentationHintTimer: number = -1;
+  private presentationBoundaryTimer: number = -1;
+  private presentationNoHeadingHintShown: boolean = false;
+  private presentationExitCtl: CustomDialogController | null = null;
   @State leftPaneWidthVp: number = 0;
   @State rightPaneWidthVp: number = 0;
   @State leftComposing: boolean = false;
@@ -2160,6 +2180,9 @@ struct Index {
   }
 
   private noteContentWidth(): number {
+    if (typeof this.presentationPane === 'string' && this.presentationPane.length > 0) {
+      return this.windowWidthVp;
+    }
     const progress: number = this.noteNavigationProgress();
     const navWidth: number = this.noteNavigationWidth() * progress;
     return Math.max(0, this.windowWidthVp - navWidth);
@@ -2343,6 +2366,9 @@ struct Index {
   }
 
   private notePaneWidth(pane: string): Length {
+    if (this.isPresentationActive()) {
+      return pane === this.presentationPane ? '100%' : 0;
+    }
     if (this.isSingleScreenLayout() || this.focused) {
       return this.activePane === pane ? '100%' : 0;
     }
@@ -2361,6 +2387,9 @@ struct Index {
   }
 
   private notePaneVisible(pane: string): boolean {
+    if (this.isPresentationActive()) {
+      return pane === this.presentationPane;
+    }
     if (this.isSingleScreenLayout() || this.focused) {
       return this.activePane === pane;
     }
@@ -3433,6 +3462,17 @@ struct Index {
 
   /** Ctrl+= / Ctrl+- / Ctrl+0：普通模式写当前预览桥；沉浸中复用既有缩放状态与计时器。 */
   private adjustReadingZoomByKeyboardShortcut(action: string): void {
+    if (this.isPresentationActive()) {
+      if (action === 'zoom-in') {
+        this.stepPresentationZoom(PresentationLogic.ZOOM_STEP);
+      } else if (action === 'zoom-out') {
+        this.stepPresentationZoom(-PresentationLogic.ZOOM_STEP);
+      } else if (action === 'zoom-reset') {
+        this.presentationZoomPercent = PresentationLogic.START_ZOOM_MIN;
+        this.previewBridgeForPane(this.presentationPane).setPreviewZoomPercent(this.presentationZoomPercent);
+      }
+      return;
+    }
     const immersive: boolean = this.immersivePane.length > 0;
     const pane: string = immersive ? this.immersivePane : this.activePane;
     const current: number = immersive ? this.immersiveZoomPercent :
@@ -3455,6 +3495,15 @@ struct Index {
 
   /** v2.68 68.3：根组件 keyboardShortcut 回调；Ctrl+/ 始终可切换，其他键不得穿透浮层或跨界执行。 */
   private handleGlobalKeyboardShortcut(action: string): void {
+    if (this.isPresentationActive()) {
+      if (PresentationLogic.shouldBlockShortcut(action, true)) {
+        return;
+      }
+      if (this.topView === 'note') {
+        this.adjustReadingZoomByKeyboardShortcut(action);
+      }
+      return;
+    }
     if (action === 'shortcuts') {
       this.keyboardShortcutsOpen = !this.keyboardShortcutsOpen;
       return;
@@ -3511,6 +3560,11 @@ struct Index {
    * ⑥ 链接跳转返回历史（v2.9）；都不是则返 false 走系统默认（退出应用）。
    */
   onBackPress(): boolean {
+    // v2.86：演示中返回键 / 返回手势 / Esc 先弹结束确认，确认后才退出。
+    if (this.isPresentationActive()) {
+      this.requestPresentationExit();
+      return true;
+    }
     // v2.79：随手记面板打开时，返回键 / Esc 先走未提交输入确认，不直接关闭丢稿。
     if (this.captureCtl) {
       this.requestCloseCapture();
@@ -3580,6 +3634,35 @@ struct Index {
   private handleRootKeyEvent(event: KeyEvent): boolean {
     if (event.type !== KeyType.Down) {
       return false;
+    }
+    if (this.isPresentationActive()) {
+      const shift: boolean = event.getModifierKeyState !== undefined && event.getModifierKeyState(['Shift']);
+      const ctrl: boolean = event.getModifierKeyState !== undefined && event.getModifierKeyState(['Ctrl']);
+      const action: string = PresentationLogic.keyAction(event.keyCode, shift, ctrl);
+      if (action === 'exit') {
+        this.requestPresentationExit();
+        return true;
+      }
+      if (action === 'next' || action === 'prev' || action === 'first' || action === 'last') {
+        this.previewBridgeForPane(this.presentationPane).presentationCommand(action);
+        return true;
+      }
+      if (action === 'zoom-in' || action === 'zoom-out' || action === 'zoom-reset') {
+        this.adjustReadingZoomByKeyboardShortcut(action);
+        return true;
+      }
+      if (action === 'enter') {
+        return true;
+      }
+      if (event.keyCode === PresentationLogic.KEY_SPACE || event.keyCode === PresentationLogic.KEY_PAGE_UP ||
+        event.keyCode === PresentationLogic.KEY_PAGE_DOWN || event.keyCode === PresentationLogic.KEY_DPAD_UP ||
+        event.keyCode === PresentationLogic.KEY_DPAD_DOWN || event.keyCode === PresentationLogic.KEY_DPAD_LEFT ||
+        event.keyCode === PresentationLogic.KEY_DPAD_RIGHT) {
+        return true;
+      }
+    } else if (event.keyCode === PresentationLogic.KEY_F5 && this.topView === 'note') {
+      this.enterPresentation(this.immersivePane.length > 0 ? this.immersivePane : this.activeNotePane());
+      return true;
     }
     if (event.keyCode === KeyCode.KEYCODE_ESCAPE) {
       if (this.keyboardShortcutsOpen) {
@@ -5603,8 +5686,231 @@ struct Index {
     }, 0);
   }
 
+  // ===== v2.86 演示状态：进入 / 退出确认 / 翻页 / 缩放 / 拦截 =====
+
+  /** 演示中状态统一入口（D5 要求的集中状态，不在各处散判）。 */
+  private isPresentationActive(): boolean {
+    return this.presentationPane.length > 0;
+  }
+
+  /** 进入演示：从笔记（先进沉浸只读）或从沉浸阅读浮动工具直接切换；不写任何文件。 */
+  enterPresentation(rawPane: string): void {
+    if (this.topView !== 'note' || this.isPresentationActive()) {
+      return;
+    }
+    let pane: string = rawPane === 'right' ? 'right' : (rawPane === 'left' ? 'left' : this.activeNotePane());
+    if (this.immersivePane.length > 0) {
+      pane = this.immersivePane;
+      this.presentationSource = 'immersive';
+    }
+    if (this.paneFilePath(pane).length === 0) {
+      promptAction.showToast({ message: '请先打开一篇笔记' });
+      return;
+    }
+    this.moreMenuOpen = false;
+    this.paneMoreMenuPane = '';
+    if (this.immersivePane.length === 0) {
+      this.enterImmersiveReading(pane);
+      if (this.immersivePane.length === 0) {
+        return;
+      }
+      pane = this.immersivePane;
+      this.presentationSource = 'note';
+    }
+    this.presentationBaseZoomPercent = this.immersiveZoomPercent;
+    this.presentationPane = pane;
+    this.presentationPageIndex = 0;
+    this.presentationPageCount = 1;
+    this.presentationHasH2 = true;
+    this.presentationScrollable = false;
+    this.presentationAtBottom = true;
+    this.presentationBoundaryPulse = '';
+    this.presentationNoHeadingHintShown = false;
+    this.presentationZoomPercent = PresentationLogic.startZoomPercent(this.presentationBaseZoomPercent);
+    this.presentationThemeOverride = this.immersiveThemeOverride;
+    this.presentationChromeVisible = false;
+    this.presentationHintVisible = false;
+    this.immersiveChromeVisible = false;
+    this.immersiveHintVisible = false;
+    this.clearImmersiveTimers();
+    this.closeNoteNavigation();
+    const bridge: PreviewBridge = this.previewBridgeForPane(pane);
+    bridge.setPreviewZoomPercent(this.presentationZoomPercent);
+    bridge.setPresentationMode(true);
+  }
+
+  /** 返回键 / 返回手势 / Esc / 浮动工具「结束演示」统一先弹确认。 */
+  requestPresentationExit(): void {
+    if (!this.isPresentationActive() || this.presentationExitCtl !== null) {
+      return;
+    }
+    this.presentationExitCtl = new CustomDialogController({
+      builder: PresentationExitDialog({
+        singleScreen: this.isSingleScreenLayout(),
+        windowWidthVp: this.windowWidthVp,
+        onContinue: (): void => {
+          this.presentationExitCtl = null;
+        },
+        onEnd: (): void => {
+          this.presentationExitCtl = null;
+          this.exitPresentation();
+        }
+      }),
+      alignment: this.isSingleScreenLayout() ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: false,
+      cancel: (): void => {
+        this.presentationExitCtl = null;
+      },
+      customStyle: true
+    });
+    this.presentationExitCtl.open();
+  }
+
+  /** 确认结束后退出：回到进入前状态（沉浸阅读进入的回沉浸；否则回原布局），恢复字号并还焦点。 */
+  private exitPresentation(): void {
+    const pane: string = this.presentationPane;
+    if (pane.length === 0) {
+      return;
+    }
+    const source: string = this.presentationSource;
+    this.clearPresentationTimers();
+    const bridge: PreviewBridge = this.previewBridgeForPane(pane);
+    bridge.setPresentationMode(false);
+    bridge.setPreviewZoomPercent(this.presentationBaseZoomPercent);
+    this.presentationPane = '';
+    this.presentationPageIndex = 0;
+    this.presentationPageCount = 1;
+    this.presentationHasH2 = true;
+    this.presentationChromeVisible = false;
+    this.presentationHintVisible = false;
+    this.presentationThemeOverride = '';
+    this.presentationBoundaryPulse = '';
+    this.presentationScrollable = false;
+    this.presentationAtBottom = true;
+    this.presentationSource = 'note';
+    if (source === 'note') {
+      this.exitImmersiveReading(false);
+    } else {
+      this.immersiveZoomPercent = this.presentationBaseZoomPercent;
+      bridge.setPreviewZoomPercent(this.immersiveZoomPercent);
+      setTimeout((): void => {
+        FocusRequest.safely(this.getUIContext(), 'pane-title-' + pane);
+      }, 0);
+    }
+  }
+
+  /** Web 演示状态回报：按当前演示栏校验，只接收页数 / 页码 / 可滚动等非内容字段。 */
+  private handlePresentationState(pane: string, payload: string): void {
+    if (this.presentationPane !== pane) {
+      return;
+    }
+    let parsed: Record<string, Object>;
+    try {
+      parsed = JSON.parse(payload) as Record<string, Object>;
+    } catch (error) {
+      return;
+    }
+    const countRaw: Object = parsed['pageCount'];
+    const indexRaw: Object = parsed['pageIndex'];
+    const count: number = typeof countRaw === 'number' && (countRaw as number) > 0
+      ? Math.floor(countRaw as number) : 1;
+    const index: number = typeof indexRaw === 'number'
+      ? PresentationLogic.clampPageIndex(Math.floor(indexRaw as number), count) : 0;
+    this.presentationPageCount = count;
+    this.presentationPageIndex = index;
+    const hasH2Raw: Object = parsed['hasH2'];
+    if (typeof hasH2Raw === 'boolean') {
+      this.presentationHasH2 = hasH2Raw as boolean;
+    }
+    const scrollableRaw: Object = parsed['scrollable'];
+    if (typeof scrollableRaw === 'boolean') {
+      this.presentationScrollable = scrollableRaw as boolean;
+    }
+    const atBottomRaw: Object = parsed['atBottom'];
+    if (typeof atBottomRaw === 'boolean') {
+      this.presentationAtBottom = atBottomRaw as boolean;
+    }
+    const boundaryRaw: Object = parsed['boundary'];
+    const boundary: string = typeof boundaryRaw === 'string' ? boundaryRaw as string : '';
+    if (boundary === 'next' || boundary === 'prev') {
+      this.pulsePresentationBoundary(boundary);
+    }
+    if (!this.presentationHasH2 && !this.presentationNoHeadingHintShown) {
+      this.presentationNoHeadingHintShown = true;
+      this.showPresentationNoHeadingHint();
+    }
+  }
+
+  private pulsePresentationBoundary(direction: string): void {
+    if (this.presentationBoundaryTimer >= 0) {
+      clearTimeout(this.presentationBoundaryTimer);
+    }
+    this.presentationBoundaryPulse = direction;
+    this.presentationBoundaryTimer = setTimeout((): void => {
+      this.presentationBoundaryTimer = -1;
+      this.presentationBoundaryPulse = '';
+    }, 180);
+  }
+
+  private showPresentationNoHeadingHint(): void {
+    if (this.presentationHintTimer >= 0) {
+      clearTimeout(this.presentationHintTimer);
+    }
+    this.presentationHintVisible = true;
+    this.presentationHintTimer = setTimeout((): void => {
+      this.presentationHintTimer = -1;
+      this.presentationHintVisible = false;
+    }, PresentationLogic.NO_HEADING_HINT_MS);
+  }
+
+  private clearPresentationTimers(): void {
+    if (this.presentationHintTimer >= 0) {
+      clearTimeout(this.presentationHintTimer);
+      this.presentationHintTimer = -1;
+    }
+    if (this.presentationBoundaryTimer >= 0) {
+      clearTimeout(this.presentationBoundaryTimer);
+      this.presentationBoundaryTimer = -1;
+    }
+  }
+
+  private togglePresentationChrome(): void {
+    if (!this.isPresentationActive()) {
+      return;
+    }
+    this.presentationChromeVisible = !this.presentationChromeVisible;
+  }
+
+  private stepPresentationZoom(delta: number): void {
+    if (!this.isPresentationActive()) {
+      return;
+    }
+    const next: number = PresentationLogic.stepZoom(this.presentationZoomPercent, delta);
+    if (next === this.presentationZoomPercent) {
+      return;
+    }
+    this.presentationZoomPercent = next;
+    this.previewBridgeForPane(this.presentationPane).setPreviewZoomPercent(next);
+  }
+
+  private presentationEffectiveTheme(): string {
+    const base: string = AppStorage.get<string>('appTheme') === 'dark' ? 'dark' : 'light';
+    return this.presentationThemeOverride.length > 0 ? this.presentationThemeOverride : base;
+  }
+
+  private togglePresentationTheme(): void {
+    if (!this.isPresentationActive()) {
+      return;
+    }
+    this.presentationThemeOverride = this.presentationEffectiveTheme() === 'dark' ? 'light' : 'dark';
+  }
+
   /** 34.4：轻点正文非交互位——工具显示中则收起，否则唤出并启动 3.5 秒自动隐藏计时。 */
   toggleImmersiveChrome(): void {
+    if (this.isPresentationActive()) {
+      this.togglePresentationChrome();
+      return;
+    }
     if (this.immersivePane.length === 0) {
       return;
     }
@@ -5741,8 +6047,11 @@ struct Index {
     this.armImmersiveChromeTimer();
   }
 
-  /** 沉浸栏预览 Web 的主题覆盖值（空串回落到组件自身 appTheme 跟随逻辑）。 */
+  /** 沉浸栏预览 Web 的主题覆盖值（空串回落到组件自身 appTheme 跟随逻辑）；演示优先。 */
   private immersiveThemeForPane(pane: string): string {
+    if (this.presentationPane === pane) {
+      return this.presentationThemeOverride;
+    }
     return this.immersivePane === pane ? this.immersiveThemeOverride : '';
   }
 
@@ -12412,6 +12721,7 @@ struct Index {
       onToggleBacklinks: (): void => { this.toggleBacklinks(pane); },
       onOpenGraph: (): void => { void this.openKnowledgeGraph(this.paneFilePath(pane)); },
       onEnterImmersive: (): void => { this.enterImmersiveReading(pane); },
+      onEnterPresentation: (): void => { this.enterPresentation(pane); },
       onOpenNoteHistory: (): void => { this.openNoteHistoryDialog(pane); },
       onPreviewInOtherPane: (): void => { this.previewActiveNoteInOtherPane(pane); },
       onSetPreviewFollow: (enabled: boolean): void => { this.setPreviewFollowEnabled(enabled); }
@@ -12562,6 +12872,7 @@ struct Index {
           }
           .width(this.noteNavigationWidth())
           .height('100%')
+          .visibility(this.isPresentationActive() ? Visibility.None : Visibility.Visible)
           .backgroundColor($r('app.color.bg_navigation'))
           // v2.34 34.1：常驻侧栏表面双向延伸（含状态栏），内部 VaultSidebar 已做顶部内容避让。
           .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -12641,8 +12952,11 @@ struct Index {
       }
 
       // v2.34 34.3/34.4：沉浸阅读浮层（提示胶囊 + 轻点出现的浮动工具）。
-      if (this.immersivePane.length > 0) {
+      if (this.immersivePane.length > 0 && !this.isPresentationActive()) {
         this.ImmersiveReadingOverlay()
+      }
+      if (this.isPresentationActive()) {
+        this.PresentationOverlay()
       }
     }
     .width('100%')
@@ -12687,6 +13001,19 @@ struct Index {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
           .margin({ left: Space.s2, right: Space.s2 })
+          Text('演示')
+            .fontSize(FontSize.body2)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .height(ImmersiveReading.chromeButton)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .borderRadius(Radius.control)
+            .textAlign(TextAlign.Center)
+            .id('immersive-presentation-button')
+            .onClick((): void => {
+              this.enterPresentation(this.immersivePane);
+            })
+            .accessibilityText('进入演示')
           Text('编辑')
             .fontSize(FontSize.body2)
             .fontWeight(Weight.medium)
@@ -12831,6 +13158,115 @@ struct Index {
       })
       .accessibilityText(tip)
       .accessibilityRole(AccessibilityRoleType.BUTTON)
+  }
+
+  /** v2.86：演示浮层——轻点出现的浮动工具（结束演示 · 页码 · A− / A+ · 浅 / 深色）+ 底部页码 + 无 H2 提示。 */
+  @Builder
+  PresentationOverlay() {
+    Stack({ alignContent: Alignment.TopEnd }) {
+      if (this.presentationChromeVisible) {
+        Row({ space: Space.s2 }) {
+          Text('结束演示')
+            .fontSize(FontSize.body2)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .height(ImmersiveReading.chromeButton)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .borderRadius(Radius.control)
+            .focusable(true)
+            .id('presentation-end-button')
+            .onClick((): void => { this.requestPresentationExit(); })
+            .accessibilityText('结束演示')
+          Text(PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
+            .fontSize(FontSize.caption)
+            .fontColor($r('app.color.snack_text'))
+            .padding({ left: Space.s2, right: Space.s2 })
+            .accessibilityText('第 ' + PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
+          Text('A−')
+            .fontSize(FontSize.body1)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .width(ImmersiveReading.chromeButton)
+            .height(ImmersiveReading.chromeButton)
+            .textAlign(TextAlign.Center)
+            .borderRadius(Radius.full)
+            .focusable(true)
+            .id('presentation-zoom-out')
+            .onClick((): void => { this.stepPresentationZoom(-PresentationLogic.ZOOM_STEP); })
+            .accessibilityText('缩小演示字号')
+          Text('A+')
+            .fontSize(FontSize.body1)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .width(ImmersiveReading.chromeButton)
+            .height(ImmersiveReading.chromeButton)
+            .textAlign(TextAlign.Center)
+            .borderRadius(Radius.full)
+            .focusable(true)
+            .id('presentation-zoom-in')
+            .onClick((): void => { this.stepPresentationZoom(PresentationLogic.ZOOM_STEP); })
+            .accessibilityText('放大演示字号')
+          Text(this.presentationEffectiveTheme() === 'dark' ? '深色' : '浅色')
+            .fontSize(FontSize.body2)
+            .fontWeight(Weight.medium)
+            .fontColor($r('app.color.snack_text'))
+            .height(ImmersiveReading.chromeButton)
+            .padding({ left: Space.s3, right: Space.s3 })
+            .borderRadius(Radius.control)
+            .textAlign(TextAlign.Center)
+            .focusable(true)
+            .id('presentation-theme-button')
+            .onClick((): void => { this.togglePresentationTheme(); })
+            .accessibilityText('切换演示浅色或深色')
+        }
+        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
+        .borderRadius(Radius.full)
+        .backgroundColor($r('app.color.snack_bg'))
+        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 0 })
+        .margin({ top: this.statusBarClearanceVp() + Space.s2, right: Space.s4 })
+      }
+
+      Column() {
+        Text(PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
+          .fontSize(FontSize.caption)
+          .fontColor($r('app.color.text_tertiary'))
+          .translate({
+            x: this.presentationBoundaryPulse === 'next' ? -Space.s1
+              : (this.presentationBoundaryPulse === 'prev' ? Space.s1 : 0)
+          })
+          .animation({ duration: Motion.durFast, curve: Motion.navCurve })
+          .id('presentation-page-indicator')
+          .accessibilityText('第 ' + PresentationLogic.pageLabel(this.presentationPageIndex,
+            this.presentationPageCount))
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .alignItems(HorizontalAlign.End)
+      .padding({ left: Space.s4, right: Space.s4, bottom: Space.s3 })
+      .hitTestBehavior(HitTestMode.None)
+
+      if (this.presentationHintVisible) {
+        Column() {
+          Text('这篇笔记没有二级标题，整篇作为一页显示；用『## 标题』即可分页')
+            .fontSize(FontSize.body2)
+            .fontColor($r('app.color.snack_text'))
+            .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
+            .borderRadius(Radius.full)
+            .backgroundColor($r('app.color.snack_bg'))
+            .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 0 })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .padding({ bottom: Space.s8 })
+        .hitTestBehavior(HitTestMode.None)
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
   @Builder
@@ -13040,6 +13476,7 @@ struct Index {
       onOpenGraphFromNote: (): void => { void this.openKnowledgeGraph(this.activeFilePath()); },
       onOpenGraphGlobal: (): void => { void this.openKnowledgeGraph(''); },
       onEnterImmersive: (): void => { this.enterImmersiveReading(this.activeNotePane()); },
+      onEnterPresentation: (): void => { this.enterPresentation(this.activeNotePane()); },
       onOpenNoteHistory: (): void => { this.openNoteHistoryDialog(this.activeNotePane()); },
       onPreviewInOtherPane: (): void => { this.previewActiveNoteInOtherPane(this.activeNotePane()); },
       onSetPreviewFollow: (enabled: boolean): void => { this.setPreviewFollowEnabled(enabled); },
@@ -13636,6 +14073,9 @@ struct Index {
             onImmersiveChromeToggle: (): void => {
               this.toggleImmersiveChrome();
             },
+            onPresentationState: (payload: string): void => {
+              this.handlePresentationState('right', payload);
+            },
             onReady: (): void => {
               if (!this.workspaceSessionRestoreStarted) {
                 void this.initializeWorkspaceSession();
@@ -13944,6 +14384,9 @@ struct Index {
           },
           onImmersiveChromeToggle: (): void => {
             this.toggleImmersiveChrome();
+          },
+          onPresentationState: (payload: string): void => {
+            this.handlePresentationState('left', payload);
           },
           onReady: (): void => {
             if (!this.workspaceSessionRestoreStarted) {

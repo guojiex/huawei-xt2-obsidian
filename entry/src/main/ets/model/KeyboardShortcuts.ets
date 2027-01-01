@@ -49,6 +49,9 @@ export const KEYBOARD_SHORTCUT_GROUPS: KeyboardShortcutGroup[] = [
     title: '阅读与朗读',
     entries: [
       { action: '沉浸阅读', combo: 'Ctrl+Shift+Enter', available: true },
+      // v2.86：演示入口与翻页键说明（XT2 外接键盘 F5 / 翻页笔实测待用户验收）。
+      { action: '演示', combo: 'F5', available: true },
+      { action: '演示中翻页 / 结束', combo: 'PageUp / PageDown / Esc', available: true },
       { action: '朗读 / 暂停', combo: 'Ctrl+Shift+U', available: false },
       { action: '正文放大 / 缩小', combo: 'Ctrl+= / Ctrl+-', available: true },
       { action: '正文恢复 100%', combo: 'Ctrl+0', available: true }

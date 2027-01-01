@@ -378,6 +378,32 @@ const html = `<!doctype html>
   #content.immersive-reading [data-simple-mode-hint]::after {
     display: none;
   }
+  /* v2.86 演示状态：只显示当前页；正文居中限行宽；页内可滚动时底部渐隐；禁选区 / 长按选字；
+     标签、属性入口与 frontmatter 不在演示中显示，也不响应任何交互。 */
+  #content.presentation-mode {
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    overscroll-behavior: none;
+  }
+  #content.presentation-mode .preview-body {
+    max-width: var(--reading-width, 760px); margin-left: auto; margin-right: auto;
+  }
+  #content.presentation-mode .presentation-hidden { display: none !important; }
+  #content.presentation-mode .note-tags,
+  #content.presentation-mode .md-props-entry { display: none !important; }
+  #content.presentation-mode [contenteditable] { caret-color: transparent; }
+  #content.presentation-mode [contenteditable]:focus { outline: none; }
+  #content.presentation-mode .preview-source-block.simple-block-active > * { outline: none; }
+  #content.presentation-mode [data-simple-mode-hint]::after { display: none; }
+  #content.presentation-mode .note-tag,
+  #content.presentation-mode .md-props-entry,
+  #content.presentation-mode .callout-title,
+  #content.presentation-mode .katex,
+  #content.presentation-mode .math-error { cursor: default; }
+  #content.presentation-mode.presentation-scrollable:not(.presentation-at-bottom) {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--s12)), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--s12)), transparent 100%);
+  }
+
   /* 屏蔽元素（标签 chip / 属性入口 / 提示块标题 / 公式）沉浸中不响应，给出默认光标。 */
   #content.immersive-reading .note-tag,
   #content.immersive-reading .md-props-entry,

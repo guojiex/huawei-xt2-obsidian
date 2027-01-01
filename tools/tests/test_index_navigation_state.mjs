@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -23,6 +23,7 @@ function method(startMarker, endMarker) {
 const code = transformSync(`
 class NavigationHarness {
   scheduleWorkspaceSessionSave() {}
+  isPresentationActive() { return typeof this.presentationPane === 'string' && this.presentationPane.length > 0; }
   ${method('  private setSidebarCollapsed(collapsed: boolean): void {', '\n  private setDrawerOpen(')}
   ${method('  private setDrawerOpen(open: boolean): void {', '\n  private closeNoteNavigation(')}
   ${method('  private singleScreenNavigationOpen(): boolean {', '\n  private ensureRecentOpenStore()')}
@@ -49,6 +50,7 @@ class NavigationGeometryHarness {
   ${method('  private notePaneWidth(pane: string): Length {', '\n  private notePaneVisible(')}
   ${method('  private notePaneVisible(pane: string): boolean {', '\n  private startNavigationDrag(')}
 
+  isPresentationActive() { return typeof this.presentationPane === 'string' && this.presentationPane.length > 0; }
   isSingleLandscape() { return false; }
   isSingleScreenLayout() { return this.breakpoint === Breakpoint.SM || this.isSingleLandscape(); }
   noteContentRatio() { return this.contentRatio; }
@@ -93,6 +95,7 @@ function createHarness(overrides = {}) {
     activePane: 'left',
     referenceVisible: true,
     moreMenuOpen: true,
+    presentationPane: '',
     // v2.34 34.2：onBackPress 最前置沉浸消费与栏「⋯」菜单需要这两个字段。
     immersivePane: '',
     immersiveChromeVisible: false,
@@ -310,6 +313,7 @@ test('navigation widths interpolate with sidebar progress and focused mode resto
     sidebarProgress: 0.5,
     focused: false,
     focusNavigationOpen: false,
+    presentationPane: '',
     referenceVisible: true,
     activePane: 'left',
     experienceMode: 'simple'

@@ -494,6 +494,8 @@ class PreviewNativeProxy {
   workspaceScrollHandler: (top: number, progressPercent?: number) => void = (_top: number) => {};
   /** v2.34 34.5：沉浸阅读正文轻点（非交互位）→ 原生切换浮动工具显隐。 */
   immersiveChromeToggleHandler: () => void = () => {};
+  /** v2.86：演示状态回报（页数 / 当前页 / 是否有 H2 / 可滚动 / 边界）。 */
+  presentationStateHandler: (payload: string) => void = (_payload: string) => {};
   editableContentHandler: (contentB64: string) => void = (_contentB64: string) => {};
   editableContentRequestHandler: (id: number, contentB64: string) => void = (_id: number, _contentB64: string) => {};
   compositionHandler: (state: string) => void = (_state: string) => {};
@@ -559,6 +561,10 @@ class PreviewNativeProxy {
 
   onImmersiveChromeToggle(): void {
     this.immersiveChromeToggleHandler();
+  }
+
+  onPresentationState(payload: string): void {
+    this.presentationStateHandler(payload);
   }
 
   onEditableContentChange(contentB64: string): void {
@@ -788,6 +794,18 @@ class PreviewImpl {
   /** v2.34 34.5：沉浸阅读只读模式（Web 侧独立标记，不改 editable）。 */
   setImmersiveReading(active: boolean): void {
     this.enqueue(`window.__mdpreview.setImmersiveReading(${active})`);
+  }
+
+  /** v2.86：演示状态（按进入时正文快照分页，只读且拦截所有离开当前笔记的交互）。 */
+  setPresentationMode(active: boolean): void {
+    this.enqueue(`window.__mdpreview.setPresentationMode(${active})`);
+  }
+
+  /** v2.86：翻页命令（白名单动作：next / prev / first / last）。 */
+  presentationCommand(action: string): void {
+    if (action === 'next' || action === 'prev' || action === 'first' || action === 'last') {
+      this.enqueue(`window.__mdpreview.presentationCommand('${action}')`);
+    }
   }
 
   setPreviewZoomPercent(percent: number): void {
@@ -1046,6 +1064,7 @@ export class PreviewBridge {
   private zoomControlsVisible: boolean = false;
   /** v2.34 34.5：沉浸只读态，impl 重绑（Web 重建）时重放。 */
   private immersive: boolean = false;
+  private presentationMode: boolean = false;
   private captureWaiters: Map<number, CaptureWaiter> = new Map<number, CaptureWaiter>();
   private nextCaptureId: number = 1;
   private contentWaiters: Map<number, ContentWaiter> = new Map<number, ContentWaiter>();
@@ -1069,6 +1088,7 @@ export class PreviewBridge {
     impl.setTheme(this.theme);
     impl.setEditable(this.editable);
     impl.setImmersiveReading(this.immersive);
+    impl.setPresentationMode(this.presentationMode);
     impl.setPreviewZoomPercent(this.previewZoomPercent);
     impl.setPreviewZoomControlsVisible(this.zoomControlsVisible);
     if (this.hasContent) {
@@ -1282,6 +1302,16 @@ export class PreviewBridge {
   setImmersiveReading(active: boolean): void {
     this.immersive = active;
     this.impl?.setImmersiveReading(active);
+  }
+
+  /** v2.86：演示状态（与沉浸独立；Web 重建后由 bind 重放）。 */
+  setPresentationMode(active: boolean): void {
+    this.presentationMode = active;
+    this.impl?.setPresentationMode(active);
+  }
+
+  presentationCommand(action: string): void {
+    this.impl?.presentationCommand(action);
   }
 
   setPreviewZoomPercent(percent: number): void {
@@ -1586,6 +1616,8 @@ export struct PreviewWebView {
   onImageViewerStateChange: (open: boolean) => void = (_open: boolean) => {};
   /** v2.34 34.5：沉浸阅读中轻点正文非交互位，父级切换浮动工具显隐。 */
   onImmersiveChromeToggle: () => void = () => {};
+  /** v2.86：演示状态回报（JSON 字符串，仅页数 / 当前页 / 可滚动等非内容字段）。 */
+  onPresentationState: (payload: string) => void = (_payload: string): void => {};
   /** Web 页面桥接就绪。 */
   onReady: () => void = () => {};
   onEditableContentChange: (content: string) => void = (_content: string) => {};
@@ -1676,6 +1708,9 @@ export struct PreviewWebView {
     };
     this.proxy.immersiveChromeToggleHandler = (): void => {
       this.onImmersiveChromeToggle();
+    };
+    this.proxy.presentationStateHandler = (payload: string): void => {
+      this.onPresentationState(payload);
     };
     this.proxy.shareCaptureHandler = (payload: string): void => {
       this.bridge.handleShareCaptureResult(payload);
@@ -1879,7 +1914,7 @@ export struct PreviewWebView {
     try {
       this.controller.registerJavaScriptProxy(this.proxy, '__arkts',
         ['readAsset', 'onImageViewerChange', 'onShareCaptureResult', 'onWikiLinkClick', 'onVaultLinkClick', 'onWorkspaceScroll',
-          'onImmersiveChromeToggle',
+          'onImmersiveChromeToggle', 'onPresentationState',
           'onEditableContentChange', 'onEditableContent', 'onCompositionChange', 'onLockedContentTap',
           'onLockedBlockSelection', 'onImageActionTap', 'onPreviewZoomChange', 'onCodeBlockEdit', 'onTableActionMessage',
           'onCodeBlockEditingChange',

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * mdpreview/src/index.ts —— M3：Web 组件内的 Markdown 预览渲染器（marked）。
  *
  * 打包：esbuild → 单文件 IIFE → 内联进 index.html → rawfile/mdpreview/index.html
@@ -26,6 +26,12 @@ import {
 } from './renderer.mjs'
 import { renderMarkdownWithSourceBlocks, sourceScrollTop } from './sourceMapping.mjs'
 import { normalizePreviewZoomPercent } from './previewZoom.mjs'
+import {
+  computePresentationPages,
+  presentationKeyAction as presentationWebKeyAction,
+  presentationNextCommand,
+  presentationPrevCommand
+} from './presentation.mjs'
 import {
   activeTableCellRect,
   buildBlockAnchor,
@@ -107,6 +113,10 @@ interface MdPreviewApi {
   setEditable(editable: boolean): void
   /** v2.34 34.5：沉浸阅读只读模式开关（不改变 editable，仅叠加只读拦截与任务框可用）。 */
   setImmersiveReading(active: boolean): void
+  /** v2.86：演示状态开关（按当前正文快照分页，只读且拦截所有离开当前笔记的交互）。 */
+  setPresentationMode(active: boolean): void
+  /** v2.86：翻页命令（next / prev / first / last）。 */
+  presentationCommand(action: string): void
   finishSimpleEditing(): void
   /** v2.34 34.4：沉浸阅读「编辑」退出 —— 聚焦首个可编辑块 */
   focusFirstEditableBlock(): void
@@ -222,6 +232,16 @@ let sourceEdits: Array<{ displayStart: number; displayEnd: number; sourceStart: 
 let editable = false
 /** v2.34 34.5：沉浸阅读只读标记。与 editable 独立——沉浸期禁止编辑/光标，但保留任务框写回与长按选字。 */
 let immersive = false
+/** v2.86 演示状态：按顶层 token 分页、一次只显示一页；只读比沉浸更严格。 */
+let presentationMode = false
+let presentationTokens: HTMLElement[] = []
+let presentationPages: Array<{ start: number; end: number }> = []
+let presentationPageIndex = 0
+let presentationHasH2 = true
+let presentationSavedScrollTop = 0
+let presentationSwiped = false
+let presentationTouchStartX = 0
+let presentationTouchStartY = 0
 let editableChangeTimer: number | undefined
 let editableComposing = false
 let savedEditableSelection: Range | null = null
@@ -2673,6 +2693,132 @@ function applyImmersiveState(): void {
   }
 }
 
+function presentationTokensOf(body: HTMLElement): HTMLElement[] {
+  const wrappers = Array.from(body.querySelectorAll(':scope > .preview-source-block')) as HTMLElement[]
+  if (wrappers.length > 0) return wrappers
+  return Array.from(body.children).filter((child): boolean =>
+    child instanceof HTMLElement && !child.classList.contains('note-tags')) as HTMLElement[]
+}
+
+function presentationTokenType(token: HTMLElement): string {
+  if (token.matches('h2')) return 'h2'
+  const direct = token.querySelector(':scope > h2')
+  return direct !== null ? 'h2' : 'content'
+}
+
+function reportPresentationState(boundary: string = ''): void {
+  const arkts = window.__arkts
+  if (!arkts || typeof arkts.onPresentationState !== 'function') return
+  const scrollable = contentElement.scrollHeight > contentElement.clientHeight + 2
+  const atBottom = contentElement.scrollTop + contentElement.clientHeight >= contentElement.scrollHeight - 2
+  const atTop = contentElement.scrollTop <= 1
+  arkts.onPresentationState(JSON.stringify({
+    pageIndex: presentationPageIndex,
+    pageCount: presentationPages.length,
+    hasH2: presentationHasH2,
+    scrollable,
+    atBottom,
+    atTop,
+    boundary
+  }))
+}
+
+function syncPresentationScrollClasses(): void {
+  const scrollable = contentElement.scrollHeight > contentElement.clientHeight + 2
+  const atBottom = contentElement.scrollTop + contentElement.clientHeight >= contentElement.scrollHeight - 2
+  contentElement.classList.toggle('presentation-scrollable', presentationMode && scrollable)
+  contentElement.classList.toggle('presentation-at-bottom', !scrollable || atBottom)
+}
+
+function applyPresentationPage(resetScroll: boolean): void {
+  const page = presentationPages[presentationPageIndex]
+  for (let i = 0; i < presentationTokens.length; i++) {
+    const hidden = page === undefined || i < page.start || i > page.end
+    presentationTokens[i].classList.toggle('presentation-hidden', hidden)
+  }
+  if (resetScroll) contentElement.scrollTop = 0
+  syncPresentationScrollClasses()
+  window.setTimeout((): void => {
+    reportPresentationState()
+  }, 0)
+}
+
+function applyPresentationModeState(active: boolean): void {
+  if (presentationMode === active) {
+    if (active) reportPresentationState()
+    return
+  }
+  if (active) {
+    presentationSavedScrollTop = contentElement.scrollTop
+    const body = contentElement.querySelector('.preview-body') as HTMLElement | null
+    presentationTokens = body === null ? [] : presentationTokensOf(body)
+    const tokenTypes = presentationTokens.map((token: HTMLElement): string => presentationTokenType(token))
+    const computed = computePresentationPages(tokenTypes)
+    presentationPages = computed.pages
+    presentationHasH2 = computed.hasH2
+    presentationPageIndex = 0
+    presentationMode = true
+    for (let i = 0; i < presentationTokens.length; i++) {
+      presentationTokens[i].classList.toggle('presentation-hidden', i < 0 || i > (presentationPages[0]?.end ?? -1))
+    }
+    contentElement.classList.add('presentation-mode')
+    applyPresentationPage(true)
+  } else {
+    presentationMode = false
+    contentElement.classList.remove('presentation-mode', 'presentation-scrollable', 'presentation-at-bottom')
+    for (let i = 0; i < presentationTokens.length; i++) {
+      presentationTokens[i].classList.remove('presentation-hidden')
+    }
+    presentationTokens = []
+    presentationPages = []
+    presentationPageIndex = 0
+    contentElement.scrollTop = presentationSavedScrollTop
+  }
+}
+
+function presentationCommand(action: string): void {
+  if (!presentationMode) return
+  if (action === 'first' || action === 'last') {
+    if (presentationPages.length > 0) {
+      const nextIndex = action === 'first' ? 0 : presentationPages.length - 1
+      if (nextIndex !== presentationPageIndex) {
+        presentationPageIndex = nextIndex
+        applyPresentationPage(true)
+      } else {
+        reportPresentationState()
+      }
+    }
+    return
+  }
+  if (action === 'next') {
+    const scrollable = contentElement.scrollHeight > contentElement.clientHeight + 2
+    const atBottom = contentElement.scrollTop + contentElement.clientHeight >= contentElement.scrollHeight - 2
+    const atTop = contentElement.scrollTop <= 1
+    const plan = presentationNextCommand(presentationPageIndex, presentationPages.length, scrollable, atBottom, atTop)
+    if (plan.action === 'scroll') {
+      contentElement.scrollTop = Math.min(contentElement.scrollHeight - contentElement.clientHeight,
+        contentElement.scrollTop + Math.max(40, contentElement.clientHeight * 0.85))
+      syncPresentationScrollClasses()
+      reportPresentationState()
+    } else if (plan.action === 'page') {
+      presentationPageIndex = plan.pageIndex
+      applyPresentationPage(true)
+    } else {
+      reportPresentationState(plan.action === 'boundary' ? 'next' : '')
+    }
+    return
+  }
+  if (action === 'prev') {
+    const plan = presentationPrevCommand(presentationPageIndex, presentationPages.length)
+    if (plan.action === 'page') {
+      presentationPageIndex = plan.pageIndex
+      applyPresentationPage(true)
+    } else {
+      reportPresentationState(plan.action === 'boundary' ? 'prev' : '')
+    }
+  }
+}
+
 /** 沉浸中不响应点击的元素：标签 chip / 属性入口 / 提示块标题 / 公式（设计 §3.4）。 */
 function isImmersiveSuppressedTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -2686,6 +2832,21 @@ function isImmersiveSuppressedTarget(target: EventTarget | null): boolean {
  * 其余正文轻点通知原生切换浮动工具（长按选字不产生 click，系统选字保留）。
  */
 function handleImmersiveClick(event: MouseEvent): void {
+  if (presentationMode) {
+    // 演示期比沉浸更严格：所有正文点击一律吞掉（不跳链接 / 不开图片 / 不勾任务 / 不弹属性），
+    // 仅把非滑动后的轻点转给原生切换浮动工具。
+    event.preventDefault()
+    event.stopPropagation()
+    if (presentationSwiped) {
+      presentationSwiped = false
+      return
+    }
+    const arktsPresentation = window.__arkts
+    if (arktsPresentation && typeof arktsPresentation.onImmersiveChromeToggle === 'function') {
+      arktsPresentation.onImmersiveChromeToggle()
+    }
+    return
+  }
   if (!immersive || event.button !== 0) return
   const target = event.target
   if (target instanceof HTMLInputElement && target.type === 'checkbox') return
@@ -3120,6 +3281,11 @@ document.addEventListener('selectionchange', (): void => {
  *  所以在捕获阶段接管 pointerdown：preventDefault 拿走焦点与原生激活，自己翻 checked
  *  并把该块按 DOM 重新序列化回源码，行为与格式栏按钮完全一致。 */
 function handleTaskCheckboxPointerDown(event: PointerEvent): void {
+  if (presentationMode) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
   // v2.34 34.5：沉浸阅读只读但任务框照常勾选写回（设计 §3.4）——放宽 editable 前置。
   if ((!editable && !immersive) || event.button !== 0) {
     return
@@ -3295,6 +3461,64 @@ contentElement.addEventListener('copy', (event: ClipboardEvent): void => {
 // 早于下方任务框与编辑态点击监听，才能在非交互轻点时拦住后续编辑逻辑。
 contentElement.addEventListener('click', handleImmersiveClick, true)
 contentElement.addEventListener('pointerdown', handleTaskCheckboxPointerDown, true)
+// v2.86 演示：窗口捕获层统一吞掉正文点击 / 选区菜单 / 复制（比沉浸更严格，防离开当前笔记）。
+window.addEventListener('click', (event: MouseEvent): void => {
+  if (!presentationMode) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (presentationSwiped) {
+    presentationSwiped = false
+    return
+  }
+  const arktsPresentation = window.__arkts
+  if (arktsPresentation && typeof arktsPresentation.onImmersiveChromeToggle === 'function') {
+    arktsPresentation.onImmersiveChromeToggle()
+  }
+}, true)
+window.addEventListener('contextmenu', (event: MouseEvent): void => {
+  if (presentationMode) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}, true)
+window.addEventListener('copy', (event: ClipboardEvent): void => {
+  if (presentationMode) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+}, true)
+window.addEventListener('keydown', (event: KeyboardEvent): void => {
+  if (!presentationMode) return
+  if (presentationWebKeyAction(event.key, event.shiftKey) !== 'none') event.preventDefault()
+}, true)
+// v2.86 演示：横向滑动翻页（左滑下一页 / 右滑上一页）；纵向仍交给页内滚动。
+contentElement.addEventListener('touchstart', (event: TouchEvent): void => {
+  if (!presentationMode || event.touches.length !== 1) return
+  presentationTouchStartX = event.touches[0].clientX
+  presentationTouchStartY = event.touches[0].clientY
+}, { passive: true })
+contentElement.addEventListener('touchend', (event: TouchEvent): void => {
+  if (!presentationMode || event.changedTouches.length === 0) return
+  const touch = event.changedTouches[0]
+  const dx = touch.clientX - presentationTouchStartX
+  const dy = touch.clientY - presentationTouchStartY
+  if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy)) return
+  presentationSwiped = true
+  presentationCommand(dx < 0 ? 'next' : 'prev')
+  window.setTimeout((): void => { presentationSwiped = false }, 120)
+}, { passive: true })
+contentElement.addEventListener('keydown', (event: KeyboardEvent): void => {
+  if (!presentationMode) return
+  if (presentationWebKeyAction(event.key, event.shiftKey) !== 'none') {
+    event.preventDefault()
+  }
+}, true)
+contentElement.addEventListener('scroll', (): void => {
+  if (presentationMode) syncPresentationScrollClasses()
+}, { passive: true })
+window.addEventListener('resize', (): void => {
+  if (presentationMode) syncPresentationScrollClasses()
+})
 // 兜底：若平台仍派发了原生 click 激活（会把刚刚翻好的状态再翻回去），撤销它的默认行为。
 contentElement.addEventListener('click', (event: MouseEvent): void => {
   if ((!editable && !immersive) || !(event.target instanceof HTMLInputElement)) {
@@ -3445,6 +3669,7 @@ const api: MdPreviewApi = {
   },
 
   setContent(b64: string, sourceB64?: string, sourceMapB64?: string): void {
+    if (presentationMode) return
     const text = b64decode(b64)
     contentGeneration++
     resetCodeEditSession()
@@ -3552,6 +3777,14 @@ const api: MdPreviewApi = {
       if (selection) selection.removeAllRanges()
     }
     applyImmersiveState()
+  },
+
+  setPresentationMode(active: boolean): void {
+    applyPresentationModeState(active)
+  },
+
+  presentationCommand(action: string): void {
+    presentationCommand(action)
   },
 
   // v1.30 30.4：完成编辑 —— 收起软键盘（blur 当前可编辑块）、通知失焦，由原生收起停靠格式栏。

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+﻿import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
@@ -64,12 +64,14 @@ function createHarness(overrides = {}) {
     sidebarCollapsed: false,
     sidebarProgress: 1,
     referenceVisible: true,
+    presentationPane: '',
     windowWidthVp: 1000,
     navigationWidthVp: 400,
     noteContentWidth() { return this.windowWidthVp - this.navigationWidthVp * this.sidebarProgress; },
     noteContentRatio: () => 0.4
   }, overrides);
   app.isSingleScreenLayout = () => app.breakpoint === Breakpoint.SM || app.singleLandscape;
+  app.isPresentationActive = () => typeof app.presentationPane === 'string' && app.presentationPane.length > 0;
   return app;
 }
 

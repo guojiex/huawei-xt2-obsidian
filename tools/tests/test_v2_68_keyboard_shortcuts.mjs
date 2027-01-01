@@ -21,12 +21,12 @@ function loadModel() {
   return module.exports
 }
 
-test('v2.68 速查模型按设计保留四组 19 行，只有未实现的朗读不标可试', () => {
+test('v2.68 速查模型按设计保留四组（v2.86 增演示入口与翻页说明后 21 行），只有未实现的朗读不标可试', () => {
   const model = loadModel()
   const groups = model.KEYBOARD_SHORTCUT_GROUPS
   assert.equal(JSON.stringify(groups.map((group) => group.title)),
     JSON.stringify(['文件与导航', '编辑', '阅读与朗读', '通用']))
-  assert.equal(groups.reduce((total, group) => total + group.entries.length, 0), 19)
+  assert.equal(groups.reduce((total, group) => total + group.entries.length, 0), 21)
   const entries = groups.flatMap((group) => group.entries)
   assert.equal(JSON.stringify(entries.filter((entry) => !entry.available).map((entry) => entry.combo)),
     JSON.stringify(['Ctrl+Shift+U']))

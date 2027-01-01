@@ -66,6 +66,8 @@ export struct WorkspaceMoreMenuButton {
   onOpenGraphFromNote: () => void = (): void => {};
   onOpenGraphGlobal: () => void = (): void => {};
   onEnterImmersive: () => void = (): void => {};
+  /** v2.86：进入演示状态（按二级标题分页的只读全屏演示）。 */
+  onEnterPresentation: () => void = (): void => {};
   onOpenNoteHistory: () => void = (): void => {};
   onPreviewInOtherPane: () => void = (): void => {};
   onSetPreviewFollow: (enabled: boolean) => void = (enabled: boolean): void => {};
@@ -215,6 +217,11 @@ export struct WorkspaceMoreMenuButton {
       this.MobileMoreMenuItem('immersive', 'focus', '沉浸阅读',
         this.hasActiveNote, (): void => {
           this.onEnterImmersive();
+        })
+      // v2.86：演示入口（沉浸阅读之后；当前激活栏）。
+      this.MobileMoreMenuItem('presentation', 'presentation', '演示',
+        this.hasActiveNote, (): void => {
+          this.onEnterPresentation();
         })
       // v2.17 17.3：版本历史入口（「⋯」菜单，跟随激活栏，桌面 / 移动共用本菜单）。
       this.MobileMoreMenuItem('noteHistory', 'archive', '版本历史',
