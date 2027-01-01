@@ -1826,6 +1826,28 @@ SwipeEdgeEffect { None, Spring, FolderLockMode }
 - 本仓落地（`entry/src/main/ets/components/SettingsView.ets`）：List > ForEach(this.visibleFormatDockRows()).onMove(...)，每个迭代是 ListItem；key 只用稳定 id（`row => row.id`，呼应 L-26：index 不进 key，onMove 重排后 key 仍稳定）。仅**可见行**进这个 List 且可拖；隐藏项放在 List 外按出厂序沉底置灰、不参与拖拽。行序数据源 `formatDockSettingRows(actions)` 是 Policy 纯函数（可见按偏好序在前 + 隐藏按出厂序追加），与原型 `renderFormatDockSettings` 同构——保证「设置里看到的顺序 = 编辑格式栏真实顺序」。
 - 边界：本条为 SDK 声明级结论（⚠️ 未真机），长按起拖手感、落位动画与与 Toggle 子控件的触摸竞争留 XT2/模拟器目视验收；Node 层 esbuild+vm 覆盖 Policy 的 reorder/settingRows 语义，源码断言锁 `.onMove((from: number, to: number)` 与旧箭头符号零残留。与 AH 组（统一拖放 allowDrop/UDMF）的区别：AH 是跨组件/跨应用数据投递，本条是**同一列表内的原地重排手势**，两套 API 不混用。
 
+### L-28 ✅ bindPopup 静默关闭**不走 onWillDismiss**——绑定状态卡 true 后要点两次才弹出，必须补 `onStateChange` 同步（API26 x86_64 模拟器复现 + 修复验证，2027-01-01）
+
+**现象**（用户 XT2 报障，模拟器 100% 复现）：侧栏库切换弹层要点**两次**才弹出——第一次点击无任何反应，第二次列表才出来。
+
+**根因**：弹层开着时窗口形态变化（切后台、最小化成浮窗、拖拽最大化 / 三折叠形态切换），系统**静默撤掉弹层**，**不走 `onWillDismiss`**，绑定状态 `menuOpen` 卡在 true。之后第一次点击 = toggle 成 false（无可见反应），第二次才真正打开。卡死现场可直接观察：卡片 chevron 停在 ˄（状态 true）而弹层不在。
+
+**复现链路**（2in1 模拟器）：弹层开着 → 顶部下滑最小化成浮窗 → 点浮窗回前台（弹层仍在）→ 拖标题到顶边最大化 → 弹层被撤、状态卡 true → 点卡片一次无反应、两次才弹出。修复前控件树取证：第一次点击后 `POPUP_CLOSED`、第二次后 `POPUP_OPEN`。
+
+**修法**：`CustomPopupOptions.onStateChange`（本机 SDK `component/common.d.ts` 核对：回调 since 8，参数 `PopupStateChangeParam.isVisible`）把绑定状态强同步为弹层真实可见性：
+
+```typescript
+onStateChange: (event: PopupStateChangeParam): void => {
+  if (event.isVisible !== this.menuOpen) {
+    this.menuOpen = event.isVisible;
+  }
+},
+```
+
+**实测结论**：修复后同链路走完，第一次点击即弹出 ✅；单击开 / 关基线（开→关→开）无回归 ✅。`onWillDismiss` 继续负责用户主动关闭（点外面 / 返回键）的同步，`onStateChange` 兜住其余一切静默路径，两者并存不冲突。
+
+**适用**：所有「状态变量 + bindPopup」绑定的浮层（VaultSidebar 排序菜单、FileTreeView 行菜单等）同理——本次按最小修复范围只改库切换，其余浮层若复现同症状按同款处理。
+
 ---
 
 

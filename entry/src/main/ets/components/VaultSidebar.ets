@@ -620,7 +620,7 @@ export struct VaultSidebar {
             // 弹层真实可见性是唯一真源：切后台、浮窗 / 折叠形态切换等静默关闭
             // 路径不走 onWillDismiss，menuOpen 会卡在 true——之后第一次点击被
             // 当作「关闭」吞掉，要点两次才弹出（2027-01-01 模拟器复现，见
-            // api_notes L-11）。这里强同步，任何路径关闭后首次点击必然可开。
+            // api_notes L-28）。这里强同步，任何路径关闭后首次点击必然可开。
             if (event.isVisible !== this.menuOpen) {
               this.menuOpen = event.isVisible;
             }
