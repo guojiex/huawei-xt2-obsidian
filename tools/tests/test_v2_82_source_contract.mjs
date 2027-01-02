@@ -4,6 +4,8 @@ import { readSourceFile } from './lib/source.mjs';
 
 const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const logic = readSourceFile(new URL('../../entry/src/main/ets/model/QuickNoteLogic.ets', import.meta.url));
+const topbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceTopBarButtons.ets', import.meta.url));
 const moduleJson = readSourceFile(new URL('../../entry/src/main/module.json5', import.meta.url));
 
 function method(signature) {
@@ -17,7 +19,9 @@ function count(source, text) {
 }
 
 const appbar = method('  Appbar() {');
-const button = index.slice(index.indexOf('  QuickNoteButton() {'),
+const quickAt = topbarSource.indexOf('export struct WorkspaceQuickNoteButton');
+const button = topbarSource.slice(quickAt, topbarSource.indexOf('export struct WorkspaceGitAheadBadge', quickAt));
+const quickAdapter = index.slice(index.indexOf('  QuickNoteButton() {'),
   index.indexOf('\n  @Builder\n  WorkspaceLayoutButton()', index.indexOf('  QuickNoteButton() {')));
 const onTap = method('  private async onQuickNoteTap(): Promise<void> {');
 const discard = method('  private async discardQuickNoteIfBlank(vaultId: string, path: string): Promise<void> {');
@@ -45,11 +49,15 @@ test('82.2 按钮图标 / 热区 / 读屏 / token 符合 D5', () => {
   assert.match(button, /\.borderRadius\(Radius\.icon\)/);
   assert.match(button, /\.id\('quick-note-button'\)/);
   assert.match(button, /\.accessibilityText\('新建笔记'\)/);
-  assert.match(button, /\.accessibilityTextHint\(this\.quickNoteButtonHint\(\)\)/);
+  assert.match(button, /\.accessibilityTextHint\(this\.hint\)/);
   // 颜色只用 token，不散写十六进制 / Color 常量。
   assert.ok(!/#|0x|Color\.(Red|Blue|Black|White)/.test(button));
-  // 不可用 / 创建中禁用并说明原因。
-  assert.match(button, /\.opacity\(this\.quickNoteBlockedReason\(\)\.length > 0 \|\| this\.quickNoteCreating/);
+  // 不可用 / 创建中禁用并说明原因（状态由 Index 适配层算成 @Prop 传入）。
+  assert.match(button, /\.opacity\(this\.dimmed \? 0\.4 : 1\)/);
+  assert.match(quickAdapter, /WorkspaceQuickNoteButton\(\{/);
+  assert.match(quickAdapter, /dimmed: this\.quickNoteBlockedReason\(\)\.length > 0 \|\| this\.quickNoteCreating,/);
+  assert.match(quickAdapter, /hint: this\.quickNoteButtonHint\(\),/);
+  assert.match(quickAdapter, /onTap: \(\): void => \{ void this\.onQuickNoteTap\(\); \}/);
 });
 
 test('82.2 一键新建先过切走保护，再复用 createNote；防重入与库切换锁定', () => {

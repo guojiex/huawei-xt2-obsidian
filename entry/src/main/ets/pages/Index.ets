@@ -81,6 +81,13 @@ import { WorkspaceImmersiveOverlay } from '../components/WorkspaceImmersiveOverl
 import { WorkspacePresentationOverlay } from '../components/WorkspacePresentationOverlay';
 import { WorkspacePaneHead } from '../components/WorkspacePaneHead';
 import { WorkspacePaneTitle } from '../components/WorkspacePaneTitle';
+import {
+  WorkspaceGitAheadBadge,
+  WorkspaceGitSyncButton,
+  WorkspaceLayoutButtons,
+  WorkspaceNavigationButton,
+  WorkspaceQuickNoteButton
+} from '../components/WorkspaceTopBarButtons';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -12323,135 +12330,54 @@ struct Index {
     .onClick(onTap)
   }
 
+  /** v2.120：顶栏导航按钮下沉 WorkspaceNavigationButton，Index 只做回调接线。 */
   @Builder
   NoteNavigationToggleButton() {
-    Row() {
-      Icon('menu', Space.s5, $r('app.color.text_secondary'))
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .backgroundColor(Color.Transparent)
-    .focusable(true)
-    .id('workspace-navigation-button')
-    .accessibilityText('展开或收起笔记列表')
-    .onClick((): void => {
-      this.onHamburger();
+    WorkspaceNavigationButton({
+      onHamburger: (): void => { this.onHamburger(); }
     })
   }
 
-  @Builder
-  FocusModeButton() {
-    Row() {
-      // L-7/Z2：全局 @Builder 按值实参不随状态刷新，图标名+色必须走 if 分支，不能写成三元实参
-      if (this.focused) {
-        Icon('columns', Space.s5, $r('app.color.brand'))
-      } else {
-        Icon('focus', Space.s5, $r('app.color.text_secondary'))
-      }
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .backgroundColor(this.focused ? $r('app.color.brand_bg') : Color.Transparent)
-    .accessibilityText(this.focused ? '退出专注模式' : '进入专注模式')
-    .accessibilityTextHint(this.focused ? '恢复目录和参考栏' : '隐藏目录和参考栏，聚焦当前笔记')
-    .onClick((): void => {
-      this.toggleFocus();
-    })
-  }
-
-  @Builder
-  ReferencePaneButton() {
-    Row() {
-      // L-7/Z2：全局 @Builder 按值实参不随状态刷新，选中色必须走 if 分支，不能写成三元实参
-      if (this.isReferenceShown()) {
-        Icon('columns', Space.s5, $r('app.color.brand'))
-      } else {
-        Icon('columns', Space.s5, $r('app.color.text_secondary'))
-      }
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .backgroundColor(this.isReferenceShown() ? $r('app.color.brand_bg') : Color.Transparent)
-    .accessibilityText(this.isReferenceShown() ? '关闭双栏' : '打开双栏')
-    .accessibilityTextHint('显示或收起右侧参考栏')
-    .onClick((): void => {
-      this.toggleReference();
-    })
-  }
-
-  /**
-   * v2.82 82.2（D5）：顶栏常驻「新建笔记」按钮，单屏 / 双栏 / 三栏笔记视图都显示，
-   * 位置在 WorkspaceLayoutButton / 更多菜单之前。图标用 Icons.ets 既有 `plus`，
-   * 热区沿用顶栏 IconButton 的 Size.touch，颜色只用 token；库不可用 / 创建中禁用并说明。
-   */
+  /** v2.120：顶栏一键新建按钮下沉 WorkspaceQuickNoteButton，Index 只做状态与回调接线。 */
   @Builder
   QuickNoteButton() {
-    Row() {
-      Icon('plus', Space.s5, $r('app.color.text_secondary'))
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .backgroundColor(Color.Transparent)
-    .opacity(this.quickNoteBlockedReason().length > 0 || this.quickNoteCreating ? 0.4 : 1)
-    .onClick((): void => {
-      void this.onQuickNoteTap();
+    WorkspaceQuickNoteButton({
+      dimmed: this.quickNoteBlockedReason().length > 0 || this.quickNoteCreating,
+      hint: this.quickNoteButtonHint(),
+      onTap: (): void => { void this.onQuickNoteTap(); }
     })
-    .id('quick-note-button')
-    .accessibilityText('新建笔记')
-    .accessibilityTextHint(this.quickNoteButtonHint())
   }
 
+  /** v2.120：顶栏布局 / 专注 / 双栏按钮下沉 WorkspaceLayoutButtons，Index 只做状态与回调接线。 */
   @Builder
   WorkspaceLayoutButton() {
-    if (this.canToggleFocus()) {
-      this.FocusModeButton()
-    } else if (!this.isSingleScreenLayout()) {
-      this.ReferencePaneButton()
-    }
+    WorkspaceLayoutButtons({
+      canToggleFocus: this.canToggleFocus(),
+      focused: this.focused,
+      referenceShown: this.isReferenceShown(),
+      singleScreen: this.isSingleScreenLayout(),
+      onToggleFocus: (): void => { this.toggleFocus(); },
+      onToggleReference: (): void => { this.toggleReference(); }
+    })
   }
 
+  /** v2.120：Git 待推送徽标下沉 WorkspaceGitAheadBadge，Index 只做数据接线（菜单亦复用本适配）。 */
   @Builder
   GitAheadBadge() {
-    if (this.gitAheadCommitCount > 0) {
-      Text(this.gitAheadBadgeLabel())
-        .fontSize(FontSize.caption)
-        .fontColor($r('app.color.on_brand'))
-        .padding({ left: Space.s1, right: Space.s1, top: Space.s1, bottom: Space.s1 })
-        .borderRadius(Radius.full)
-        .backgroundColor($r('app.color.brand'))
-    }
+    WorkspaceGitAheadBadge({
+      count: this.gitAheadCommitCount,
+      label: this.gitAheadBadgeLabel()
+    })
   }
 
+  /** v2.120：Git 同步按钮下沉 WorkspaceGitSyncButton，Index 只做状态与回调接线。 */
   @Builder
   GitSyncButton() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Row() {
-        Icon('sync', Space.s5, $r('app.color.text_secondary'))
-      }
-      .width(Size.touch)
-      .height(Size.touch)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(Radius.icon)
-      this.GitAheadBadge()
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .onClick((): void => {
-      void this.openGitSyncDialog();
+    WorkspaceGitSyncButton({
+      aheadCount: this.gitAheadCommitCount,
+      aheadLabel: this.gitAheadBadgeLabel(),
+      onOpenGitSync: (): void => { void this.openGitSyncDialog(); }
     })
-    .id('git-sync-button')
-    // v1.10 读屏：纯图标按钮补名称与待推送状态
-    .accessibilityText('Git 同步')
-    .accessibilityTextHint(this.gitAheadCommitCount > 0
-      ? '有 ' + this.gitAheadCommitCount.toString() + ' 个提交待推送' : '打开同步窗口')
   }
 
   private simpleWorkspacePane(): string {

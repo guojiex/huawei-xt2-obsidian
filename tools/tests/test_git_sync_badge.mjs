@@ -8,6 +8,8 @@ const { transformSync } = require('esbuild');
 import { readSourceFile } from './lib/source.mjs';
 
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const topbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceTopBarButtons.ets', import.meta.url));
 const workspaceMenuSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const shareFlowSource = readSourceFile(
@@ -94,9 +96,11 @@ test('Git entry visibility does not gate remote-link sharing', () => {
   app.gitAheadCommitCount = 123;
   assert.equal(app.gitAheadBadgeLabel(), '99+');
   // v1.31 31.4：单屏菜单待推送改为蓝底圆形计数徽标（gitAheadBadgeLabel），不再是链接样式小字
-  assert.match(source, /Text\(this\.gitAheadBadgeLabel\(\)\)/);
-  assert.match(source, /' 个提交待推送'/);
-  assert.doesNotMatch(source, /' 个待推送'/);
+  assert.match(topbarSource, /Text\(this\.label\)/);
+  assert.match(topbarSource, /' 个提交待推送'/);
+  assert.doesNotMatch(topbarSource, /' 个待推送'/);
+  assert.match(source, /label: this\.gitAheadBadgeLabel\(\)/);
+  assert.match(source, /aheadLabel: this\.gitAheadBadgeLabel\(\),/);
   assert.match(source, /this\.GitSyncButton\(\)/);
   assert.match(source, /const GIT_ENTRY_UI_ENABLED: boolean = true/);
   // 2026-12-15 起 currentVaultIsGit 薄包装下沉为 VaultRegistry.currentIsGitVault。

@@ -22,6 +22,8 @@ const fileTree = readSourceFile(
 const sidebar = readSourceFile(
   new URL('../../entry/src/main/ets/components/VaultSidebar.ets', import.meta.url));
 const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const topbar = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceTopBarButtons.ets', import.meta.url));
 const moduleJson = readSourceFile(new URL('../../entry/src/main/module.json5', import.meta.url));
 
 function allMarkdownFiles(dir) {
@@ -118,7 +120,8 @@ test('80.4 原生空库空态：编辑区与目录栏均显示三条任务并保
   assert.match(fileTree, /Scroll\(\) \{/);
   assert.match(sidebar, /onCreateNote: \(\): void => \{ this\.onCreateNote\(\); \},/);
   // 空态文案中的入口名与真实界面一致。
-  assert.match(index, /Text\('新建笔记'\)/);
+  assert.match(emptyPane, /Text\('新建笔记'\)/);
+  assert.match(topbar, /\.accessibilityText\('新建笔记'\)/);
   assert.match(sidebar, /Text\('管理库…'\)/);
   assert.match(sidebar, /Text\('＋ 导入库…'\)/);
   // 颜色 / 字号 / 间距只用 token。
