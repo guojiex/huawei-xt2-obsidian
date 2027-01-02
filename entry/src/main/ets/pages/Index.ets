@@ -89,6 +89,8 @@ import {
   WorkspaceQuickNoteButton
 } from '../components/WorkspaceTopBarButtons';
 import { WorkspaceAppbar } from '../components/WorkspaceAppbar';
+import { WorkspaceEditorPane } from '../components/WorkspaceEditorPane';
+import { WorkspacePreviewPane } from '../components/WorkspacePreviewPane';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -13631,278 +13633,201 @@ struct Index {
     .height('100%')
   }
 
-  /**
-   * 编辑区占位（真实编辑器 v0.2 M2 接入）。
-   * showHingeWarning：lg 收起态专用——编辑区扩到 2/3 会跨第一条折痕。
-   * 警示线位置 = 编辑区宽的 50%：第一条折痕在整体 1/3 处，编辑区占 2/3，1/3 ÷ 2/3 = 50%。
-   * 折痕实际坐标只做读数（api_notes A2：真机返回不可用 / 模拟器可用），**不进布局算式**。
-   */
+  /** v2.122：左栏编辑面板下沉 WorkspaceEditorPane，Index 只做状态 / 回调与 BuilderParam 接线。 */
   @Builder
   EditorPane(showHingeWarning: boolean) {
-    Column() {
-      // v2.34 34.3：沉浸入口已强制切预览，此栏沉浸时不可见，门控与预览栏保持一致。
-      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
-        this.immersivePane !== 'left') {
-        this.PaneHead({ pane: 'left' })
-      }
-      if (this.immersivePane !== 'left') {
-        this.PaneTitle({ pane: 'left' })
-      }
-      // v1.32 32.2 / v1.46 46.9：专业模式停靠格式栏 —— 仅源码编辑时出现，停靠内容区顶部
-      if (this.experienceMode === 'professional' && this.smMode === 'edit' &&
-        this.currentFilePath.length > 0 && this.immersivePane !== 'left') {
-        this.ProfFormatDock('left')
-      }
-
-      Stack({ alignContent: Alignment.Bottom }) {
-        Stack() {
-        // M0.5 spike：CodeMirror 6 跑在 Web 组件里（web/mdeditor → rawfile/mdeditor/index.html）。
-        // 内容由本页在「选中文件 / 切库」时读好下发；组件本身不碰文件 IO（硬约束 14）。
-        if (this.workspaceWebsMounted) {
-        EditorWebView({
-          bridge: this.editorBridge,
-          showLineNumbers: this.showLineNumbers,
-          experienceMode: this.experienceMode,
-          onSaveShortcut: (): void => { void this.flushSave(); },
-          onReadAsset: (vaultId: string, relPath: string): string => {
-            return this.readVaultAssetFor(vaultId, relPath);
-          },
-          onChange: (len: number): void => {
-            // 编辑中：记长度（观察击键是否过桥正常）+ 触发防抖自动保存（M2 2.3）
-            // §3.2 2026-11-15 修订：编辑器内输入即激活所属栏，文件树当前笔记高亮跟随输入光标所在栏
-            if (this.activePane !== 'left') {
-              this.setActivePane('left', true);
-            }
-            this.resetSaveFeedback();
-            WorkspaceEditGuard.mark('left', this.currentVaultId, this.currentFilePath);
-            this.editorDirty = true;
-            if (len !== this.editorLen) {
-              this.editorLen = len;
-            }
-            this.scheduleSave();
-            this.scheduleNoteLint('left');
-            if (!this.leftCodePreviewEditing && !this.leftCodeEditPending) {
-              this.schedulePreviewUpdate();
-            }
-            void this.syncLeftContentToRight();
-            if (this.activePane === 'left') {
-              void this.refreshActiveChaptersFromBridge();
-            }
-          },
-          onScrollPositionChange: (top: number): void => {
-            this.updateWorkspaceScroll('left', 'edit', top);
-          },
-          onSourceScrollChange: (anchor: PreviewFollowAnchor): void => {
-            this.handlePreviewFollowSourceScroll('left', anchor);
-          },
-          onCompositionChange: (composing: boolean): void => {
-            this.onLeftCompositionChange(composing);
-          },
-          onCodeBlockStateChange: (active: boolean): void => {
-            this.leftCodeBlockActive = active;
-          },
-          onLinkCompletion: (id: number, query: string): void => {
-            this.provideWikiLinkCompletions(id, query);
-          },
-          // v2.14 14.2：粘贴命中剪贴板图片（左栏专业模式源码视图）
-          onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
-            void this.handlePastedImage('left', mime, fileName, dataB64);
-          },
-          onReady: (): void => {
-            // 页面就绪后补一次内容加载：EditorWebView 的指令队列保证此前收到的
-            // setContent 不丢。Web 容器因窗口尺寸变化重建时只重读，不先 flush 空 WebView，
-            // 避免把当前笔记覆盖为空文件。
-            if (!this.workspaceSessionRestoreStarted) {
-              void this.initializeWorkspaceSession();
-            } else if (this.workspaceInitialRenderReady) {
-              void this.readAndPush(this.currentFilePath, false);
-            }
-          },
-          onError: (msg: string): void => {
-            hilog.error(DOMAIN, TAG, '编辑器 Web 加载失败');
-            this.handleInitialWorkspaceSurfaceError('left', 'edit');
-          }
-        })
-          .width('100%')
-          .height('100%')
-          .visibility(this.experienceMode === 'professional' && this.smMode === 'edit'
-            ? Visibility.Visible : Visibility.Hidden)
+    WorkspaceEditorPane({
+      showHingeWarning: showHingeWarning,
+      experienceMode: this.experienceMode,
+      smMode: this.smMode,
+      currentFilePath: this.currentFilePath,
+      immersivePane: this.immersivePane,
+      workspaceWebsMounted: this.workspaceWebsMounted,
+      showLineNumbers: this.showLineNumbers,
+      bridge: this.editorBridge,
+      paneHead: (): void => { this.PaneHead({ pane: 'left' }); },
+      paneTitle: (): void => { this.PaneTitle({ pane: 'left' }); },
+      profFormatDock: (): void => { this.ProfFormatDock('left'); },
+      emptyPane: (): void => { this.EmptyPane('left'); },
+      onSaveShortcut: (): void => { void this.flushSave(); },
+      onReadAsset: (vaultId: string, relPath: string): string => {
+        return this.readVaultAssetFor(vaultId, relPath);
+      },
+      onChange: (len: number): void => {
+        // 编辑中：记长度（观察击键是否过桥正常）+ 触发防抖自动保存（M2 2.3）
+        // §3.2 2026-11-15 修订：编辑器内输入即激活所属栏，文件树当前笔记高亮跟随输入光标所在栏
+        if (this.activePane !== 'left') {
+          this.setActivePane('left', true);
         }
-
-        if (showHingeWarning) {
-          // 被内容横跨的折痕：红色虚线竖标（零宽 Column + 左边框）
-          Column()
-            .width(0)
-            .height('100%')
-            .border({ width: { left: 2 }, color: $r('app.color.danger'), style: BorderStyle.Dashed })
-            .position({ x: '50%' })
-          Text('被内容横跨')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.danger'))
-            .position({ x: '50%', y: Space.s3 })
-            .translate({ x: Space.s1 })
+        this.resetSaveFeedback();
+        WorkspaceEditGuard.mark('left', this.currentVaultId, this.currentFilePath);
+        this.editorDirty = true;
+        if (len !== this.editorLen) {
+          this.editorLen = len;
         }
-        if (this.currentFilePath.length === 0) {
-          this.EmptyPane('left')
+        this.scheduleSave();
+        this.scheduleNoteLint('left');
+        if (!this.leftCodePreviewEditing && !this.leftCodeEditPending) {
+          this.schedulePreviewUpdate();
         }
+        void this.syncLeftContentToRight();
+        if (this.activePane === 'left') {
+          void this.refreshActiveChaptersFromBridge();
         }
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.bg_card'))
+      },
+      onScrollPositionChange: (top: number): void => {
+        this.updateWorkspaceScroll('left', 'edit', top);
+      },
+      onSourceScrollChange: (anchor: PreviewFollowAnchor): void => {
+        this.handlePreviewFollowSourceScroll('left', anchor);
+      },
+      onCompositionChange: (composing: boolean): void => {
+        this.onLeftCompositionChange(composing);
+      },
+      onCodeBlockStateChange: (active: boolean): void => {
+        this.leftCodeBlockActive = active;
+      },
+      onLinkCompletion: (id: number, query: string): void => {
+        this.provideWikiLinkCompletions(id, query);
+      },
+      onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+        void this.handlePastedImage('left', mime, fileName, dataB64);
+      },
+      onReady: (): void => {
+        // 页面就绪后补一次内容加载：EditorWebView 的指令队列保证此前收到的
+        // setContent 不丢。Web 容器因窗口尺寸变化重建时只重读，不先 flush 空 WebView，
+        // 避免把当前笔记覆盖为空文件。
+        if (!this.workspaceSessionRestoreStarted) {
+          void this.initializeWorkspaceSession();
+        } else if (this.workspaceInitialRenderReady) {
+          void this.readAndPush(this.currentFilePath, false);
+        }
+      },
+      onError: (msg: string): void => {
+        hilog.error(DOMAIN, TAG, '编辑器 Web 加载失败');
+        this.handleInitialWorkspaceSurfaceError('left', 'edit');
+      },
+      onPaneAreaChange: (area: Area): void => {
+        this.recordFormatPaneArea('left', area);
       }
-      .layoutWeight(1)
-      .width('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .onAreaChange((oldArea: Area, newArea: Area) => {
-      this.recordFormatPaneArea('left', newArea);
     })
   }
 
-  /**
-   * 预览区（M3 3.1/3.2）：marked 渲染器跑在 Web 组件里（web/mdpreview → rawfile）。
-   * 内容由本页在「加载文件 / 编辑器变化（500ms 防抖）/ 切预览」时推送；
-   * 本地图片经 readVaultAsset 桥换 data URI。组件不碰文件 IO（硬约束 14）。
-   */
+  /** v2.122：左栏预览面板下沉 WorkspacePreviewPane，Index 只做状态 / 回调与 BuilderParam 接线。 */
   @Builder
   PreviewPane() {
-    Column() {
-      // v2.34 34.3：沉浸阅读期隐藏栏头/栏标题/反链/格式栏。
-      if (this.experienceMode === 'professional' && this.currentFilePath.length > 0 &&
-        this.immersivePane !== 'left') {
-        this.PaneHead({ pane: 'left' })
-      }
-      if (this.immersivePane !== 'left') {
-        this.PaneTitle({ pane: 'left' })
-      }
-      if (this.currentFilePath.length > 0 && this.backlinksExpanded && this.backlinksPane === 'left' &&
-        this.immersivePane !== 'left') {
-        this.BacklinkPanel()
-      }
-      // v1.30 30.1/30.2 / v1.46 46.9：简单模式停靠格式栏 —— 仅编辑聚焦时出现，停靠内容区顶部
-      if (this.experienceMode === 'simple' && this.currentFilePath.length > 0 &&
-        this.simpleFormatBarVisible('left') && this.immersivePane !== 'left') {
-        this.SimpleFormatDock('left')
-      }
-      Stack() {
-        if (this.workspaceWebsMounted) {
-        PreviewWebView({
-          bridge: this.previewBridge,
-          editable: this.simplePreviewEditable('left'),
-          // v1.30 30.5：该栏编辑聚焦时隐藏缩放控件，结束编辑恢复；34.3 沉浸期统一隐藏
-          zoomControlsVisible: this.immersivePane !== 'left' && this.currentFilePath.length > 0 &&
-            (this.experienceMode === 'simple' ? !this.leftSimpleTextFocus : this.smMode === 'preview'),
-          themeOverride: this.immersiveThemeForPane('left'),
-          componentId: 'note-left-preview-web',
-          onReadAsset: (relPath: string): string => {
-            return this.readVaultAsset(relPath);
-          },
-          onScrollPositionChange: (top: number, progressPercent?: number): void => {
-            this.updateWorkspaceScroll('left', 'preview', top);
-            this.handleImmersiveScrollProgress('left', progressPercent);
-          },
-          onImageViewerStateChange: (open: boolean): void => {
-            this.handleImageViewerBars(open);
-          },
-          onImmersiveChromeToggle: (): void => {
-            this.toggleImmersiveChrome();
-          },
-          onPresentationState: (payload: string): void => {
-            this.handlePresentationState('left', payload);
-          },
-          onReady: (): void => {
-            if (!this.workspaceSessionRestoreStarted) {
-              void this.initializeWorkspaceSession();
-            }
-          },
-          onWikiLinkClick: (target: string): void => {
-            void this.handleWikiLinkClick(target);
-          },
-          onVaultLinkClick: (href: string): void => {
-            this.handleVaultLinkClick(href);
-          },
-          onNoteTagClick: (tag: string): void => {
-            this.handleNoteTagClick(tag);
-          },
-          // v2.15 图片 AI 工具箱（15.2/15.3）
-          onImageOcrRequest: (requestId: number, relPath: string): void => {
-            void this.handleImageOcrRequest('left', requestId, relPath);
-          },
-          onImageSuperResRequest: (requestId: number, relPath: string): void => {
-            void this.handleImageSuperResRequest('left', requestId, relPath);
-          },
-          onEnhancedImageConfirm: (requestId: number): void => {
-            void this.handleEnhancedImageConfirm(requestId);
-          },
-          onEnhancedImageCancel: (requestId: number): void => {
-            this.handleEnhancedImageCancel(requestId);
-          },
-          onOcrCopy: (text: string): void => {
-            void this.copyTextToPasteboard(text, '文字');
-          },
-          onOcrInsert: (text: string): void => {
-            this.insertOcrTextIntoPane('left', text);
-          },
-          // v2.14 14.2：粘贴命中剪贴板图片（左栏简单模式预览）
-          onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
-            void this.handlePastedImage('left', mime, fileName, dataB64);
-          },
-          onEditableContentChange: (content: string): void => {
-            this.handleSimplePreviewEdit('left', content);
-          },
-          onCompositionChange: (composing: boolean): void => {
-            this.onLeftCompositionChange(composing);
-          },
-          onSimpleTextFocusChange: (focused: boolean): void => {
-            this.setSimpleTextFocus('left', focused);
-          },
-          onCodeBlockEdit: (request: PreviewCodeEditRequest): void => {
-            void this.handlePreviewCodeBlockEdit('left', request);
-          },
-          onTableActionMessage: (message: string): void => {
-            promptAction.showToast({ message: message });
-          },
-          onCodeBlockEditingChange: (editing: boolean): void => {
-            this.onCodeBlockEditingChange('left', editing);
-          },
-          onCopyCodeBlockContent: (content: string): void => {
-            void this.copyCodeTextToPasteboard(content);
-          },
-          onCodeBlockCopyFailed: (): void => {
-            promptAction.showToast({ message: '代码块已变化，未能复制' });
-          },
-          onSimpleFormatUnsupported: (): void => {
-            promptAction.showToast({ message: '表格单元格仅支持加粗和斜体' });
-          },
-          onLockedContentTap: (anchor: PreviewBlockAnchor | null): void => {
-            this.openBlockPropertyPanel('left', anchor);
-          },
-          onError: (msg: string): void => {
-            hilog.error(DOMAIN, TAG, '预览 Web 失败');
-            this.recordBackgroundFailure('editor_preview', 'bridge', 'unknown', 'status_unknown', 'retry');
-            this.handleInitialWorkspaceSurfaceError('left', 'preview');
-          }
-        })
-          .width('100%')
-          .height('100%')
+    WorkspacePreviewPane({
+      experienceMode: this.experienceMode,
+      currentFilePath: this.currentFilePath,
+      immersivePane: this.immersivePane,
+      backlinksExpanded: this.backlinksExpanded,
+      backlinksPane: this.backlinksPane,
+      workspaceWebsMounted: this.workspaceWebsMounted,
+      editable: this.simplePreviewEditable('left'),
+      zoomControlsVisible: this.immersivePane !== 'left' && this.currentFilePath.length > 0 &&
+        (this.experienceMode === 'simple' ? !this.leftSimpleTextFocus : this.smMode === 'preview'),
+      themeOverride: this.immersiveThemeForPane('left'),
+      simpleFormatVisible: this.simpleFormatBarVisible('left'),
+      bridge: this.previewBridge,
+      paneHead: (): void => { this.PaneHead({ pane: 'left' }); },
+      paneTitle: (): void => { this.PaneTitle({ pane: 'left' }); },
+      backlinkPanel: (): void => { this.BacklinkPanel(); },
+      simpleFormatDock: (): void => { this.SimpleFormatDock('left'); },
+      blockPanel: (): void => { this.PreviewBlockPanel('left'); },
+      blockToolbar: (): void => { this.PreviewBlockToolbar('left'); },
+      imageToolbar: (): void => { this.PreviewImageToolbar('left'); },
+      emptyPane: (): void => { this.EmptyPane('left'); },
+      onReadAsset: (relPath: string): string => {
+        return this.readVaultAsset(relPath);
+      },
+      onScrollPositionChange: (top: number, progressPercent?: number): void => {
+        this.updateWorkspaceScroll('left', 'preview', top);
+        this.handleImmersiveScrollProgress('left', progressPercent);
+      },
+      onImageViewerStateChange: (open: boolean): void => {
+        this.handleImageViewerBars(open);
+      },
+      onImmersiveChromeToggle: (): void => {
+        this.toggleImmersiveChrome();
+      },
+      onPresentationState: (payload: string): void => {
+        this.handlePresentationState('left', payload);
+      },
+      onReady: (): void => {
+        if (!this.workspaceSessionRestoreStarted) {
+          void this.initializeWorkspaceSession();
         }
-        this.PreviewBlockPanel('left')
-        this.PreviewBlockToolbar('left')
-        this.PreviewImageToolbar('left')
-        if (this.currentFilePath.length === 0) {
-          this.EmptyPane('left')
-        }
+      },
+      onWikiLinkClick: (target: string): void => {
+        void this.handleWikiLinkClick(target);
+      },
+      onVaultLinkClick: (href: string): void => {
+        this.handleVaultLinkClick(href);
+      },
+      onNoteTagClick: (tag: string): void => {
+        this.handleNoteTagClick(tag);
+      },
+      onImageOcrRequest: (requestId: number, relPath: string): void => {
+        void this.handleImageOcrRequest('left', requestId, relPath);
+      },
+      onImageSuperResRequest: (requestId: number, relPath: string): void => {
+        void this.handleImageSuperResRequest('left', requestId, relPath);
+      },
+      onEnhancedImageConfirm: (requestId: number): void => {
+        void this.handleEnhancedImageConfirm(requestId);
+      },
+      onEnhancedImageCancel: (requestId: number): void => {
+        this.handleEnhancedImageCancel(requestId);
+      },
+      onOcrCopy: (text: string): void => {
+        void this.copyTextToPasteboard(text, '文字');
+      },
+      onOcrInsert: (text: string): void => {
+        this.insertOcrTextIntoPane('left', text);
+      },
+      onPasteImage: (mime: string, fileName: string, dataB64: string): void => {
+        void this.handlePastedImage('left', mime, fileName, dataB64);
+      },
+      onEditableContentChange: (content: string): void => {
+        this.handleSimplePreviewEdit('left', content);
+      },
+      onCompositionChange: (composing: boolean): void => {
+        this.onLeftCompositionChange(composing);
+      },
+      onSimpleTextFocusChange: (focused: boolean): void => {
+        this.setSimpleTextFocus('left', focused);
+      },
+      onCodeBlockEdit: (request: PreviewCodeEditRequest): void => {
+        void this.handlePreviewCodeBlockEdit('left', request);
+      },
+      onTableActionMessage: (message: string): void => {
+        promptAction.showToast({ message: message });
+      },
+      onCodeBlockEditingChange: (editing: boolean): void => {
+        this.onCodeBlockEditingChange('left', editing);
+      },
+      onCopyCodeBlockContent: (content: string): void => {
+        void this.copyCodeTextToPasteboard(content);
+      },
+      onCodeBlockCopyFailed: (): void => {
+        promptAction.showToast({ message: '代码块已变化，未能复制' });
+      },
+      onSimpleFormatUnsupported: (): void => {
+        promptAction.showToast({ message: '表格单元格仅支持加粗和斜体' });
+      },
+      onLockedContentTap: (anchor: PreviewBlockAnchor | null): void => {
+        this.openBlockPropertyPanel('left', anchor);
+      },
+      onError: (msg: string): void => {
+        hilog.error(DOMAIN, TAG, '预览 Web 失败');
+        this.recordBackgroundFailure('editor_preview', 'bridge', 'unknown', 'status_unknown', 'retry');
+        this.handleInitialWorkspaceSurfaceError('left', 'preview');
+      },
+      onPaneAreaChange: (area: Area): void => {
+        this.recordBlockToolbarPaneArea('left', area);
+        this.recordImageToolbarPaneArea('left', area);
       }
-      .layoutWeight(1)
-      .width('100%')
-      .onAreaChange((oldArea: Area, newArea: Area) => {
-        this.recordBlockToolbarPaneArea('left', newArea);
-        this.recordImageToolbarPaneArea('left', newArea);
-      })
-    }
-    .width('100%')
-    .height('100%')
+    })
   }
 
   /** v2.117：反链面板下沉 WorkspaceBacklinkPanel，Index 只做状态与回调接线。 */

@@ -11,6 +11,10 @@ const index = readSourceFile(
 // 停靠栏本体与表格网格弹层的断言改读子组件；挂载点与门控仍在 Index。
 const dockSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/FormatDockPanel.ets', import.meta.url));
+const editorPaneSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceEditorPane.ets', import.meta.url));
+const previewPaneSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePreviewPane.ets', import.meta.url));
 const prototype = readSourceFile(
   new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
@@ -66,20 +70,21 @@ test('dock only shows while source editing; floating toolbar is gone', () => {
   // v2.34 34.3：沉浸阅读该栏时隐藏专业停靠栏（条件尾部追加 immersivePane !== 'right'）。
   assert.match(rightPane,
     /if \(this\.experienceMode === 'professional' && this\.rightEditing &&[\s\S]*?this\.rightFilePath\.length > 0 && this\.immersivePane !== 'right'\) \{\s*\n\s*this\.ProfFormatDock\('right'\)/);
-  // 左栏：仅专业模式 + smMode 'edit' + 有笔记
-  const editorPaneStart = index.indexOf('  EditorPane(showHingeWarning: boolean) {');
-  const editorPaneEnd = index.indexOf('\n  @Builder\n', editorPaneStart + 1);
-  const editorPane = index.slice(editorPaneStart, editorPaneEnd);
+  // 左栏：仅专业模式 + smMode 'edit' + 有笔记（视图已下沉 WorkspaceEditorPane）
+  const editorPane = editorPaneSource;
   assert.match(editorPane,
-    /if \(this\.experienceMode === 'professional' && this\.smMode === 'edit' &&[\s\S]*?this\.currentFilePath\.length > 0 && this\.immersivePane !== 'left'\) \{\s*\n\s*this\.ProfFormatDock\('left'\)/);
+    /if \(this\.experienceMode === 'professional' && this\.smMode === 'edit' &&[\s\S]*?this\.currentFilePath\.length > 0 && this\.immersivePane !== 'left'\) \{\s*\n\s*this\.profFormatDock\(\)/);
   // v1.46 46.9：停靠栏在内容 Stack（layoutWeight 收缩）之前 —— 栏顶停靠，源码首行不被遮挡
   assert.match(editorPane,
-    /this\.ProfFormatDock\('left'\)[\s\S]*?\.layoutWeight\(1\)/);
+    /this\.profFormatDock\(\)[\s\S]*?\.layoutWeight\(1\)/);
   assert.match(rightPane,
     /this\.ProfFormatDock\('right'\)[\s\S]*?\.layoutWeight\(1\)/);
   // v1.7 浮动格式条已删除（无引用、无 Blank 胶囊浮层）
   assert.doesNotMatch(index, /FormatToolbar/);
   assert.match(rightPane, /this\.SimpleFormatDock\('right'\)/);
+  // Index 适配层仍传状态并复用原 ProfFormatDock 适配。
+  assert.match(index, /profFormatDock: \(\): void => \{ this\.ProfFormatDock\('left'\); \},/);
+  assert.match(index, /smMode: this\.smMode,\s*currentFilePath: this\.currentFilePath,\s*immersivePane: this\.immersivePane,/);
 });
 
 test('simple-mode quick dock includes the ≡ list action before ☑ task (prototype #simpleTools)', () => {
@@ -100,12 +105,12 @@ test('simple-mode quick dock includes the ≡ list action before ☑ task (proto
 });
 
 test('simple-mode docks sit above the content stack too (v1.46 46.9)', () => {
-  // 左栏简单模式：停靠栏在内容 Stack 之前
-  const previewPaneStart = index.indexOf('  PreviewPane() {');
-  const previewPaneEnd = index.indexOf('\n  @Builder\n', previewPaneStart + 1);
-  const previewPane = index.slice(previewPaneStart, previewPaneEnd);
+  // 左栏简单模式：停靠栏在内容 Stack 之前（视图已下沉 WorkspacePreviewPane）
+  const previewPane = previewPaneSource;
   assert.match(previewPane,
-    /this\.SimpleFormatDock\('left'\)[\s\S]*?\.layoutWeight\(1\)/);
+    /this\.simpleFormatDock\(\)[\s\S]*?\.layoutWeight\(1\)/);
+  assert.match(index, /simpleFormatDock: \(\): void => \{ this\.SimpleFormatDock\('left'\); \},/);
+  assert.match(index, /simpleFormatVisible: this\.simpleFormatBarVisible\('left'\),/);
   // 表格网格弹层随栏顶停靠改为向下弹（视图已拆到 FormatDockPanel）
   assert.match(dockSource,
     /builder: this\.TableGridPicker\(pane\),\s*\n\s*\/\/ v1\.46 46\.9[^\n]*\n\s*placement: Placement\.Bottom,/);
