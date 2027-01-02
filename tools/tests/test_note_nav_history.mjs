@@ -218,7 +218,7 @@ test('wiki link and vault link jump sites rely on the centralized push (no scatt
 
 test('switching vaults clears the note nav history', () => {
   const switchBody = method('  private async switchVault(id: string): Promise<void> {',
-    '\n  private doCreateVault(name: string): void {');
+    '\n  private doCreateVault(');
   assert.match(switchBody, /this\.noteNavStack = \[\];/);
   assert.ok(switchBody.indexOf('this.noteNavStack = [];') > switchBody.indexOf('VaultRegistry.get().setCurrent(id)'),
     'history clears after the registry switch commits');

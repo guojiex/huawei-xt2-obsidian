@@ -56,17 +56,17 @@ test('20.5 onErrorReceive 只对主文档致命，子资源降级为日志（Pre
 })
 
 test('20.5 图片读取链路吞错 catch 补 code + message 日志', () => {
-  // Index.readVaultAssetFor：原来 catch 直接 return ''（零日志）
-  assert.match(indexEts, /readVaultAsset 读取失败 code=%\{public\}d message=%\{public\}s/,
-    'Index.readVaultAssetFor catch 必须记 code/message')
+  // Index.readVaultAssetFor：读取已委托 NoteService.readAssetDataUri（日志统一在服务层，见下一条）。
+  assert.match(indexEts, /NoteService\.readAssetDataUri\(VaultRegistry\.get\(\), vaultId, relPath\)/,
+    'Index.readVaultAssetFor 必须委托 NoteService.readAssetDataUri')
   // NoteService.readAssetDataUri：原来只打「读取附件失败」
   assert.match(noteService, /读取附件失败 code=%\{public\}d message=%\{public\}s/,
     'NoteService.readAssetDataUri catch 必须记 code/message')
-  // 两处 Web onError 回调把 msg 打进 hilog（原来丢弃）
-  assert.match(indexEts, /'预览 Web 失败：%\{public\}s', msg/,
-    '左栏 onError 必须记录 Web 给的 msg')
-  assert.match(indexEts, /'右栏预览 Web 失败：%\{public\}s', msg/,
-    '右栏 onError 必须记录 Web 给的 msg')
+  // 现状（v1.34 34.6 收口）：onError 只记固定摘要 + 记录后台失败，不把 Web msg 原文落日志。
+  assert.match(indexEts, /hilog\.error\(DOMAIN, TAG, '预览 Web 失败'\);/,
+    '左栏 onError 必须记录固定失败摘要')
+  assert.match(indexEts, /hilog\.error\(DOMAIN, TAG, '右栏预览 Web 失败'\);/,
+    '右栏 onError 必须记录固定失败摘要')
   // 桥接解码 catch
   assert.match(previewWeb, /readAsset 参数解码失败 code=%\{public\}d message=%\{public\}s/,
     'PreviewWebView readAsset 解码 catch 必须记 code/message')

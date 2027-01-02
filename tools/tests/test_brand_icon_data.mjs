@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 
 const assetPath = new URL('../../docs/assets/app_icon_1024.png', import.meta.url);
 const resourcePath = new URL('../../entry/src/main/resources/base/media/app_icon_1024.png', import.meta.url);
-const sidebarPath = new URL('../../entry/src/main/ets/components/VaultSidebar.ets', import.meta.url);
+const startupPath = new URL('../../entry/src/main/ets/components/StartupMask.ets', import.meta.url);
 const settingsPath = new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url);
 const fileTreePath = new URL('../../entry/src/main/ets/components/FileTreeView.ets', import.meta.url);
 const iconsPath = new URL('../../entry/src/main/ets/common/Icons.ets', import.meta.url);
@@ -18,12 +18,12 @@ function sha256(bytes) {
 test('native workspace and about UI use the current v2 brand icon resource', () => {
   const sourceHash = sha256(readFileSync(assetPath));
   const packagedHash = sha256(readFileSync(resourcePath));
-  const sidebar = readFileSync(sidebarPath, 'utf8');
+  const startup = readFileSync(startupPath, 'utf8');
   const settings = readFileSync(settingsPath, 'utf8');
 
   assert.equal(packagedHash, sourceHash, 'packaged media must match the v2 design asset');
-  assert.match(sidebar, /Image\(\$r\('app\.media\.app_icon_1024'\)\)[\s\S]{0,180}\.width\(Space\.s10\)[\s\S]{0,100}\.height\(Space\.s10\)/);
-  assert.match(settings, /Image\(\$r\('app\.media\.app_icon_1024'\)\)[\s\S]{0,180}\.width\(Space\.s16\)[\s\S]{0,100}\.height\(Space\.s16\)/);
+  assert.match(startup, /Image\(\$r\('app\.media\.app_icon_1024'\)\)[\s\S]{0,120}\.width\(Startup\.iconSize\)[\s\S]{0,120}\.height\(Startup\.iconSize\)/);
+  assert.match(settings, /Image\(\$r\('app\.media\.app_icon_1024'\)\)[\s\S]{0,120}\.width\(Size\.aboutHeroIcon\)[\s\S]{0,120}\.height\(Size\.aboutHeroIcon\)/);
 });
 
 test('native file-reference action matches the v2 icon geometry and size', () => {
@@ -53,6 +53,6 @@ test('native file-tree note icon renders the official Symbol glyph at token size
   assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('folder'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
   assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('image'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
   assert.match(fileTree, /SymbolGlyph\(symbolGlyphOf\('note'\)\)\r?\n\s*\.fontSize\(Size\.treeIcon\)/);
-  assert.match(fileTree, /n\.relPath === this\.currentFilePath[\s\S]{0,120}\$r\('app\.color\.brand'\)/);
+  assert.match(fileTree, /this\.isTreeRowSelected\(n\)[\s\S]{0,140}\$r\('app\.color\.brand'\)/);
   assert.doesNotMatch(fileTree, /Icon\(n\.isDir \? 'folder' : 'doc', 18,/);
 });

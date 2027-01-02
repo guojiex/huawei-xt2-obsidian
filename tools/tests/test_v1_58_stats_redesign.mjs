@@ -149,11 +149,21 @@ test('58.2 / 58.3 原生：连写条与单屏菜单入口', () => {
   assert.match(chip, /写作统计：/);
   assert.match(chip, /'今天还没写'/);
   assert.match(chip, /\.id\(this\.chipId\)/);
-  assert.match(sidebar, /if \(this\.statsEnabled && !this\.referenceOnly && !this\.asDrawer\) \{/,
-    '57.7 起工作区连写条移到覆盖位分支 offset 压底（referenceOnly 留流内、抽屉不挂载语义不变）；v1.58 总开关关闭时连写条不渲染');
+  // v1.67 精简侧栏信息层级：笔记侧栏不再挂连写条，仅 Agent 引用栏（referenceOnly）流内保留。
+  assert.match(sidebar, /if \(this\.statsEnabled && this\.referenceOnly && !this\.asDrawer\) \{/,
+    '连写条只保留在 Agent 引用栏流内（referenceOnly、抽屉不挂载）；v1.58 总开关关闭时连写条不渲染');
   assert.match(sidebar, /showDots: this\.sidebarW <= 0 \|\| this\.sidebarW >= Size\.statsDotsMinSidebarW/);
   assert.match(workspaceMenu, /MobileMoreStatsItem\(\)/);
   assert.match(workspaceMenu, /'连写 '/);
+  assert.match(index, /void this\.openVaultStats\('agent', 'agent-stats-streak-chip'\);/);
+  assert.match(index, /void this\.openVaultStats\('note', 'workspace-more-button'\);/);
+  // 原 test_vault_stats.mjs 的 58.2 / 58.3 重复用例已并入本测试，唯一断言保留于此。
+  assert.match(sidebar, /VaultStatsStreakChip\(\{/);
+  assert.match(sidebar, /statsStreakDays: number = 0;/);
+  const agentWorkspace = readSourceFile(
+    new URL('../../entry/src/main/ets/components/AgentWorkspace.ets', import.meta.url));
+  assert.match(agentWorkspace, /statsChipId: 'agent-stats-streak-chip'/);
+  assert.match(agentWorkspace, /onOpenStats: \(\): void => \{ this\.onOpenStats\(\); \},/);
 });
 
 test('58.7 / 58.8 原生：热力图按 7 行 × 12 列转置，圆环只在「下一个」', () => {

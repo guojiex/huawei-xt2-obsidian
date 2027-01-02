@@ -87,8 +87,12 @@ test('工作区底部表面延伸不被宿主裁剪（57.6，Y-02）', () => {
   // 阻断点实测（2026-11-13 探针）：工作区分支宿主（多屏 Row / 单屏 Stack）的
   // .clip(true) 会把子列 expandSafeArea 的条带延伸整体裁掉——移除后侧栏
   // bg_navigation / 内容 bg_card 立即延伸到物理下沿。防御性再加回即回归。
-  assert.ok(!src.includes('.clip(true)'),
-    'pages/Index.ets 工作区分支宿主不得带 .clip(true)（裁掉底部安全区延伸，v1.57 57.6）；确需局部裁剪须改为不覆盖条带的形式并同步更新本测试');
+  // v2.30 小艺入口槽新增一处局部 .clip(true)（Appbar 内，不覆盖工作区底部条带），
+  // 因此只允许「仅该槽位一处」出现 .clip(true)，其余任何位置仍视为回归。
+  const clipCount = (src.match(/\.clip\(true\)/g) || []).length;
+  const slotClip = /agentKitSlotBuilder\.builder\(this\.xiaoyiDialogClosed\)[\s\S]{0,220}\.clip\(true\)/.test(src);
+  assert.ok(clipCount === (slotClip ? 1 : 0),
+    'pages/Index.ets 只允许小艺入口槽一处 .clip(true)，工作区分支宿主不得裁剪底部安全区延伸（v1.57 57.6）');
   // 底部三个表面的「背景色 + expandSafeArea」配对必须保持：
   // 导航侧栏 ×2（单屏抽屉 / 多屏侧栏）、内容列 ×1、单屏遮罩 ×1。
   // v2.34 34.1 起这些表面统一升级为 TOP+BOTTOM 双向延伸（BOTTOM 是其超集，底部条带语义不变），
@@ -118,7 +122,8 @@ test('工作区可见文字压到物理下沿（57.7，Y-03）', () => {
     "pages/Index.ets 缺 @StorageProp('navIndicatorHeightPx')（v1.57 57.7）");
   assert.ok(idx.includes('px2vp(Math.max(0, this.navIndicatorHeightPx))'),
     'pages/Index.ets navClearanceVp() 必须页面侧 px2vp 换算（官方提醒 UIAbility 早期换算可能异常）');
-  assert.ok(/Stack\(\{ alignContent: Alignment\.Bottom \}\) \{\s*\n\s*Column\(\) \{\s*\n\s*this\.Appbar\(\)/.test(idx),
+  // v2.34 34.3：沉浸阅读时隐藏原生顶栏，Appbar 外多包一层带 visibility 的 Column。
+  assert.ok(/Stack\(\{ alignContent: Alignment\.Bottom \}\) \{\s*\n\s*Column\(\) \{[\s\S]{0,260}?this\.Appbar\(\)[\s\S]{0,260}?this\.NoteBody\(\)/.test(idx),
     'pages/Index.ets NoteWorkspaceContent 须为 Bottom Stack{Column[Appbar, NoteBody], Statusbar}（57.7 重构被撤销即文字悬在 2152 上方）');
   const status = read('components/WorkspaceStatusBar.ets');
   assert.ok(/\.backgroundColor\(\$r\('app\.color\.bg_card'\)\)[\s\S]{0,220}?\.offset\(\{ y: this\.offsetY \}\)/.test(status),
@@ -145,32 +150,22 @@ test('工作区可见文字压到物理下沿（57.7，Y-03）', () => {
   assert.ok(ftv.includes(EXPAND),
     'FileTreeView 树 List 缺 expandSafeArea(BOTTOM)（穿小白条；referenceOnly 下底边不与安全区重合，天然 no-op）');
 
-  // 侧栏：连写条 offset 压底 + chipH 实测回填 + 章节让位 + 给文件树传簇下移量
+  // 侧栏（v1.67 精简：笔记侧栏不再挂覆盖式连写条，仅 Agent 引用栏流内保留连写条）
   const vs = read('components/VaultSidebar.ets');
   assert.ok(vs.includes("@StorageProp('navIndicatorHeightPx')"),
     "VaultSidebar 缺 @StorageProp('navIndicatorHeightPx')");
-  assert.ok(vs.includes('@State chipH: number = 0;'),
-    'VaultSidebar 缺 @State chipH（连写条实测高，章节/树让位与簇 offset 计算用）');
   assert.ok(vs.includes('if (this.statsEnabled && this.referenceOnly && !this.asDrawer)'),
     'VaultSidebar referenceOnly 连写条必须留在流内（Agent 页维持 57.7 前现状；统计开关关闭时整支不渲染）');
-  assert.ok(vs.includes('if (this.statsEnabled && !this.referenceOnly && !this.asDrawer)'),
-    'VaultSidebar 工作区连写条必须走覆盖位分支');
-  assert.ok(vs.includes('.offset({ y: this.navClearanceVp() })'),
-    'VaultSidebar 工作区连写条必须 .offset({ y: this.navClearanceVp() }) 压进手势条条带');
-  assert.ok(vs.includes('this.chipH = newArea.height'),
-    'VaultSidebar 连写条高必须 onAreaChange 实测回填 chipH（禁止按 vp 估值）');
-  assert.ok(!/px2vp\([^)]*this\.chipH/.test(vs),
-    'VaultSidebar chipH 来自 onAreaChange 的 Area.height（单位 vp），再包 px2vp 即二次换算（2026-11-14 实测回归）');
-  assert.ok(vs.includes('this.navClearanceVp() - this.chipH - Space.s1'),
-    'VaultSidebar 嵌入簇 offset 必须是 避让高度 − 连写条高 − s1（连写条高于条带时为负上移；钳 0 会把回收站行压进连写条后面）');
-  assert.ok(vs.includes('.padding({ left: Space.s3, right: Space.s3 })'),
-    '覆盖位连写条 padding 不得带 bottom（卡片底必须贴物理下沿 2232，带 bottom 即悬空）');
+  assert.ok(!vs.includes('chipH'),
+    'v1.67 起笔记侧栏不再有覆盖式连写条，chipH 让位逻辑应已删除');
+  assert.ok(/private fileTreeClusterOffsetVp\(\): number \{[\s\S]*?if \(this\.referenceOnly\) \{\s*return 0;\s*\}[\s\S]*?return this\.navClearanceVp\(\);/.test(vs),
+    'VaultSidebar fileTreeClusterOffsetVp 必须对 referenceOnly 归零，其余返回 navClearanceVp()');
+  assert.ok(/private chaptersBottomClearanceVp\(\): number \{[\s\S]*?if \(this\.referenceOnly\) \{\s*return 0;\s*\}[\s\S]*?return Space\.s1;/.test(vs),
+    'VaultSidebar chaptersBottomClearanceVp 必须对 referenceOnly 归零，其余只留 Space.s1');
   assert.ok(vs.includes('clusterOffsetVp: this.fileTreeClusterOffsetVp(),'),
-    'VaultSidebar 必须给 FileTreeView 传 clusterOffsetVp（嵌入=避让高度−连写条高−s1，抽屉=全额避让高度）');
+    'VaultSidebar 必须给 FileTreeView 传 clusterOffsetVp');
   assert.ok(vs.includes('chaptersBottomClearanceVp()'),
     'VaultSidebar 章节 List 必须按 chaptersBottomClearanceVp() 让位末条');
-  assert.ok(vs.includes('this.chipH - this.navClearanceVp() + Space.s1'),
-    'VaultSidebar 嵌入章节让位必须是 连写条高 − 避让高度 + s1（expandSafeArea 只延伸渲染边界，滚动内容底止于布局区下沿 2152；按 chipH 全量让位会多让一个条带高度）');
   assert.ok(vs.includes(EXPAND),
     'VaultSidebar 章节 List 缺 expandSafeArea(BOTTOM)（穿小白条）');
 

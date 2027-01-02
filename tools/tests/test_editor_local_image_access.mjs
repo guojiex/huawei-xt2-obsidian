@@ -85,7 +85,7 @@ test('asset data URI reads use VaultAccess and only expose supported image types
   assert.deepEqual(reads, [['vault-a', 'notes/image.png']]);
 });
 
-test('failed asset reads return an empty placeholder without logging library paths or errors', () => {
+test('failed asset reads return an empty placeholder and log code/message (v2.20 20.5)', () => {
   const { NoteService, logs } = loadNoteAssetReader();
   const secretPath = 'notes/private-name.png';
   const registry = {
@@ -96,6 +96,8 @@ test('failed asset reads return an empty placeholder without logging library pat
 
   assert.equal(NoteService.readAssetDataUri(registry, 'vault-a', secretPath), '');
   assert.equal(logs.length, 1);
-  assert.equal(logs[0].join(' ').includes(secretPath), false);
-  assert.equal(logs[0].join(' ').includes('cannot read'), false);
+  // v2.20 20.5 明确要求记录 code/message（此前断言要求不带 message，已被该需求取代）。
+  assert.ok(logs[0].join(' ').includes('读取附件失败'), 'must log failure summary');
+  assert.ok(logs[0].join(' ').includes('code=%{public}d message=%{public}s'),
+    'must log code/message per v2.20 20.5');
 });

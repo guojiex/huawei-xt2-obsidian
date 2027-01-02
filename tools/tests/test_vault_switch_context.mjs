@@ -17,7 +17,7 @@ function extractMethod(signature, nextMarker, modifier) {
 
 const adoptVaultMethod = extractMethod('adoptExternalVaultSwitch(): Promise<void> {', '\n  /** 当前库名', 'private async');
 const switchVaultMethod = extractMethod('switchVault(id: string): Promise<void> {', '\n  private doCreateVault', 'private async');
-const createVaultMethod = extractMethod('doCreateVault(name: string): void {', '\n  private doRenameVault', 'private');
+const createVaultMethod = extractMethod('doCreateVault(name: string, storage: CloudStorageChoice = CLOUD_STORAGE_LOCAL): void {', '\n  private doRenameVault', 'private');
 const code = transformSync(
   `class IndexHarness { ${adoptVaultMethod}\n${switchVaultMethod}\n${createVaultMethod} }; module.exports = IndexHarness;`,
   { loader: 'ts', format: 'cjs' }
@@ -37,7 +37,10 @@ function createHarness(options = {}) {
   };
   const context = vm.createContext({
     module: { exports: {} },
-    VaultRegistry: { get: () => registry }
+    VaultRegistry: { get: () => registry },
+    // v2.38：doCreateVault 默认参数与分支引用 CloudStorageChoice 常量。
+    CLOUD_STORAGE_LOCAL: 'local',
+    CLOUD_STORAGE_CLOUD: 'cloud'
   });
   vm.runInContext(code, context);
   const app = new context.module.exports();
@@ -96,6 +99,10 @@ function createHarness(options = {}) {
     flushWorkspaceSessionSave(force) { calls.push(`save-session:${force}`); return true; },
     // v1.58 58.2：switchVault 成功尾部安排连写条空闲重算；harness 只需空实现
     scheduleIdleStatsRefresh() {},
+    // 后续版本追加到 switchVault 的清理 / 复查 / 异步依赖（与本文件断言无关，空实现）。
+    async refreshSharedEditability() {},
+    async discardQuickNoteIfBlank() {},
+    scheduleWikiLinkPresenceRefresh() {},
     toastRegistryError(prefix) { calls.push(`toast:${prefix}`); },
     showFailureFeedback(operation, phase, category, outcome, nextStep, detail) {
       calls.push(`failure:${operation}:${phase}:${category}:${outcome}:${nextStep}:${detail}`);

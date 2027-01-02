@@ -11022,9 +11022,8 @@ struct Index {
     let content: string = '';
     try {
       content = TrashService.readTrashText(VaultRegistry.get(), this.currentVaultId, relPath);
-    } catch (error) {
-      const err = error as BusinessError;
-      promptAction.showToast({ message: err.message ?? '回收站条目读取失败；原因未确定' });
+    } catch (_error) {
+      promptAction.showToast({ message: '回收站条目读取失败；原因未确定' });
       this.trashSeq++;
       return;
     }

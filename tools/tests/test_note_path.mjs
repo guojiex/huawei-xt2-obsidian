@@ -68,6 +68,9 @@ test('源级：Index 不再内联路径手剥私有方法，统一走 common/Not
     assert.ok(!indexSource.includes(removed), 'Index 残留已外移方法：' + removed);
   }
   assert.match(indexSource, /from '\.\.\/common\/NotePath'/);
-  assert.ok(indexSource.includes('noteFolderForPath('), '调用点必须改为模块函数');
   assert.ok(indexSource.includes('parentDirectoryOf('), '调用点必须改为模块函数');
+  // v2.99 空栏展示树下沉后，noteFolderForPath 的调用点迁至 WorkspaceEmptyPane。
+  const emptyPaneSource = readSourceFile(
+    new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url));
+  assert.ok(emptyPaneSource.includes('noteFolderForPath('), '调用点必须改为模块函数');
 });

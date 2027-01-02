@@ -67,7 +67,7 @@ test('pin section rows render with unpin swipe, end-of-row unpin button and empt
 test('file rows expose the pin toggle as the frontmost swipe action without data-file-action', () => {
   // v2.3：置顶切换图标化——未置顶 pin / 已置顶 pinOff（lucide pin-off），无文字；
   // 语义进 aria-label / title（点击动作 = 置顶 / 取消置顶）。
-  const bar = '<div class="file-actions" inert><button data-pin-note="\'+n.id+\'" aria-pressed="\'+pinned+\'" aria-label="\'+(pinned?\'取消置顶 \':\'置顶 \')+esc(n.title)+\'" title="\'+(pinned?\'取消置顶\':\'置顶\')+\'">\'+svg(pinned?\'pinOff\':\'pin\')+\'</button><button data-file-action="rename" data-action-note="\'+n.id+\'">改名</button><button data-file-action="move" data-action-note="\'+n.id+\'">移动</button><button class="delete-file" data-file-action="delete" data-action-note="\'+n.id+\'">删除</button></div>';
+  const bar = '<div class="file-actions" inert><button data-pin-note="\'+n.id+\'" aria-pressed="\'+pinned+\'" aria-label="\'+(pinned?\'取消置顶 \':\'置顶 \')+esc(n.title)+\'" title="\'+(pinned?\'取消置顶\':\'置顶\')+\'">\'+svg(pinned?\'pinOff\':\'pin\')+\'</button><button data-file-action="rename" data-action-note="\'+n.id+\'">改名</button><button data-file-action="copy" data-action-note="\'+n.id+\'">复制</button><button data-file-action="move" data-action-note="\'+n.id+\'">移动</button><button class="delete-file" data-file-action="delete" data-action-note="\'+n.id+\'">删除</button></div>';
   assert.ok(html.includes(bar), 'swipe bar must lead with the icon pin toggle');
   const pinButton = bar.slice(bar.indexOf('<button data-pin-note'), bar.indexOf('<button data-file-action'));
   assert.ok(!pinButton.includes('data-file-action'), 'pin button must not ride the generic file-action binding');

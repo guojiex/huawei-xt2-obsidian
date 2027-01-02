@@ -11,6 +11,8 @@ const vaultSidebar = fs.readFileSync(
   new URL('../../entry/src/main/ets/components/VaultSidebar.ets', import.meta.url), 'utf8');
 const index = fs.readFileSync(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+const emptyPane = fs.readFileSync(
+  new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url), 'utf8');
 const prototype = fs.readFileSync(
   new URL('../../docs/prototype/v2/index.html', import.meta.url), 'utf8');
 
@@ -99,8 +101,8 @@ test('71.2 panes are drop targets with highlight, gated to note drags on dual-pa
     assert.match(index, new RegExp(
       `\\.border\\(\\{ width: 1, color: this\\.paneDropOver === '${pane}' \\? \\$r\\('app\\.color\\.brand'\\) : Color\\.Transparent \\}\\)`));
   }
-  // v1.28 空态承诺「拖到这一栏打开」——本版落地后文案保持不变即准确。
-  assert.match(index, /从文件列表选一篇，或拖到这一栏打开/);
+  // v1.28 空态承诺「拖到这一栏打开」——v2.99 空栏展示树下沉后文案迁至 WorkspaceEmptyPane。
+  assert.match(emptyPane, /从文件列表选一篇，或拖到这一栏打开/);
 });
 
 test('v1.71 fix: ApplicationDefinedRecord drag type + pane shields reclaim Web drop zones (API26 emulator repro 2026-11-16)', () => {

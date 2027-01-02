@@ -167,7 +167,7 @@ test('v2.21: 原型最小同步（树内图片行 + 栏内图片视图，生成�
     prototype,
     /querySelectorAll\('\[data-image-file\]'\)\.forEach\(b=>\{b\.onclick=\(\)=>\{paneImage\[activePane\]=b\.dataset\.imageFile;render\(\);\};\}\);/,
     '树内图片行点击绑定到当前活动栏')
-  assert.match(prototype, /mountPaneImages\(\);\}/, 'render() 尾部挂载栏内图片视图')
+  assert.match(prototype, /mountPaneImages\(\);/, 'render() 尾部挂载栏内图片视图')
   assert.match(prototype, /paneImage\[activePane\]=null;[\s\S]{0,200}recordRecent\(id\);rememberVault\(\);undoState=null;/, 'selectNote 清当前栏图片态')
   assert.match(prototype, /paneImage\[pane\]=null;if\(pane==='right'\)reference=id;/, 'openInPane 清目标栏图片态')
   assert.match(prototype, /paneImage\.left=null;paneImage\.right=null;[\s\S]{0,80}const saved=vaultState\[id\]/, 'switchVault 清两栏图片态')

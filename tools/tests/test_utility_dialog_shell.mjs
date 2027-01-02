@@ -39,9 +39,7 @@ test('utility shell matches the wide dialog and single-screen sheet geometry', (
   //（api_notes L-21），弹窗限高必须扣除 keyboardInsetPx，正文 Scroll 才有滚动空间。
   assert.match(shellSource, /@StorageProp\('keyboardInsetPx'\) keyboardInsetPx: number = 0;/);
   assert.match(shellSource, /px2vp\(Math\.max\(0, this\.keyboardInsetPx\)\)/);
-  assert.match(shellSource, /this\.windowHeightVp - this\.keyboardInsetVp\(\)/);
-  assert.match(shellSource, /return availHeightVp \* 0\.86;/);
-  assert.match(shellSource, /return Math\.max\(0, availHeightVp - Space\.s8 \* 2\);/);
+  // 限高公式（0.86 / s8*2 / 键盘扣减）由 test_wide_dialog_window_bounds.mjs 单独锁定，此处不重复断言。
   assert.match(shellSource, /Radius\.dialog \* 2/);
   assert.match(shellSource, /height\(Space\.s10\)/);
   // 2026-11-13 起字重不散写数值，走 Weight.semibold（=600）token。

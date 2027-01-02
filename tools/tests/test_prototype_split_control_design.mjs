@@ -96,6 +96,7 @@ function fixture() {
     set splitDrag(value) { splitDrag = value; },
     clampWidth: (value, range) => Math.max(range.min, Math.min(range.max, value)),
     applySplits() {},
+    armNavCollapse() {},
     updateSettingsContent() {},
     saveWidths() { saved++; }
   });

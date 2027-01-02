@@ -23,7 +23,7 @@ const code = transformSync(`class IndexHarness { ${durationMethod} ${method} }\n
   format: 'cjs'
 }).code;
 const switchStart = source.indexOf('  private async switchVault(id: string): Promise<void> {');
-const switchEnd = source.indexOf('\n  private doCreateVault(name: string): void {', switchStart);
+const switchEnd = source.indexOf('\n  private doCreateVault(', switchStart);
 assert.ok(switchStart >= 0 && switchEnd > switchStart, 'could not find vault switch method');
 const switchMethod = source.slice(switchStart, switchEnd).replace('  private async switchVault',
   '  async switchVault');
@@ -64,6 +64,8 @@ function createHarness({ readable = true, saved = true, onRead = null, onWait = 
     return path.length === 0 || readable;
   };
   index.flushWorkspaceSessionSave = () => { calls.push('save-session'); return saved; };
+  // v2.93：首屏恢复完成后再补完迁移，本文件不涉及迁移，挂空实现。
+  index.sweepCommittedMigrations = () => {};
   return { index, calls };
 }
 
@@ -159,6 +161,15 @@ test('switching libraries persists the new empty workspace even when the switch 
   };
   // v1.58 58.2：switchVault 成功尾部会安排连写条空闲重算（原生弹窗数据源）
   index.scheduleIdleStatsRefresh = () => {};
+  // 后续版本在 switchVault 上追加的清理 / 复查 / 失败反馈依赖（与本用例断言无关，挂空实现）。
+  index.discardQuickNoteIfBlank = async () => {};
+  index.scheduleWikiLinkPresenceRefresh = () => {};
+  index.showFailureFeedback = () => {};
+  index.setSidebarCollapsed = () => {};
+  index.setDrawerOpen = () => {};
+  index.restoreWorkspaceScrollPositions = () => {};
+  index.leftOpenRequestId = 0;
+  index.rightOpenRequestId = 0;
   index.toastRegistryError = (title, error) => { throw new Error(`${title}: ${error.message}`); };
 
   await index.switchVault('local');

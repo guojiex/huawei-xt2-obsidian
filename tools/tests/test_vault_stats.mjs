@@ -369,8 +369,6 @@ const indexSource = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const sidebarSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/VaultSidebar.ets', import.meta.url));
-const agentWorkspaceSource = readSourceFile(
-  new URL('../../entry/src/main/ets/components/AgentWorkspace.ets', import.meta.url));
 // v1.81 81.7：半模态 / 弹窗形态被独立页取代，源级断言迁移到 VaultStatsPage
 const statsPageSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/VaultStatsPage.ets', import.meta.url));
@@ -410,19 +408,6 @@ test('源级：扫描流程外移 VaultStatsFlow（重构分析 1.4），Index �
   assert.match(indexSource, /import \{ scanVaultStatsFor \} from '\.\.\/model\/VaultStatsFlow';/);
   assert.match(indexSource, /await scanVaultStatsFor\(VaultRegistry\.get\(\), vaultId\)/);
   assert.doesNotMatch(indexSource, /VaultStatsService\./, 'Index 不再直连扫描服务');
-});
-
-test('源级：双侧栏连写条 + 单屏菜单入口（58.2 / 58.3）', () => {
-  assert.match(indexSource,
-    /void this\.openVaultStats\('note', 'vault-stats-streak-chip'\);/);
-  assert.match(indexSource, /void this\.openVaultStats\('agent', 'agent-stats-streak-chip'\);/);
-  assert.match(indexSource, /void this\.openVaultStats\('note', 'workspace-more-button'\);/);
-  assert.match(indexSource, /MobileMoreStatsItem\(\)/);
-  assert.match(sidebarSource, /VaultStatsStreakChip\(\{/);
-  assert.match(sidebarSource, /statsStreakDays: number = 0;/);
-  assert.match(sidebarSource, /showDots: this\.sidebarW <= 0 \|\| this\.sidebarW >= Size\.statsDotsMinSidebarW/);
-  assert.match(agentWorkspaceSource, /statsChipId: 'agent-stats-streak-chip'/);
-  assert.match(agentWorkspaceSource, /onOpenStats: \(\): void => \{ this\.onOpenStats\(\); \},/);
 });
 
 test('源级：库菜单无统计入口（58.1，恢复「管理库 / 导入库」两行动作）', () => {

@@ -17,7 +17,7 @@ test('foreground vault polling scans through VaultAccess and checks open note co
     '\n  private async clearMissingOpenVaultNote');
 
   assert.match(indexSource, /const EXTERNAL_VAULT_POLL_MS: number = 5000/);
-  assert.match(poll, /accessFor\(vaultId\)\.snapshot\(\)/);
+  assert.match(poll, /accessFor\(vaultId\)\.snapshot\(true\)/);
   assert.match(poll, /refreshFileTree\(\)/);
   assert.match(refresh, /NoteService\.tryReadNote/);
   assert.match(refresh, /showStaleSaveConflict/);

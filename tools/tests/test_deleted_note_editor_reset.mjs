@@ -18,7 +18,7 @@ function extractMethod(signature, nextMarker, modifier = 'private async') {
 const deletePathMethod = extractMethod('doDeletePath(relPath: string): Promise<void> {', '\n  /** 注册表操作失败');
 const trashFileMethod = extractMethod('doTrashFile(relPath: string): Promise<void> {', '\n  /** 撤销条：弹出');
 const undoRestoreMethod = extractMethod('undoTrashRestore(): Promise<void> {',
-  '\r\n  /**\r\n   * v2.49 49.4：图片附件从回收站还原后', 'private async');
+  '\n  /**\n   * v2.49 49.4：图片附件从回收站还原后', 'private async');
 const classSource = `class IndexHarness { ${deletePathMethod}\n${trashFileMethod}\n${undoRestoreMethod} }; module.exports = IndexHarness;`;
 const code = transformSync(classSource, { loader: 'ts', format: 'cjs' }).code;
 
@@ -81,6 +81,11 @@ function createHarness(options = {}) {
       app.undoSnap = snapshot;
     },
     hideUndo() { calls.push('hide-undo'); },
+    // v2.76：进回收站后清理「稍后再看」；本文件与稍后再看无关，固定不命中。
+    ensureLaterStore() {},
+    laterStore: { removeForPath() { return false; } },
+    refreshLaterPaths() {},
+    logPaneClearFailure() {},
     loadFile(path) { calls.push(`load-left:${path}`); },
     loadRightFile(path) { calls.push(`load-right:${path}`); }
   });
@@ -91,7 +96,7 @@ test('permanent deletion clears the left editor after deleting its selected subt
   const { app, calls } = createHarness({ currentFilePath: 'folder/current.md', rightFilePath: 'keep.md' });
   await app.doDeletePath('folder');
 
-  assert.deepEqual(calls, ['flush', 'reset-feedback', 'delete:local:folder', 'clear-left:', 'refresh-tree']);
+  assert.deepEqual(calls, ['flush', 'reset-feedback', 'delete:local:folder', 'refresh-tree', 'clear-left:']);
   assert.equal(app.currentFilePath, '');
   assert.equal(app.rightFilePath, 'keep.md');
 });
@@ -101,7 +106,7 @@ test('moving the selected right note to trash clears its editor while preserving
   await app.doTrashFile('folder/current.md');
 
   assert.deepEqual(calls, [
-    'flush', 'reset-feedback', 'trash:local:folder/current.md', 'clear-right:', 'refresh-tree', 'show-undo'
+    'flush', 'reset-feedback', 'trash:local:folder/current.md', 'refresh-tree', 'show-undo', 'clear-right:'
   ]);
   assert.equal(app.currentFilePath, 'keep.md');
   assert.equal(app.rightFilePath, '');
@@ -112,7 +117,7 @@ test('moving the selected right note to trash clears its editor while preserving
 
   await app.undoTrashRestore();
   assert.deepEqual(calls, [
-    'flush', 'reset-feedback', 'trash:local:folder/current.md', 'clear-right:', 'refresh-tree', 'show-undo',
+    'flush', 'reset-feedback', 'trash:local:folder/current.md', 'refresh-tree', 'show-undo', 'clear-right:',
     'hide-undo', 'restore:local:folder/current.md', 'refresh-tree', 'load-right:folder/current.md'
   ]);
 });

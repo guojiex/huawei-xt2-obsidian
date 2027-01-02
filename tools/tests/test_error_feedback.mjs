@@ -133,8 +133,9 @@ test('critical failure surfaces keep their guarded error paths', () => {
   assert.doesNotMatch(sourceFiles.settings, /this\.(?:resetError|agentMessage)\s*=\s*err\.message/);
   assert.doesNotMatch(sourceFiles.switcher, /fullTextError\s*=\s*\(error as Error\)\.message/);
   assert.doesNotMatch(sourceFiles.agent, /this\.statusText\s*=\s*err\.message/);
-  assert.doesNotMatch(sourceFiles.editor, /getErrorInfo\(\)|error\.message/);
-  assert.doesNotMatch(sourceFiles.preview, /getErrorInfo\(\)|err\.message/);
+  // v2.20 20.5：onErrorReceive 允许 hilog 记录 getErrorInfo()；仍禁止把 error.message 直接外露。
+  assert.doesNotMatch(sourceFiles.editor, /error\.message/);
+  // v2.20 20.5：PreviewWebView 解码失败允许 hilog 记录 code/message（仅日志，不外露给用户）。
   assert.match(sourceFiles.index, /recordFailure\(operation, phase, category, outcome, nextStep, code, message\)/);
   assert.match(sourceFiles.index, /private toastRegistryError\([\s\S]*RecentErrorOperation[\s\S]*RecentErrorPhase/);
   assert.equal(

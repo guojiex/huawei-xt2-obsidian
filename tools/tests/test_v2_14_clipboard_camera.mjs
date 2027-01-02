@@ -165,7 +165,7 @@ test('takePhotoForCurrentNote uses cameraPicker with a sandbox saveUri and clean
     indexSource.indexOf('\n  /** v2.15：取扩展名'));
   const order = [
     'fileIo.openSync(tempPath',
-    'profile.saveUri = fileUri.getUriFromPath(tempPath)',
+    'saveUri: fileUri.getUriFromPath(tempPath)',
     'await cameraPicker.pick(',
     'result.resultCode !== 0',
     'fileIo.statSync(tempPath)',

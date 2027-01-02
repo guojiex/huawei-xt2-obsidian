@@ -14,7 +14,7 @@ assert.match(prototype, /id="blockSheetSub"/);
 const barStart = prototype.indexOf('<div class="block-bar hidden" id="blockBar"');
 const barEnd = prototype.indexOf('</div>', prototype.indexOf('data-block-op="more"', barStart));
 const bar = prototype.slice(barStart, barEnd);
-assert.equal([...bar.matchAll(/data-block-op="/g)].length, 4, 'the table bar has three actions plus more');
+assert.equal([...bar.matchAll(/data-block-op="/g)].length, 5, 'the table bar has four actions plus more (v2.112 added 下次问)');
 assert.match(bar, /aria-label="当前块操作"/);
 assert.match(prototype, /function openBlockUi\(/);
 assert.match(prototype, /function openComplexFor\(/);

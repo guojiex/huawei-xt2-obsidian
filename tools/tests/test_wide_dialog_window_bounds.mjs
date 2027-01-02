@@ -40,7 +40,8 @@ test('32.13 原生：UtilityDialogShell 宽屏限高 = 窗口高 - 上下各 s8�
   // 2026-11-16 键盘避让（v1.73 验收缺陷）：限高先扣 keyboardInsetVp 再套 0.86 / s8*2
   //（页面级 setKeyboardAvoidMode 对 CustomDialog 不生效，api_notes L-21）。
   assert.match(shell, /private dialogMaxHeight\(\): number \{[\s\S]*?if \(this\.singleScreen\) \{\s*return availHeightVp \* 0\.86;\s*\}/);
-  assert.match(shell, /const availHeightVp: number = Math\.max\(0, this\.windowHeightVp - this\.keyboardInsetVp\(\)\);/);
+  assert.match(shell, /const keyboardVp: number = this\.layoutAvoidsKeyboard \? 0 : this\.keyboardInsetVp\(\);/);
+  assert.match(shell, /const availHeightVp: number = Math\.max\(0, this\.windowHeightVp - keyboardVp\);/);
   assert.match(shell, /return Math\.max\(0, availHeightVp - Space\.s8 \* 2\);/);
   // 不再使用宽屏 0.8 比例（精确匹配，避免误伤单屏 0.86）
   assert.doesNotMatch(shell, /\? 0\.8 :/);
