@@ -205,6 +205,11 @@ function kindRank(kind: string): number {
 }
 
 export class NoteLint {
+  /** 结果归属键：库 + 笔记相对路径；库或路径变化即视为旧结果，不参与展示。 */
+  static keyOf(vaultId: string, relPath: string): string {
+    return vaultId + '\n' + relPath;
+  }
+
   /**
    * 只读扫描一篇笔记的 Markdown 内容。
    * @param content 笔记全文（可含未保存修改）

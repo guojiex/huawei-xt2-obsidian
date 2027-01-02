@@ -11,6 +11,7 @@ const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), '
 const themeSource = read('../../entry/src/main/ets/common/AppTheme.ets');
 const storeSource = read('../../entry/src/main/ets/model/AppThemePreferenceStore.ets');
 const indexSource = read('../../entry/src/main/ets/pages/Index.ets');
+const themeFlowSource = read('../../entry/src/main/ets/model/AppThemeFlow.ets');
 const settingsSource = read('../../entry/src/main/ets/components/SettingsView.ets');
 const entryAbilitySource = read('../../entry/src/main/ets/entryability/EntryAbility.ets');
 const markdownAbilitySource = read('../../entry/src/main/ets/entryability/MarkdownViewAbility.ets');
@@ -182,17 +183,17 @@ test('主应用切换会保存、立即发布有效主题并调用 setColorMode�
   assert.ok(start >= 0 && end > start);
   assert.ok(body.indexOf('.save(mode)') < body.indexOf('this.appThemeMode = mode'));
   assert.match(body, /AppStorage\.setOrCreate\(APP_THEME_MODE_STORAGE_KEY, mode\)/);
-  assert.match(body, /const systemTheme: AppTheme = this\.currentSystemTheme\(\);/);
+  assert.match(body, /const systemTheme: AppTheme = currentSystemTheme\(\);/);
   assert.match(body, /AppStorage\.setOrCreate\(APP_SYSTEM_THEME_STORAGE_KEY, systemTheme\)/);
   assert.match(body, /AppStorage\.setOrCreate\('appTheme', resolveAppThemeForMode\(mode, systemTheme\)\)/);
-  assert.match(body, /this\.applyAppThemeColorMode\(mode\)/);
+  assert.match(body, /applyAppThemeColorMode\(mode\)/);
   assert.doesNotMatch(body, /this\.appThemeMode = mode[\s\S]*if \(!saved\)[\s\S]*this\.appThemeMode = /);
-  assert.match(indexSource, /\.getApplicationContext\(\)\.setColorMode\(colorModeForAppThemeMode\(mode\)\)/);
+  assert.match(themeFlowSource, /\.getApplicationContext\(\)\.setColorMode\(colorModeForAppThemeMode\(mode\)\)/);
   assert.match(indexSource, /偏好保存和系统主题应用失败；重启后可能无法保留本次选择/);
   assert.match(indexSource, /系统主题应用失败；如界面未变化，请重试或重启应用/);
   assert.match(indexSource, /this\.appThemePreferenceStore = null;/);
   assert.match(indexSource, /this\.setAppThemeMode\(mode\)/);
-  assert.match(indexSource, /return readSystemAppTheme\(tracked\);/);
+  assert.match(themeFlowSource, /return readSystemAppTheme\(tracked\);/);
 });
 
 test('EntryAbility 首帧前读取偏好，系统明暗变化只重算有效主题，页面加载后才应用 setColorMode', () => {

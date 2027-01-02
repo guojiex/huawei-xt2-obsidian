@@ -56,8 +56,11 @@ import {
   TodoTask,
   TodoToggleResult,
   locateTodoTaskOffset,
+  todoClockLabel,
+  todoLineAtOffset,
   todoLineStartOffset,
   todoLocalDate,
+  todoShortText,
   toggleTodoTaskInText
 } from '../model/TodoTasks';
 import { TodoScanOutcome } from '../model/TodoScanService';
@@ -88,7 +91,7 @@ import {
   TrashPreviewDialog
 } from '../components/NoteDialogs';
 import { CaptureDialogControl, CaptureNoteDialog } from '../components/CaptureNoteDialog';
-import { CaptureDraft } from '../model/CaptureNoteLogic';
+import { CaptureDraft, captureErrorMessage } from '../model/CaptureNoteLogic';
 import { NoteHistoryDialog } from '../components/NoteHistoryDialog';
 import { NoteHistoryEntry, NoteHistorySaveResult, NoteHistoryService } from '../model/NoteHistoryService';
 import { NoteLintDialog } from '../components/NoteLintDialog';
@@ -162,11 +165,10 @@ import {
   APP_THEME_MODE_STORAGE_KEY,
   AppTheme,
   AppThemeMode,
-  colorModeForAppThemeMode,
   normalizeAppThemeMode,
-  readSystemAppTheme,
   resolveAppThemeForMode
 } from '../common/AppTheme';
+import { applyAppThemeColorMode, currentSystemTheme } from '../model/AppThemeFlow';
 import { XiaoyiEntryPreferenceStore } from '../model/XiaoyiEntryPreferenceStore';
 import { DEFAULT_EDITOR_EXPERIENCE, EditorExperienceMode } from '../model/EditorExperiencePolicy';
 import { EditorExperienceStore } from '../model/EditorExperienceStore';
@@ -1570,27 +1572,6 @@ struct Index {
     }
   }
 
-  /** 读取系统真实明暗（api_notes BA1）；外观服务异常时用最近一次已记录值兜底。 */
-  private currentSystemTheme(): AppTheme {
-    const tracked: AppTheme | undefined = AppStorage.get<AppTheme>(APP_SYSTEM_THEME_STORAGE_KEY);
-    if (tracked === 'light' || tracked === 'dark') {
-      return readSystemAppTheme(tracked);
-    }
-    return readSystemAppTheme('light');
-  }
-
-  /** 把三态偏好应用到应用级颜色模式；失败返回 false，由调用方给出可恢复提示。 */
-  private applyAppThemeColorMode(mode: AppThemeMode): boolean {
-    try {
-      VaultRegistry.get().abilityContext().getApplicationContext().setColorMode(colorModeForAppThemeMode(mode));
-      return true;
-    } catch (error) {
-      const err = error as BusinessError;
-      hilog.error(DOMAIN, TAG, '应用显示主题失败 code=%{public}d', err.code);
-      return false;
-    }
-  }
-
   /**
    * v2.67：设置页选择显示主题。先更新有效主题（Web 主题 / 资源限定词即时跟随），
    * 再调用 setColorMode；持久化失败不回滚当前会话，但明确提示重启后的不确定性。
@@ -1602,11 +1583,11 @@ struct Index {
     this.ensureAppThemePreferenceStore();
     const saved: boolean = (this.appThemePreferenceStore as AppThemePreferenceStore).save(mode);
     this.appThemeMode = mode;
-    const systemTheme: AppTheme = this.currentSystemTheme();
+    const systemTheme: AppTheme = currentSystemTheme();
     AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, mode);
     AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, systemTheme);
     AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(mode, systemTheme));
-    const applied: boolean = this.applyAppThemeColorMode(mode);
+    const applied: boolean = applyAppThemeColorMode(mode);
     let message: string = '';
     if (!saved && !applied) {
       message = '显示主题已切换，但偏好保存和系统主题应用失败；重启后可能无法保留本次选择。';
@@ -3983,7 +3964,7 @@ struct Index {
     this.continueLaterRows = data.later;
     this.continueCandidates = data.candidates;
     this.continueTotalNotes = data.totalNotes;
-    this.continueUpdatedLabel = '更新于 ' + this.todoClockLabel(Date.now());
+    this.continueUpdatedLabel = '更新于 ' + todoClockLabel(Date.now());
     this.refreshLaterPaths();
   }
 
@@ -4118,7 +4099,7 @@ struct Index {
     this.todoFailedCount = outcome.failedCount;
     this.todoCount = outcome.tasks.length;
     if (this.topView === 'todo') {
-      this.todoUpdatedLabel = '更新于 ' + this.todoClockLabel(Date.now());
+      this.todoUpdatedLabel = '更新于 ' + todoClockLabel(Date.now());
     }
   }
 
@@ -4137,29 +4118,6 @@ struct Index {
   private clearTodoFeedback(): void {
     this.todoErrorMessage = '';
     this.todoNoticeMessage = '';
-  }
-
-  private todoShortText(text: string): string {
-    const limit: number = 24;
-    return text.length > limit ? text.substring(0, limit) + '…' : text;
-  }
-
-  private todoClockLabel(nowMs: number): string {
-    const date: Date = new Date(nowMs);
-    return date.getHours().toString().padStart(2, '0') + ':' +
-      date.getMinutes().toString().padStart(2, '0');
-  }
-
-  /** 最新正文 → 1-based 行号（仅用于预览滚动定位）。 */
-  private todoLineAtOffset(content: string, offset: number): number {
-    let line: number = 1;
-    const limit: number = Math.max(0, Math.min(offset, content.length));
-    for (let i: number = 0; i < limit; i++) {
-      if (content.charAt(i) === '\n') {
-        line++;
-      }
-    }
-    return line;
   }
 
   /**
@@ -4293,7 +4251,7 @@ struct Index {
         await this.readRightAndPush(path);
       }
     }
-    this.todoNoticeMessage = '已完成「' + this.todoShortText(task.text) + '」；只改了这一行，其余原文未动。';
+    this.todoNoticeMessage = '已完成「' + todoShortText(task.text) + '」；只改了这一行，其余原文未动。';
     if (this.topView === 'todo' && vaultId === this.currentVaultId) {
       await this.scanTodo(vaultId, true);
     } else {
@@ -4399,7 +4357,7 @@ struct Index {
       promptAction.showToast({ message: '原文内容已变化，未能定位到这条待办' });
       return;
     }
-    const anchorLine: number = this.todoLineAtOffset(content, offset);
+    const anchorLine: number = todoLineAtOffset(content, offset);
     const lineStart: number = todoLineStartOffset(content, offset);
     const simpleMode: boolean = this.experienceMode === 'simple';
     const editorVisible: boolean = simpleMode ? false
@@ -4770,16 +4728,6 @@ struct Index {
     this.cloudSyncSnapshot = service.currentSnapshot();
   }
 
-  private migrationEntryById(id: string): VaultEntry | null {
-    const entries: VaultEntry[] = VaultRegistry.get().list();
-    for (let i: number = 0; i < entries.length; i++) {
-      if (entries[i].id === id) {
-        return entries[i];
-      }
-    }
-    return null;
-  }
-
   /** v2.93：库卡片迁移入口 → 确认 / 进度 / 失败续跑弹窗（迁移引擎只在 service 内运行）。 */
   private async openMigrationDialog(id: string): Promise<void> {
     if (!this.cloudFeatureOn) {
@@ -4805,7 +4753,7 @@ struct Index {
     if (service === null) {
       return;
     }
-    const entry: VaultEntry | null = this.migrationEntryById(id);
+    const entry: VaultEntry | null = VaultRegistry.get().entryById(id);
     if (entry === null) {
       return;
     }
@@ -5172,10 +5120,10 @@ struct Index {
     const restoredThemeMode: AppThemeMode = themeStore.load();
     this.appThemeMode = restoredThemeMode;
     AppStorage.setOrCreate(APP_THEME_MODE_STORAGE_KEY, restoredThemeMode);
-    const restoredSystemTheme: AppTheme = this.currentSystemTheme();
+    const restoredSystemTheme: AppTheme = currentSystemTheme();
     AppStorage.setOrCreate(APP_SYSTEM_THEME_STORAGE_KEY, restoredSystemTheme);
     AppStorage.setOrCreate('appTheme', resolveAppThemeForMode(restoredThemeMode, restoredSystemTheme));
-    this.applyAppThemeColorMode(restoredThemeMode);
+    applyAppThemeColorMode(restoredThemeMode);
     const splitStore: SplitLayoutStore = new SplitLayoutStore(appContext);
     this.splitLayoutStore = splitStore;
     const splitState = splitStore.load();
@@ -10236,18 +10184,6 @@ struct Index {
     draft.body = body;
   }
 
-  /** 可读错误仅限操作 / 类别，不复制正文、标题或底层绝对路径。 */
-  private captureErrorMessage(error: Object): string {
-    const message: string = (error as Error).message ?? '';
-    if (message.indexOf('随手记') >= 0 && message.indexOf('文件夹') >= 0) {
-      return '「随手记」名称已被占用，无法保存';
-    }
-    if (message.indexOf('CREATE_CONFLICT') >= 0) {
-      return '保存冲突，请重试';
-    }
-    return '保存失败，请检查知识库是否可写后重试';
-  }
-
   private async onCaptureSave(title: string, body: string,
     done: (relPath: string, error: string) => void): Promise<void> {
     if (this.captureSaving) {
@@ -10266,7 +10202,7 @@ struct Index {
       this.refreshFileTree();
       done(actual, '');
     } catch (error) {
-      done('', this.captureErrorMessage(error));
+      done('', captureErrorMessage(error));
     } finally {
       this.captureSaving = false;
     }
@@ -11154,11 +11090,6 @@ struct Index {
 
   // ===== v2.65 格式检查（lint，实时）：编辑时自动扫描，状态栏轻量提示 =====
 
-  /** 结果归属键：库 + 笔记相对路径；库或路径变化即视为旧结果，不参与展示。 */
-  private noteLintKeyOf(vaultId: string, relPath: string): string {
-    return vaultId + '\n' + relPath;
-  }
-
   private clearNoteLintTimer(pane: string): void {
     if (pane === 'right') {
       if (this.rightLintTimer !== -1) {
@@ -11180,7 +11111,7 @@ struct Index {
     if (vaultId.length === 0 || relPath.length === 0) {
       return -1;
     }
-    const key: string = this.noteLintKeyOf(vaultId, relPath);
+    const key: string = NoteLint.keyOf(vaultId, relPath);
     if (pane === 'right') {
       return this.rightLintKey === key ? this.rightLintCount : -1;
     }
@@ -11216,7 +11147,7 @@ struct Index {
     } catch (error) {
       count = -1;
     }
-    const key: string = this.noteLintKeyOf(vaultId, relPath);
+    const key: string = NoteLint.keyOf(vaultId, relPath);
     if (pane === 'right') {
       this.rightLintSeq += 1;
       this.rightLintKey = key;

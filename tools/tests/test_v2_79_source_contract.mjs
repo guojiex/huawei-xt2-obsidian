@@ -8,6 +8,7 @@ const sidebar = readSourceFile(new URL('../../entry/src/main/ets/components/Vaul
 const workspaceMenu = readSourceFile(new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const noteService = readSourceFile(new URL('../../entry/src/main/ets/model/NoteService.ets', import.meta.url));
 const icons = readSourceFile(new URL('../../entry/src/main/ets/common/Icons.ets', import.meta.url));
+const captureLogic = readSourceFile(new URL('../../entry/src/main/ets/model/CaptureNoteLogic.ets', import.meta.url));
 const moduleJson = readSourceFile(new URL('../../entry/src/main/module.json5', import.meta.url));
 
 function method(source, signature) {
@@ -28,7 +29,7 @@ const openDialog = method(index, '  private openCaptureDialog(): void {');
 const onSave = method(index, '  private async onCaptureSave(');
 const onOpen = method(index, '  private onCaptureOpenSaved(');
 const onDraft = method(index, '  private onCaptureDraftChange(');
-const errorMessage = method(index, '  private captureErrorMessage(');
+const errorMessage = slice(captureLogic, 'export function captureErrorMessage(', '\n/**\n * 保存前的纯规划');
 const sidebarWiring = slice(index, '      onCreateNote: (): void => {', '      onCreateInDir:');
 const workspaceWiring = slice(index, '      readingCoverAvailable: this.readingCoverAvailable(this.activeNotePane()),',
   '      onToggleBacklinks: (): void => { this.toggleBacklinks(this.activeNotePane()); },');
@@ -97,6 +98,7 @@ test('79.4 草稿按目标库留在内存，输入 / 保存 / 关闭不泄露正
   assert.match(onDraft, /draft\.body = body;/);
   assert.match(onSave, /vaultId !== this\.currentVaultId/);
   assert.match(errorMessage, /'保存失败，请检查知识库是否可写后重试'/);
+  assert.match(onSave, /captureErrorMessage\(error\)/);
   assert.doesNotMatch(index, /hilog\.[a-z]+\([^)]*captureDraft|hilog\.[a-z]+\([^)]*captureBody/);
   assert.doesNotMatch(dialog, /hilog|hiAppEvent/);
 });

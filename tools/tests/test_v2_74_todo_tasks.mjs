@@ -26,7 +26,10 @@ const {
   parseTodoTasksForPath,
   toggleTodoTaskInText,
   locateTodoTaskOffset,
+  todoClockLabel,
+  todoLineAtOffset,
   todoLineStartOffset,
+  todoShortText,
   todoDueState,
   todoDueLabel,
   todoSortByDue,
@@ -1010,6 +1013,20 @@ test('v2.74 localDate: uses local calendar date (constructed locally), zero-padd
   assert.equal(todoLocalDate(first.getTime()), '2026-01-01');
 });
 
+test('v2.74 prompt helpers: short text / clock label / 1-based line at offset', () => {
+  assert.equal(todoShortText('短文本'), '短文本');
+  assert.equal(todoShortText('x'.repeat(24)), 'x'.repeat(24));
+  assert.equal(todoShortText('x'.repeat(25)), 'x'.repeat(24) + '…');
+  assert.equal(todoClockLabel(new Date(2026, 0, 2, 9, 5, 30).getTime()), '09:05');
+  assert.equal(todoClockLabel(new Date(2026, 0, 2, 23, 59, 0).getTime()), '23:59');
+  assert.equal(todoLineAtOffset('a\nb\nc', 0), 1);
+  assert.equal(todoLineAtOffset('a\nb\nc', 1), 1);
+  assert.equal(todoLineAtOffset('a\nb\nc', 2), 2);
+  assert.equal(todoLineAtOffset('a\nb\nc', 4), 3);
+  assert.equal(todoLineAtOffset('a\nb\nc', 99), 3);
+  assert.equal(todoLineAtOffset('a\nb\nc', -1), 1);
+});
+
 test('v2.74 noteTitle: basename without .md / .markdown (case-insensitive)', () => {
   assert.equal(todoNoteTitle('notes/周报.md'), '周报');
   assert.equal(todoNoteTitle('a/b/My Note.MARKDOWN'), 'My Note');
@@ -1034,7 +1051,10 @@ test('v2.74 contract: required exports exist and the module is pure (no imports,
     parseTodoTasksForPath: 'function',
     toggleTodoTaskInText: 'function',
     locateTodoTaskOffset: 'function',
+    todoClockLabel: 'function',
+    todoLineAtOffset: 'function',
     todoLineStartOffset: 'function',
+    todoShortText: 'function',
     todoDueState: 'function',
     todoDueLabel: 'function',
     todoSortByDue: 'function',

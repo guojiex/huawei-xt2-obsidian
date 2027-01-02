@@ -90,6 +90,18 @@ export function captureFolderBlockedReason(exists: boolean, isDir: boolean): str
   return '';
 }
 
+/** 可读错误仅限操作 / 类别，不复制正文、标题或底层绝对路径。 */
+export function captureErrorMessage(error: Object): string {
+  const message: string = (error as Error).message ?? '';
+  if (message.indexOf('随手记') >= 0 && message.indexOf('文件夹') >= 0) {
+    return '「随手记」名称已被占用，无法保存';
+  }
+  if (message.indexOf('CREATE_CONFLICT') >= 0) {
+    return '保存冲突，请重试';
+  }
+  return '保存失败，请检查知识库是否可写后重试';
+}
+
 /**
  * 保存前的纯规划（不含 IO）：校验正文、生成基础名、按当前占用情况求唯一相对路径与保真正文。
  * 真实写入仍由 NoteService.captureNote 在保存队列内复核冲突，不依赖此处的一次性查询。

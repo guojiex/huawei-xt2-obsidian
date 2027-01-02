@@ -84,3 +84,13 @@ test('79.2 / 79.3 纯规划：空正文拒绝，正常正文给出唯一相对�
   assert.equal(fallback.relPath, '随手记/2026-12-31 090507.md');
   assert.equal(fallback.content, '只有正文\n');
 });
+
+test('79.4 可读错误文案：目录占用 / 保存冲突 / 通用兜底，不暴露正文或底层路径', () => {
+  assert.equal(logic.captureErrorMessage(new Error('「随手记」已是一篇笔记，无法建立同名文件夹')),
+    '「随手记」名称已被占用，无法保存');
+  assert.equal(logic.captureErrorMessage(new Error('CREATE_CONFLICT: 随手记/灵感.md')),
+    '保存冲突，请重试');
+  assert.equal(logic.captureErrorMessage(new Error('/data/storage/el2/base/files/x.md EACCES')),
+    '保存失败，请检查知识库是否可写后重试');
+  assert.equal(logic.captureErrorMessage({}), '保存失败，请检查知识库是否可写后重试');
+});

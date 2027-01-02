@@ -966,3 +966,28 @@ export function todoNormalizeAssignee(tasks: TodoTask[], assignee: string): stri
   }
   return TODO_FILTER_ALL;
 }
+
+/** 待办提示用的短文本：超长截断并加省略号。 */
+export function todoShortText(text: string): string {
+  const limit: number = 24;
+  return text.length > limit ? text.substring(0, limit) + '…' : text;
+}
+
+/** 本地时钟 HH:mm 文案。 */
+export function todoClockLabel(nowMs: number): string {
+  const date: Date = new Date(nowMs);
+  return date.getHours().toString().padStart(2, '0') + ':' +
+    date.getMinutes().toString().padStart(2, '0');
+}
+
+/** 最新正文 → 1-based 行号（仅用于预览滚动定位）。 */
+export function todoLineAtOffset(content: string, offset: number): number {
+  let line: number = 1;
+  const limit: number = Math.max(0, Math.min(offset, content.length));
+  for (let i: number = 0; i < limit; i++) {
+    if (content.charAt(i) === '\n') {
+      line++;
+    }
+  }
+  return line;
+}

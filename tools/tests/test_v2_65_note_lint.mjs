@@ -234,6 +234,12 @@ test('v2.65 contract: lint runs automatically while editing and stays read-only'
   assert.ok(!/(writeNote|saveNote|writeSync|AtomicFile|fileIo|writeFileSync|renameSync|unlinkSync)/.test(buildBody));
 });
 
+test('v2.65 keyOf: result key joins vault id and note relative path with newline, distinct per pair', () => {
+  assert.equal(NoteLint.keyOf('v1', 'notes/a.md'), 'v1\nnotes/a.md');
+  assert.notEqual(NoteLint.keyOf('v1', 'notes/a.md'), NoteLint.keyOf('v2', 'notes/a.md'));
+  assert.notEqual(NoteLint.keyOf('v1', 'notes/a.md'), NoteLint.keyOf('v1', 'notes/b.md'));
+});
+
 function readText(rel) {
   return readFileSync(new URL(rel, import.meta.url), 'utf8');
 }

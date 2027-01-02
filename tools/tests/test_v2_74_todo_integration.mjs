@@ -149,7 +149,7 @@ test('74.2 打开前先冲刷最新编辑，首读加载、刷新保留旧列表
   assert.match(scanBody, /this\.todoHasNotes = outcome\.totalNotes > 0/);
   assert.match(scanBody, /this\.todoFailedCount = outcome\.failedCount/);
   assert.match(scanBody, /this\.todoCount = outcome\.tasks\.length/);
-  assert.match(scanBody, /this\.todoUpdatedLabel = '更新于 ' \+ this\.todoClockLabel\(Date\.now\(\)\)/);
+  assert.match(scanBody, /this\.todoUpdatedLabel = '更新于 ' \+ todoClockLabel\(Date\.now\(\)\)/);
 
   const refreshBody = methodBody(index, 'private async refreshTodoPage(): Promise<void>');
   assert.match(refreshBody, /this\.topView !== 'todo' \|\| this\.todoLoading \|\| this\.todoRefreshing \|\|\s*this\.todoBusyTaskId\.length > 0/);
@@ -254,7 +254,7 @@ test('74.3 点回原文复用打开 / 切栏链路，按最新正文重新定位
 });
 
 test('74.6 截止日期 / 负责人只由纯逻辑模块解析，页面只消费并注入本地 today', () => {
-  assert.match(index, /import \{\s*TodoTask,\s*TodoToggleResult,\s*locateTodoTaskOffset,\s*todoLineStartOffset,\s*todoLocalDate,\s*toggleTodoTaskInText\s*\} from '\.\.\/model\/TodoTasks';/);
+  assert.match(index, /import \{\s*TodoTask,\s*TodoToggleResult,\s*locateTodoTaskOffset,\s*todoClockLabel,\s*todoLineAtOffset,\s*todoLineStartOffset,\s*todoLocalDate,\s*todoShortText,\s*toggleTodoTaskInText\s*\} from '\.\.\/model\/TodoTasks';/);
   assert.match(index, /import \{ TodoScanOutcome \} from '\.\.\/model\/TodoScanService';/);
   assert.match(index, /import \{ scanTodoFor \} from '\.\.\/model\/TodoScanFlow';/);
   assert.match(index, /this\.todoToday = todoLocalDate\(Date\.now\(\)\)/);

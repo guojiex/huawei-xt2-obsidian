@@ -215,6 +215,11 @@ export class VaultRegistry implements SearchVaultRegistry {
     return this.findEntry(this.state.currentVaultId);
   }
 
+  /** 按库 id 查条目（不存在时返回 null）。 */
+  entryById(id: string): VaultEntry | null {
+    return this.findEntry(id);
+  }
+
   /** 当前库是否为 Git 库（无当前库时返回 false）。 */
   currentIsGitVault(): boolean {
     const entry: VaultEntry | null = this.currentEntry();
