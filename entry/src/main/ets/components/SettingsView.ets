@@ -550,8 +550,14 @@ export struct SettingsView {
       builder: DeleteAgentSessionDialog({
         title: session.title,
         vaultName: this.vaultName(session.vaultId),
+        singleScreen: this.singleScreenLayout,
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
         onConfirm: (): void => { void this.deleteSession(session); }
-      })
+      }),
+      alignment: this.singleScreenLayout ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
     });
     this.deleteSessionDialog.open();
   }

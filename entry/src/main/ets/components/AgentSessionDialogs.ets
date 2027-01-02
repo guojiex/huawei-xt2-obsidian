@@ -1,8 +1,13 @@
+import { UIUtils } from '@kit.ArkUI';
 import { FontSize, Radius, Size, Space } from '../common/Tokens';
+import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
 
 @CustomDialog
 export struct RenameAgentSessionDialog {
   controller?: CustomDialogController;
+  @Prop singleScreen: boolean = false;
+  @Prop windowWidthVp: number = 0;
+  @Prop windowHeightVp: number = 0;
   initialTitle: string = '';
   @State titleDraft: string = '';
   onConfirm: (title: string) => void = (title: string) => {};
@@ -20,13 +25,9 @@ export struct RenameAgentSessionDialog {
     this.onConfirm(title);
   }
 
-  build() {
-    Column({ space: Space.s3 }) {
-      Text('重命名对话')
-        .fontSize(FontSize.s3)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
+  @Builder
+  DialogContent() {
+    Column({ space: Space.s2 }) {
       TextInput({ text: this.titleDraft, placeholder: '对话名称' })
         .height(Size.touch)
         .fontSize(FontSize.body2)
@@ -41,31 +42,45 @@ export struct RenameAgentSessionDialog {
           .fontColor($r('app.color.danger'))
           .width('100%')
       }
-      Row({ space: Space.s2 }) {
-        Button('取消')
-          .layoutWeight(1)
-          .height(Size.touch)
-          .fontSize(FontSize.body2)
-          .onClick(() => { this.controller?.close(); })
-        Button('保存')
-          .layoutWeight(1)
-          .height(Size.touch)
-          .fontSize(FontSize.body2)
-          .enabled(this.titleDraft.trim().length > 0)
-          .onClick(() => { this.confirm(); })
-      }
-      .width('100%')
     }
-    .width(Size.drawerW)
-    .padding(Space.s5)
-    .borderRadius(Radius.dialog)
-    .backgroundColor($r('app.color.bg_card'))
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  DialogFooter() {
+    Row({ space: Space.s2 }) {
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+        this.controller?.close();
+      })
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '保存'), 'primary', this.singleScreen, UIUtils.makeBinding<boolean>(() => this.titleDraft.trim().length > 0), (): void => {
+        this.confirm();
+      })
+    }
+    .width('100%')
+    .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
+  }
+
+  build() {
+    UtilityDialogShell({
+      title: '重命名对话',
+      closeLabel: '关闭重命名对话',
+      singleScreen: this.singleScreen,
+      windowWidthVp: this.windowWidthVp,
+      windowHeightVp: this.windowHeightVp,
+      onClose: (): void => { this.controller?.close(); },
+      content: (): void => { this.DialogContent(); },
+      footer: (): void => { this.DialogFooter(); }
+    })
   }
 }
 
 @CustomDialog
 export struct DeleteAgentSessionDialog {
   controller?: CustomDialogController;
+  @Prop singleScreen: boolean = false;
+  @Prop windowWidthVp: number = 0;
+  @Prop windowHeightVp: number = 0;
   title: string = '';
   vaultName: string = '';
   onConfirm: () => void = () => {};
@@ -75,36 +90,39 @@ export struct DeleteAgentSessionDialog {
     this.onConfirm();
   }
 
-  build() {
-    Column({ space: Space.s3 }) {
-      Text('删除这段对话？')
-        .fontSize(FontSize.s3)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_primary'))
-        .width('100%')
-      Text('「' + this.title + '」将从知识库“' + this.vaultName + '”中删除。已写入的笔记不会被删除或撤销。此操作无法恢复。')
-        .fontSize(FontSize.body2)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-      Row({ space: Space.s2 }) {
-        Button('取消')
-          .layoutWeight(1)
-          .height(Size.touch)
-          .fontSize(FontSize.body2)
-          .onClick(() => { this.controller?.close(); })
-        Button('删除对话')
-          .layoutWeight(1)
-          .height(Size.touch)
-          .fontSize(FontSize.body2)
-          .fontColor($r('app.color.danger'))
-          .backgroundColor($r('app.color.danger_bg'))
-          .onClick(() => { this.confirm(); })
-      }
+  @Builder
+  DialogContent() {
+    Text('「' + this.title + '」将从知识库“' + this.vaultName + '”中删除。已写入的笔记不会被删除或撤销。此操作无法恢复。')
+      .fontSize(FontSize.body3)
+      .fontColor($r('app.color.text_secondary'))
       .width('100%')
+      .margin({ top: Space.s2, bottom: Space.s3 })
+  }
+
+  @Builder
+  DialogFooter() {
+    Row({ space: Space.s2 }) {
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '取消'), 'secondary', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+        this.controller?.close();
+      })
+      UtilityDialogAction(UIUtils.makeBinding<string>(() => '删除对话'), 'danger', this.singleScreen, UIUtils.makeBinding<boolean>(() => true), (): void => {
+        this.confirm();
+      })
     }
-    .width(Size.drawerW)
-    .padding(Space.s5)
-    .borderRadius(Radius.dialog)
-    .backgroundColor($r('app.color.bg_card'))
+    .width('100%')
+    .justifyContent(this.singleScreen ? FlexAlign.SpaceBetween : FlexAlign.End)
+  }
+
+  build() {
+    UtilityDialogShell({
+      title: '删除这段对话？',
+      closeLabel: '关闭删除对话确认',
+      singleScreen: this.singleScreen,
+      windowWidthVp: this.windowWidthVp,
+      windowHeightVp: this.windowHeightVp,
+      onClose: (): void => { this.controller?.close(); },
+      content: (): void => { this.DialogContent(); },
+      footer: (): void => { this.DialogFooter(); }
+    })
   }
 }

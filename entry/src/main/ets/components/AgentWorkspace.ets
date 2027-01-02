@@ -175,11 +175,18 @@ export struct AgentWorkspace {
   }
 
   private openRenameSessionDialog(session: AgentSession): void {
+    const singleScreen: boolean = this.breakpoint === 'sm' || this.singleLandscape;
     this.renameDialog = new CustomDialogController({
       builder: RenameAgentSessionDialog({
         initialTitle: session.title,
+        singleScreen: singleScreen,
+        windowWidthVp: this.windowWidthVp,
+        windowHeightVp: this.windowHeightVp,
         onConfirm: (title: string): void => { void this.renameSession(session.id, title); }
-      })
+      }),
+      alignment: singleScreen ? DialogAlignment.Bottom : DialogAlignment.Center,
+      autoCancel: true,
+      customStyle: true
     });
     this.renameDialog.open();
   }

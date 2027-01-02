@@ -1021,6 +1021,7 @@ Chromium print 管线，原生具备行级断页 / `orphans` / `widows` / `break
 | BM-03 | Index 空栏展示树下沉为 `WorkspaceEmptyPane`：9 个 `@Prop` + 4 个回调、0 个 `@State`；Index 保留数量 / 路径 / 标题 / 焦点真源与薄适配 Builder，原有三处挂载不变 | 用户 2026-12-23「继续啊，什么时候才能重构index」及后续「继续」 | 🟡 本地验证通过（设备目视待用户）· [v2.99](releases/v2.99/需求文档.md) · [验收记录](releases/v2.99/验收记录.md) |
 | BM-04 | Index 沉浸阅读 / 演示浮层展示树分别下沉为 `WorkspaceImmersiveOverlay`（8 个 `@Prop` + 9 个回调、0 个 `@State`）与 `WorkspacePresentationOverlay`（7 个 `@Prop` + 4 个回调、0 个 `@State`）；Index 保留两者状态 / 计时器 / 缩放 / 主题 / 退出确认与薄适配 Builder，两处挂载条件不变，原 `ImmersiveIconButton` / `ImmersiveZoomButton` 一并迁入；重锚测试并新增源级护栏 | 用户 2027-01-02「继续重构」；[代码重构分析](engineering/代码重构分析.md) §10.5 | 🟡 本地验证通过（2027-01-02；设备目视待用户）· [v2.116](releases/v2.116/需求文档.md) · [验收记录](releases/v2.116/验收记录.md) |
 | BM-05 | Index 反链面板展示树下沉为 `WorkspaceBacklinkPanel`：5 个 `@Prop` + 2 个回调、0 个 `@State`；Index 保留反链路径 / 展开 / 加载 / 失败真源与 `BacklinkPanel()` 薄适配 Builder，两处挂载点不变；新增源级护栏 | 用户 2027-01-02「继续」；[代码重构分析](engineering/代码重构分析.md) §10.6 | 🟡 本地验证通过（2027-01-02；设备目视待用户）· [v2.117](releases/v2.117/需求文档.md) · [验收记录](releases/v2.117/验收记录.md) |
+| BM-06 | Agent 会话重命名 / 删除确认两个弹窗收编 `UtilityDialogShell`：补三窗口 @Prop + 关闭 affordance + 键盘避让，按钮改走 `UtilityDialogAction`；两处调用方补 `alignment` / `autoCancel` / `customStyle`；新增源级护栏 | 用户 2027-01-02「更新一下 docs 里面的重构文档，然后继续重构」；[代码重构分析](engineering/代码重构分析.md) §2.6 / §10.7 | 🟡 本地验证通过（2027-01-02；设备目视待用户）· [v2.118](releases/v2.118/需求文档.md) · [验收记录](releases/v2.118/验收记录.md) |
 
 ## BN. 诊断信息收口（2026-12-23）
 
