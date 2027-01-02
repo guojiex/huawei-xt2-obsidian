@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
-const source = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8');
+// Windows core.autocrlf 检出为 CRLF，切片标记按 \n 书写，统一归一避免定位失败。
+const source = fs.readFileSync(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url), 'utf8')
+  .replace(/\r\n/g, '\n');
 
 function extractMethod(signature, nextMarker, modifier = 'private async') {
   const start = source.indexOf(`  ${modifier} ${signature}`);
