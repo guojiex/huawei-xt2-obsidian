@@ -153,7 +153,9 @@ test('critical failure surfaces keep their guarded error paths', () => {
   assert.doesNotMatch(sourceFiles.intent, /'不支持的端插件工具：'\s*\+\s*name/);
   assert.match(sourceFiles.trash, /回收站读取失败；内容未从回收站移除/);
   assert.match(sourceFiles.trash, /旧回收站迁移未完成；原目录已保留/);
-  for (const file of [sourceFiles.imageDialog, sourceFiles.fileDialog, sourceFiles.textDialog]) {
-    assert.match(file, /shareFailureMessage\(error,/);
+  // v2.119：文件 / 文本预览的分享动作统一走 ShareActionGuard；图片预览的生成链仍直接映射。
+  assert.match(sourceFiles.imageDialog, /shareFailureMessage\(error,/);
+  for (const file of [sourceFiles.fileDialog, sourceFiles.textDialog]) {
+    assert.match(file, /ShareActionGuard\.run\(/);
   }
 });

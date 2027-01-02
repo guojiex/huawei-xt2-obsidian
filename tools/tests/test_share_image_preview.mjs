@@ -30,7 +30,12 @@ function extract(source, startMarker, endMarker) {
 
 // 25.19 重构：retry/onRetry 改为 generatePreview/onGenerate（宽度、外观可切换后重生成），
 // 分享交接不变（onConfirm → share）。harness 抽 generatePreview + share 两个方法。
+// v2.119：share 走 ShareActionGuard.run，沙箱需注入同一份纯逻辑源码。
+const guardSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/ShareActionGuard.ets', import.meta.url))
+  .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const previewMethods = transformSync(`
+${guardSource}
 type HarnessPreviewImage = {
   uri: string; aspectRatio: number; width: number; height: number;
   theme: string; scaled: boolean; widthId: string;

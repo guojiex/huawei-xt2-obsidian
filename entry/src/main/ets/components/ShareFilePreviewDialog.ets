@@ -1,7 +1,7 @@
 import { UIUtils } from '@kit.ArkUI';
 import { Icon } from '../common/Icons';
 import { FontSize, Radius, Size, Space, Weight } from '../common/Tokens';
-import { shareFailureMessage } from '../model/UserErrorMessages';
+import { ShareActionGuard } from '../model/ShareActionGuard';
 import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
 
 /**
@@ -71,33 +71,19 @@ export struct ShareFilePreviewDialog {
   }
 
   private async share(): Promise<void> {
-    if (this.sharing) {
-      return;
-    }
-    this.sharing = true;
-    this.errorMessage = '';
-    try {
-      await this.onConfirm();
-    } catch (error) {
-      this.errorMessage = shareFailureMessage(error, 'handoff');
-    } finally {
-      this.sharing = false;
-    }
+    await ShareActionGuard.run(this.sharing,
+      (busy: boolean): void => { this.sharing = busy; },
+      (): void => { this.errorMessage = ''; },
+      (message: string): void => { this.errorMessage = message; },
+      'handoff', (): Promise<void> => this.onConfirm());
   }
 
   private async retryPreparation(): Promise<void> {
-    if (this.preparing) {
-      return;
-    }
-    this.preparing = true;
-    this.errorMessage = '';
-    try {
-      await this.onRetryPreparation();
-    } catch (error) {
-      this.errorMessage = shareFailureMessage(error, 'file_prepare');
-    } finally {
-      this.preparing = false;
-    }
+    await ShareActionGuard.run(this.preparing,
+      (busy: boolean): void => { this.preparing = busy; },
+      (): void => { this.errorMessage = ''; },
+      (message: string): void => { this.errorMessage = message; },
+      'file_prepare', (): Promise<void> => this.onRetryPreparation());
   }
 
   @Builder

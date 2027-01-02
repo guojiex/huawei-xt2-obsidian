@@ -1,5 +1,6 @@
 import { LengthMetrics, UIUtils } from '@kit.ArkUI';
 import { FontSize, Interaction, Radius, Size, Space, Weight } from '../common/Tokens';
+import { ShareActionGuard } from '../model/ShareActionGuard';
 import { shareFailureMessage } from '../model/UserErrorMessages';
 import { ShareWatermarkLogic } from '../model/ShareWatermarkLogic';
 import { UtilityDialogAction, UtilityDialogShell } from './UtilityDialogShell';
@@ -148,18 +149,11 @@ export struct SharePdfPreviewDialog {
   }
 
   private async share(): Promise<void> {
-    if (this.sharing) {
-      return;
-    }
-    this.sharing = true;
-    this.errorMessage = '';
-    try {
-      await this.onConfirm();
-    } catch (error) {
-      this.errorMessage = shareFailureMessage(error, 'file_prepare');
-    } finally {
-      this.sharing = false;
-    }
+    await ShareActionGuard.run(this.sharing,
+      (busy: boolean): void => { this.sharing = busy; },
+      (): void => { this.errorMessage = ''; },
+      (message: string): void => { this.errorMessage = message; },
+      'file_prepare', (): Promise<void> => this.onConfirm());
   }
 
   @Builder

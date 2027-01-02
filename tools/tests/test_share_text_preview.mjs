@@ -34,7 +34,12 @@ function extract(startMarker, endMarker) {
 // @Builder DialogContent / DialogFooter（ArkUI DSL，esbuild 解析不了 `Column({ … }) {`），
 // 旧抽取区间 `retryPreparation → build()` 整文件炸在 transform。收窄到 `retryPreparation
 // → @Builder`，harness 只抽纯 TS 方法。
+// v2.119：confirm / retryPreparation 走 ShareActionGuard.run，沙箱需注入同一份纯逻辑源码。
+const guardSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/ShareActionGuard.ets', import.meta.url))
+  .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const methods = transformSync(`
+${guardSource}
 class ShareTextPreviewHarness {
   ${extract('  private async confirm(): Promise<void> {', '\n  private async retryPreparation()')}
   ${extract('  private async retryPreparation(): Promise<void> {', '\n  @Builder')}

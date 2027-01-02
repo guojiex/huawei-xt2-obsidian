@@ -26,8 +26,13 @@ const retryMethodStart = dialogSource.indexOf('  private async retryPreparation(
 const retryMethodEnd = dialogSource.indexOf('\n  @Builder', retryMethodStart);
 assert.ok(retryMethodStart >= 0 && retryMethodEnd > retryMethodStart,
   'could not find ShareFilePreviewDialog.retryPreparation');
+// v2.119：share / retryPreparation 走 ShareActionGuard.run，沙箱需注入同一份纯逻辑源码。
+const guardSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/ShareActionGuard.ets', import.meta.url))
+  .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 
 const dialogHarnessCode = transformSync(`
+${guardSource}
 class ShareFilePreviewHarness {
   ${dialogSource.slice(shareMethodStart, shareMethodEnd)}
   ${dialogSource.slice(retryMethodStart, retryMethodEnd)}
