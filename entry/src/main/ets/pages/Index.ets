@@ -77,6 +77,7 @@ import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
 import { WorkspaceStatusBar } from '../components/WorkspaceStatusBar';
 import { WorkspaceUndoBar } from '../components/WorkspaceUndoBar';
 import { WorkspaceEmptyPane } from '../components/WorkspaceEmptyPane';
+import { WorkspaceBacklinkPanel } from '../components/WorkspaceBacklinkPanel';
 import { WorkspaceImmersiveOverlay } from '../components/WorkspaceImmersiveOverlay';
 import { WorkspacePresentationOverlay } from '../components/WorkspacePresentationOverlay';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
@@ -14154,72 +14155,18 @@ struct Index {
     .height('100%')
   }
 
+  /** v2.117：反链面板下沉 WorkspaceBacklinkPanel，Index 只做状态与回调接线。 */
   @Builder
   BacklinkPanel() {
-    Column() {
-      Row({ space: Space.s2 }) {
-        Text('反链')
-          .fontSize(FontSize.body3)
-          .fontColor($r('app.color.text_primary'))
-          .fontWeight(FontWeight.Medium)
-        Text(this.backlinkPaths.length.toString())
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-        Blank()
-        Text(this.backlinksExpanded ? '收起' : '展开')
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.brand'))
-      }
-      .width('100%')
-      .height(Size.buttonH)
-      .padding({ left: Space.s4, right: Space.s4 })
-      .onClick((): void => { this.backlinksExpanded = false; })
-
-      if (this.backlinksExpanded) {
-        if (this.backlinksLoading) {
-          Text('正在读取反链…')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .padding({ left: Space.s4, right: Space.s4, bottom: Space.s3 })
-        } else if (this.backlinksFailed) {
-          Text('反链读取失败')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_secondary'))
-            .padding({ left: Space.s4, right: Space.s4, bottom: Space.s3 })
-        } else if (this.backlinkPaths.length === 0) {
-          Text(this.activeFilePath().length === 0 ? '选择笔记后可查看反链' : '暂无来源笔记')
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.text_tertiary'))
-            .padding({ left: Space.s4, right: Space.s4, bottom: Space.s3 })
-        } else {
-          Scroll() {
-            Column() {
-              ForEach(this.backlinkPaths, (path: string): void => {
-                Row() {
-                  Text(path)
-                    .fontSize(FontSize.caption)
-                    .fontColor($r('app.color.text_secondary'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                }
-                .width('100%')
-                .height(Space.s8)
-                .padding({ left: Space.s4, right: Space.s4 })
-                .onClick((): void => {
-                  this.onSelectFile(path);
-                })
-              }, (path: string): string => path)
-            }
-            .width('100%')
-          }
-          .height(Size.itemH * 2)
-          .edgeEffect(EdgeEffect.Spring)
-        }
-      }
-    }
-    .width('100%')
-    .backgroundColor($r('app.color.bg_card'))
-    .border({ width: { bottom: 1 }, color: $r('app.color.line') })
+    WorkspaceBacklinkPanel({
+      backlinkPaths: this.backlinkPaths,
+      expanded: this.backlinksExpanded,
+      loading: this.backlinksLoading,
+      failed: this.backlinksFailed,
+      activeNotePath: this.activeFilePath(),
+      onCollapse: (): void => { this.backlinksExpanded = false; },
+      onSelectPath: (path: string): void => { this.onSelectFile(path); }
+    })
   }
 
   /** 库管理视图：整体替换内容区；返回走顶栏 ‹ 与 onBackPress，组件不自带（2.7c） */
