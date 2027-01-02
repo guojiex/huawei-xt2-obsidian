@@ -14,6 +14,8 @@ const paneHeadSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspacePaneHead.ets', import.meta.url));
 const paneTitleSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 
 const tokenNumber = (name) => {
   const m = tokens.match(new RegExp(`static readonly ${name}:\\s*number\\s*=\\s*(\\d+)`));
@@ -22,18 +24,17 @@ const tokenNumber = (name) => {
 };
 
 test('Appbar 水平内距恒 Space.s1，垂直避让表达式零改动', () => {
-  const appbarStart = index.indexOf('  @Builder\n  Appbar() {');
-  assert.ok(appbarStart >= 0);
-  const appbarEnd = index.indexOf('\n  @Builder', appbarStart + 10);
-  const appbar = index.slice(appbarStart, appbarEnd);
+  const appbar = appbarSource;
+  assert.ok(appbar.includes('struct WorkspaceAppbar'));
   assert.match(appbar,
-    /\.padding\(\{\s*left:\s*Space\.s1,\s*right:\s*Space\.s1,\s*top:\s*this\.statusBarClearanceVp\(\)\s*\}\)/,
+    /\.padding\(\{\s*left:\s*Space\.s1,\s*right:\s*Space\.s1,\s*top:\s*this\.statusBarClearance\s*\}\)/,
     'Appbar 水平内距必须恒为 Space.s1（v2.44），top 仍走沉浸门控避让');
   assert.match(appbar,
-    /\.height\(this\.appbarHeightVp\(\) \+ this\.statusBarClearanceVp\(\)\)/,
+    /\.height\(this\.appbarHeight \+ this\.statusBarClearance\)/,
     'Appbar 高度表达式保持 v2.42 门控语义不变');
   assert.doesNotMatch(appbar, /left:\s*this\.workspaceGutter\(\)/,
     'Appbar 不得再消费断点 gutter 做水平内距');
+  assert.match(index, /appbarHeight: this\.appbarHeightVp\(\),\s*statusBarClearance: this\.statusBarClearanceVp\(\),/);
 });
 
 test('PaneHead 左 s3 让胶囊边框落 K=16vp，右侧保留断点 gutter', () => {

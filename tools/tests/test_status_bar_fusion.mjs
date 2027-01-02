@@ -17,6 +17,8 @@ import { readSourceFile } from './lib/source.mjs';
 const indexSource = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const immersiveOverlaySource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceImmersiveOverlay.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 const abilitySource = readSourceFile(
   new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url));
 const sidebarSource = readSourceFile(
@@ -83,11 +85,13 @@ test('v2.42：三个消费组件的 statusBarClearanceVp 都按 systemBarsImmers
 });
 
 test('Appbar 高度 / padding 与沉浸浮层表达式仍引用 statusBarClearanceVp（门控值自动回落）', () => {
-  assert.match(indexSource,
-    /\.height\(this\.appbarHeightVp\(\)\s*\+\s*this\.statusBarClearanceVp\(\)\)/,
+  assert.match(indexSource, /appbarHeight: this\.appbarHeightVp\(\),/);
+  assert.match(appbarSource,
+    /\.height\(this\.appbarHeight\s*\+\s*this\.statusBarClearance\)/,
     'Appbar 高度表达式不变（常显 clearance=0 时自然回落到 appbarHeightVp）');
-  assert.match(indexSource, /top:\s*this\.statusBarClearanceVp\(\)/,
+  assert.match(appbarSource, /top:\s*this\.statusBarClearance/,
     'Appbar padding.top 表达式不变');
+  assert.match(indexSource, /statusBarClearance: this\.statusBarClearanceVp\(\),/);
   assert.match(indexSource, /statusBarClearance:\s*this\.statusBarClearanceVp\(\)/,
     'Index 适配层仍把 statusBarClearanceVp 传给沉浸浮层');
   assert.match(immersiveOverlaySource, /\.margin\(\{\s*top:\s*this\.statusBarClearance\s*\+\s*Space\.s2\s*\}\)/,

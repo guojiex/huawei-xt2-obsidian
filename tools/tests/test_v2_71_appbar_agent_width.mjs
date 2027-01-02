@@ -11,6 +11,8 @@ const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets',
 const tokens = readSourceFile(new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
 const agentKitSlot = readSourceFile(
   new URL('../../entry/src/main/ets/components/AgentKitSlot.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 
 function classNumber(className, name) {
   const start = tokens.indexOf(`export class ${className} {`);
@@ -139,35 +141,40 @@ test('BE-01 宽度预算单调、有界，到下限后不再压缩；边界处�
 });
 
 test('BE-01 Appbar：Agent 槽位有界并裁剪，位置、门控和其它按钮保持', () => {
-  const start = index.indexOf('  @Builder\n  Appbar() {');
-  assert.ok(start >= 0, 'Appbar builder must exist');
-  const end = index.indexOf('\n  @Builder', start + 10);
-  const appbar = index.slice(start, end);
+  const appbar = appbarSource;
+  assert.ok(appbar.includes('struct WorkspaceAppbar'), 'WorkspaceAppbar must exist');
 
-  const slotPattern = /Row\(\) \{\s*this\.agentKitSlotBuilder\.builder\(this\.xiaoyiDialogClosed\)\s*\}\s*\.width\(this\.agentEntrySlotWidth\(\)\)\s*\.clip\(true\)\s*\.margin\(\{ left: Space\.s1, right: Space\.s1 \}\)/;
+  const slotPattern = /Row\(\) \{\s*this\.agentSlot\(\)\s*\}\s*\.width\(this\.agentSlotWidth\)\s*\.clip\(true\)\s*\.margin\(\{ left: Space\.s1, right: Space\.s1 \}\)/;
   assert.match(appbar, slotPattern,
     'Agent 槽位必须显式用预算宽度并裁剪，系统组件未约束的占位不得挤掉后续按钮');
-  assert.match(appbar, /if \(this\.showXiaoyiDialogEntry && this\.agentKitSlotBuilder !== null\) \{\s*Row\(\) \{[\s\S]*?agentEntrySlotWidth\(\)/,
+  assert.match(appbar, /if \(this\.showAgentSlot\) \{\s*Row\(\) \{[\s\S]*?this\.agentSlotWidth/,
     'Agent 入口门控不变，宽度约束仅在既有门控内生效');
+  assert.match(index, /showAgentSlot: this\.showXiaoyiDialogEntry && this\.agentKitSlotBuilder !== null,/);
+  assert.match(index, /agentSlotWidth: this\.agentEntrySlotWidth\(\),/);
+  assert.match(index, /if \(this\.agentKitSlotBuilder !== null\) \{\s*this\.agentKitSlotBuilder\.builder\(this\.xiaoyiDialogClosed\)\s*\}/);
 
   const slotAt = appbar.search(slotPattern);
-  const gitAt = appbar.indexOf('this.GitSyncButton()');
+  const gitAt = appbar.indexOf('this.gitSyncButton()');
   const shareAt = appbar.indexOf("this.IconButton('share'");
-  const layoutAt = appbar.indexOf('this.WorkspaceLayoutButton()');
-  const moreAt = appbar.indexOf('this.MoreMenuButton()');
+  const layoutAt = appbar.indexOf('this.workspaceLayoutButton()');
+  const moreAt = appbar.indexOf('this.moreMenuButton()');
   assert.ok(slotAt > 0 && slotAt < gitAt && gitAt < shareAt && shareAt < layoutAt && layoutAt < moreAt,
     '顶栏顺序必须保持 Agent → Git 同步 → 分享 → 布局 → 更多');
   assert.match(appbar,
-    /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitSyncButton\(\)\s*\}/,
+    /if \(this\.showGitSync\) \{\s*this\.gitSyncButton\(\)\s*\}/,
     'Git 同步按钮既有门控与入口不得改动');
+  assert.match(index, /showGitSync: GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\),/);
   assert.match(appbar,
-    /if \(this\.activeFilePath\(\)\.length > 0\) \{\s*this\.IconButton\('share'[\s\S]*?this\.shareFlowApi\?\.openShareNoteDialog\(\);/,
+    /if \(this\.showShare\) \{\s*this\.IconButton\('share'[\s\S]*?this\.onShareNote\(\);/,
     '分享按钮的当前笔记门控和动作不得改动');
+  assert.match(index, /showShare: this\.activeFilePath\(\)\.length > 0,/);
+  assert.match(index, /onShareNote: \(\): void => \{ this\.shareFlowApi\?\.openShareNoteDialog\(\); \},/);
   assert.match(appbar,
-    /if \(!this\.isSingleScreenLayout\(\)\) \{[\s\S]*?this\.GitSyncButton\(\)[\s\S]*?this\.IconButton\('share'/,
+    /if \(!this\.singleScreen\) \{[\s\S]*?this\.gitSyncButton\(\)[\s\S]*?this\.IconButton\('share'/,
     '单屏仍按原规则隐藏 Git 同步和分享');
-  assert.match(appbar, /Text\(this\.appBarTitle\(\)\)[\s\S]*?\.layoutWeight\(1\)[\s\S]*?\.maxLines\(1\)[\s\S]*?\.textOverflow\(\{ overflow: TextOverflow\.Ellipsis \}\)/,
+  assert.match(appbar, /Text\(this\.title\)[\s\S]*?\.layoutWeight\(1\)[\s\S]*?\.maxLines\(1\)[\s\S]*?\.textOverflow\(\{ overflow: TextOverflow\.Ellipsis \}\)/,
     '库名保持 layoutWeight(1) 单行省略，不被 Agent 槽位挤掉布局权重');
+  assert.match(index, /title: this\.appBarTitle\(\),/);
 });
 
 test('BE-01 只改槽位外层，不改小艺平台组件与 Agent 能力', () => {

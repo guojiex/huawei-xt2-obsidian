@@ -11,6 +11,8 @@ const emptyPaneSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url));
 const paneTitleSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 const tokens = readSourceFile(new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
 const start = source.indexOf('  private async closePaneNote(paneName: string): Promise<void> {');
 const end = source.indexOf('\n  private focusEmptyPane(', start);
@@ -265,11 +267,13 @@ test('the shared path row exposes a labeled 40vp close action and empty panes hi
 });
 
 test('the app-bar share entry is hidden while the active pane is empty', () => {
-  const start = source.indexOf('      if (this.topView === \'note\') {', source.indexOf('@Builder\n  Appbar'));
-  const end = source.indexOf('\n      } else if (this.topView === \'agent\') {', start);
-  const noteAppBar = source.slice(start, end);
+  const start = appbarSource.indexOf("      if (this.topView === 'note') {");
+  const end = appbarSource.indexOf("\n      } else if (this.topView === 'agent') {", start);
+  assert.ok(start > 0 && end > start);
+  const noteAppBar = appbarSource.slice(start, end);
 
-  assert.match(noteAppBar, /if \(this\.activeFilePath\(\)\.length > 0\) \{\s*this\.IconButton\('share'/);
+  assert.match(noteAppBar, /if \(this\.showShare\) \{\s*this\.IconButton\('share'/);
+  assert.match(source, /showShare: this\.activeFilePath\(\)\.length > 0,/);
 });
 
 // —— v1.28 崩溃回归（DFX JSCrash 2026-11-06）：点击「关闭笔记」闪退 ——

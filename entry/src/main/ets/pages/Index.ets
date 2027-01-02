@@ -88,6 +88,7 @@ import {
   WorkspaceNavigationButton,
   WorkspaceQuickNoteButton
 } from '../components/WorkspaceTopBarButtons';
+import { WorkspaceAppbar } from '../components/WorkspaceAppbar';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -139,7 +140,6 @@ import {
 import { AgentWorkspace } from '../components/AgentWorkspace';
 import { StartupMask } from '../components/StartupMask';
 import { VaultImagePaneView } from '../components/VaultImagePaneView';
-import { Icon } from '../common/Icons';
 import { noteDisplayName, noteDisplayNameOfPath } from '../common/NoteDisplayName';
 import { imageFileExtension, noteFolderForPath, parentDirectoryOf } from '../common/NotePath';
 import { copyPlainText } from '../common/Clipboard';
@@ -158,7 +158,7 @@ import {
   CloudVaultRow,
   VaultManagerShareSummary
 } from '../model/VaultManagerSummaries';
-import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Shadow, Size, Space, Weight } from '../common/Tokens';
+import { FontSize, ImmersiveReading, Motion, Radius, ScreenSaver, Size, Space } from '../common/Tokens';
 import { SplitLayoutStore } from '../model/SplitLayoutStore';
 import { EditorPreferenceStore } from '../model/EditorPreferenceStore';
 import {
@@ -12316,20 +12316,6 @@ struct Index {
 
   // ===== 视觉构件 =====
 
-  /** 顶栏图标按钮：视觉 22，热区 48（4.x 修正 v0.1 的 32×32 不足）；bgColor 用于按下态底色（v2 #showRef[aria-pressed=true] 的 --blue-soft） */
-  @Builder
-  IconButton(name: string, color: ResourceColor, onTap: () => void, bgColor: ResourceColor = Color.Transparent) {
-    Row() {
-      Icon(name, Space.s5, color)
-    }
-    .width(Size.touch)
-    .height(Size.touch)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.icon)
-    .backgroundColor(bgColor)
-    .onClick(onTap)
-  }
-
   /** v2.120：顶栏导航按钮下沉 WorkspaceNavigationButton，Index 只做回调接线。 */
   @Builder
   NoteNavigationToggleButton() {
@@ -12814,108 +12800,56 @@ struct Index {
     .height('100%')
   }
 
-  /**
-   * 顶栏（需求 2.7，贴合设计稿）：
-   *  - 笔记视图 = 汉堡（sm 抽屉 / md+lg 收起唤回）+ 形态对应标题 + 右上「同步 + 设置」图标；
-   *  - 次级视图（库管理 / 设置与关于）= 左上角换返回箭头 + 标题「笔记库」/「设置与关于」，
-   *    右上图标收敛（设计稿：同步图标仅在笔记视图显示、设置图标在设置视图隐藏）；
-   *  - 库管理入口不放在顶栏（侧栏下拉「管理库…」+ 底部「管理库」已覆盖，避免重复）。
-   * v0.2 §3.5：高度 56vp、标题 20fp/700、图标热区 48、颜色走 token。
-   */
+  /** v2.121：顶栏下沉 WorkspaceAppbar，Index 只做状态 / 门控 / 回调与 BuilderParam 接线。 */
   @Builder
   Appbar() {
-    Row() {
-      if (this.topView !== 'note' && this.topView !== 'agent') {
-        // 次级视图顶栏返回是硬要求（api_notes I3），不依赖系统返回可否拦截
-        this.IconButton('back', $r('app.color.text_primary'), (): void => {
-          if (this.topView === 'settings') {
-            if (this.settingsPrivacyPolicyOpen) {
-              this.settingsPrivacyPolicyOpen = false;
-            } else if (this.isSingleScreenLayout() && this.settingsDetail &&
-              this.settingsReturnView !== 'agent') {
-              this.settingsDetail = false;
-            } else {
-              this.returnFromSettings();
-            }
-          } else {
-            this.leaveSecondaryView();
-          }
-        })
-      } else {
-        if (this.topView === 'note') {
-          this.NoteNavigationToggleButton()
-        } else {
-          this.IconButton('menu', $r('app.color.text_secondary'), (): void => {
-            this.onHamburger();
-          })
-        }
-        if (this.topView === 'agent') {
-          this.IconButton('doc', $r('app.color.text_secondary'), (): void => {
-            this.moreMenuOpen = false;
-            this.topView = 'note';
-          })
-        }
-      }
-      // v2 的顶栏只显示当前库名；目录可见时留出标题空间但不重复显示库名。
-      Text(this.appBarTitle())
-        .fontSize(this.topView === 'note' ? FontSize.caption : FontSize.body1)
-        .fontWeight(this.topView === 'note' ? FontWeight.Normal : FontWeight.Medium)
-        .fontColor(this.topView === 'note' ? $r('app.color.text_tertiary') : $r('app.color.text_primary'))
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .margin({
-          left: this.isSingleScreenLayout() ? Space.s1 : Space.s2,
-          right: this.isSingleScreenLayout() ? Space.s1 : Space.s2
-        })
-        .gesture(TapGesture({ count: 2 }).onAction((): void => {
-          if (this.topView === 'agent') {
-            this.agentRenameSeq++;
-          }
-        }))
-      if (this.topView === 'note') {
-        if (this.showXiaoyiDialogEntry && this.agentKitSlotBuilder !== null) {
-          Row() {
-            this.agentKitSlotBuilder.builder(this.xiaoyiDialogClosed)
-          }
-          .width(this.agentEntrySlotWidth())
-          .clip(true)
-          .margin({ left: Space.s1, right: Space.s1 })
-        }
-        if (!this.isSingleScreenLayout()) {
-          if (GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault()) {
-            this.GitSyncButton()
-          }
-          if (this.activeFilePath().length > 0) {
-            this.IconButton('share', $r('app.color.text_secondary'), (): void => {
-              this.shareFlowApi?.openShareNoteDialog();
-            })
-          }
-        }
-        this.QuickNoteButton()
-        this.WorkspaceLayoutButton()
-        this.MoreMenuButton()
-      } else if (this.topView === 'agent') {
-        this.IconButton('settings', $r('app.color.text_secondary'), (): void => {
-          this.openSettings('agent', 'agent');
-        })
-      }
-    }
-    .width('100%')
-    // v2.34 34.1：顶栏表面延伸进状态栏后方（根 Stack TOP expandSafeArea 铺色），
-    // 控件整体下让出状态栏几何区；视觉行高仍是 appbarHeightVp，顶部多出 statusBarClearance。
-    .height(this.appbarHeightVp() + this.statusBarClearanceVp())
-    // v2.44：水平内距恒 Space.s1（4vp），与原型 .topbar 对齐。48vp 触控容器左缘 = 4vp，
-    // 内部 20vp 图标居中 → 字形左缘 = 4 + (48-20)/2 = 18vp，逼近统一关键线 K=16vp；
-    // 2vp 残差是原生图标 20vp 与原型 24px 的既有视觉尺寸差，4vp 栅格内最优，禁止散写硬凑。
-    .padding({
-      left: Space.s1,
-      right: Space.s1,
-      top: this.statusBarClearanceVp()
+    WorkspaceAppbar({
+      topView: this.topView,
+      title: this.appBarTitle(),
+      singleScreen: this.isSingleScreenLayout(),
+      showAgentSlot: this.showXiaoyiDialogEntry && this.agentKitSlotBuilder !== null,
+      agentSlotWidth: this.agentEntrySlotWidth(),
+      showGitSync: GIT_ENTRY_UI_ENABLED && VaultRegistry.get().currentIsGitVault(),
+      showShare: this.activeFilePath().length > 0,
+      appbarHeight: this.appbarHeightVp(),
+      statusBarClearance: this.statusBarClearanceVp(),
+      onBack: (): void => { this.handleAppbarBack(); },
+      onHamburger: (): void => { this.onHamburger(); },
+      onOpenNoteFromAgent: (): void => { this.moreMenuOpen = false; this.topView = 'note'; },
+      onTitleDoubleTap: (): void => { this.agentRenameSeq++; },
+      onShareNote: (): void => { this.shareFlowApi?.openShareNoteDialog(); },
+      onOpenAgentSettings: (): void => { this.openSettings('agent', 'agent'); },
+      noteNavigationToggle: (): void => { this.NoteNavigationToggleButton(); },
+      gitSyncButton: (): void => { this.GitSyncButton(); },
+      quickNoteButton: (): void => { this.QuickNoteButton(); },
+      workspaceLayoutButton: (): void => { this.WorkspaceLayoutButton(); },
+      moreMenuButton: (): void => { this.MoreMenuButton(); },
+      agentSlot: (): void => { this.AgentSlotHost(); }
     })
-    .alignItems(VerticalAlign.Center)
-    .border({ width: { bottom: 1 }, color: $r('app.color.line') })
-    .backgroundColor($r('app.color.bg_card'))
+  }
+
+  /** 顶栏返回分发：设置页先关隐私政策 / 单屏详情，否则回分类或离开次级视图。 */
+  private handleAppbarBack(): void {
+    if (this.topView === 'settings') {
+      if (this.settingsPrivacyPolicyOpen) {
+        this.settingsPrivacyPolicyOpen = false;
+      } else if (this.isSingleScreenLayout() && this.settingsDetail &&
+        this.settingsReturnView !== 'agent') {
+        this.settingsDetail = false;
+      } else {
+        this.returnFromSettings();
+      }
+    } else {
+      this.leaveSecondaryView();
+    }
+  }
+
+  /** 小艺入口槽内容：仅当 builder 就绪时渲染平台组件（原有 null 守卫）。 */
+  @Builder
+  AgentSlotHost() {
+    if (this.agentKitSlotBuilder !== null) {
+      this.agentKitSlotBuilder.builder(this.xiaoyiDialogClosed)
+    }
   }
 
   /**

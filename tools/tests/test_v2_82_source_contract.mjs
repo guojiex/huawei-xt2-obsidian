@@ -6,6 +6,8 @@ const index = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets',
 const logic = readSourceFile(new URL('../../entry/src/main/ets/model/QuickNoteLogic.ets', import.meta.url));
 const topbarSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceTopBarButtons.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 const moduleJson = readSourceFile(new URL('../../entry/src/main/module.json5', import.meta.url));
 
 function method(signature) {
@@ -18,7 +20,7 @@ function count(source, text) {
   return source.split(text).length - 1;
 }
 
-const appbar = method('  Appbar() {');
+const appbar = appbarSource;
 const quickAt = topbarSource.indexOf('export struct WorkspaceQuickNoteButton');
 const button = topbarSource.slice(quickAt, topbarSource.indexOf('export struct WorkspaceGitAheadBadge', quickAt));
 const quickAdapter = index.slice(index.indexOf('  QuickNoteButton() {'),
@@ -35,9 +37,12 @@ const adoptSwitch = method('  private async adoptExternalVaultSwitch(): Promise<
 
 test('82.2 顶栏按钮挂在笔记视图分支，且位于布局按钮 / 更多菜单之前', () => {
   const branch = appbar.slice(appbar.indexOf("if (this.topView === 'note')"));
-  assert.match(branch, /this\.QuickNoteButton\(\)/);
-  assert.ok(branch.indexOf('this.QuickNoteButton()') < branch.indexOf('this.WorkspaceLayoutButton()'));
-  assert.ok(branch.indexOf('this.WorkspaceLayoutButton()') < branch.indexOf('this.MoreMenuButton()'));
+  assert.match(branch, /this\.quickNoteButton\(\)/);
+  assert.ok(branch.indexOf('this.quickNoteButton()') < branch.indexOf('this.workspaceLayoutButton()'));
+  assert.ok(branch.indexOf('this.workspaceLayoutButton()') < branch.indexOf('this.moreMenuButton()'));
+  assert.match(index, /quickNoteButton: \(\): void => \{ this\.QuickNoteButton\(\); \},/);
+  assert.match(index, /workspaceLayoutButton: \(\): void => \{ this\.WorkspaceLayoutButton\(\); \},/);
+  assert.match(index, /moreMenuButton: \(\): void => \{ this\.MoreMenuButton\(\); \},/);
   // 所有断点同一 @Builder，不做 SM/MD/LG 分支（D5：单屏、双栏、三栏都显示）。
   assert.ok(!button.includes('isSingleScreenLayout') && !button.includes('breakpoint'));
 });

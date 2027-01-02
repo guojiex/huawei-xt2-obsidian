@@ -9,6 +9,8 @@ import { readSourceFile } from './lib/source.mjs';
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const topbarSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceTopBarButtons.ets', import.meta.url));
+const appbarSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
 const breakpointSource = readSourceFile(new URL('../../entry/src/main/ets/model/Breakpoint.ets', import.meta.url));
 const breakpointCode = transformSync(breakpointSource, { loader: 'ts', format: 'cjs' }).code;
 const breakpointModule = { exports: {} };
@@ -422,7 +424,8 @@ test('note hamburger is a stable keyboard focus return target', () => {
   const navStart = topbarSource.indexOf('export struct WorkspaceNavigationButton');
   const navEnd = topbarSource.indexOf('export struct WorkspaceLayoutButtons', navStart);
   const buttonSource = topbarSource.slice(navStart, navEnd);
-  assert.match(source, /if \(this\.topView === 'note'\) \{\s*this\.NoteNavigationToggleButton\(\)/);
+  assert.match(appbarSource, /if \(this\.topView === 'note'\) \{\s*this\.noteNavigationToggle\(\)/);
+  assert.match(source, /noteNavigationToggle: \(\): void => \{ this\.NoteNavigationToggleButton\(\); \},/);
   assert.match(buttonSource, /\.focusable\(true\)/);
   assert.match(buttonSource, /\.id\('workspace-navigation-button'\)/);
   assert.match(buttonSource, /\.accessibilityText\('展开或收起笔记列表'\)/);

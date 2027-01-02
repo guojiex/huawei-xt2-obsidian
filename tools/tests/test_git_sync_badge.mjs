@@ -109,7 +109,10 @@ test('Git entry visibility does not gate remote-link sharing', () => {
   assert.match(source, /showGitEntry: GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\),/);
   assert.match(source, /gitAheadBadge: \(\): void => \{ this\.GitAheadBadge\(\); \}/);
   assert.match(workspaceMenuSource, /if \(this\.showGitEntry && this\.gitAheadCommitCount > 0\) \{\s*this\.gitAheadBadge\(\)/);
-  assert.match(source, /if \(GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\)\) \{\s*this\.GitSyncButton\(\)/);
+  assert.match(source, /showGitSync: GIT_ENTRY_UI_ENABLED && VaultRegistry\.get\(\)\.currentIsGitVault\(\),/);
+  const appbarSource = readSourceFile(
+    new URL('../../entry/src/main/ets/components/WorkspaceAppbar.ets', import.meta.url));
+  assert.match(appbarSource, /if \(this\.showGitSync\) \{\s*this\.gitSyncButton\(\)\s*\}/);
   // openShareDialog（含分享范围与格式选项构建）已随分享域拆至 ShareFlowPanel
   const shareDialogStart = shareFlowSource.indexOf('  private async openShareDialog(scope: ShareLinkScope');
   const shareDialog = shareFlowSource.slice(shareDialogStart,
