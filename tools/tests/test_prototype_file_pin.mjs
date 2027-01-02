@@ -25,43 +25,26 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const pinSlice = () => html.slice(html.indexOf('function pinnedIds()'), html.indexOf('const FAV_TONES'));
 const treeSlice = () => html.slice(html.indexOf('function fileRowHtml(n,depth){'), html.indexOf('function toggleFolder(key,open)'));
 
-test('v2 pin section sits above favorites with per-vault collapse state and demo seeds', () => {
-  assert.match(html, /<details class="favorites-folder hidden" id="pinFolder">/);
-  assert.match(html, /<summary class="fav-head" id="openPins" title="展开 \/ 收起当前知识库置顶">/);
-  assert.ok(html.includes('<span class="fav-head-label">置顶</span><small id="pinCount"></small>'));
-  assert.match(html, /aria-label="置顶的笔记" class="fav-list" id="pinList"/);
-  // 同框顺序：置顶 → 收藏 → 「全部笔记」标签 → 目录树（用完整节点串定位，避开同名 CSS 规则）。
-  assert.ok(html.indexOf('id="pinFolder"') < html.indexOf('id="favoritesFolder"'));
-  assert.ok(html.indexOf('id="favoritesFolder"') < html.indexOf('<div class="tree-section-label"'));
-  // 种子与收藏重叠（tob / idea / reading_stream 同时被收藏），演示置顶 + 收藏同框。
+test('pin state lives only in tree markers; no separate pin section is rendered', () => {
+  // 侧栏精简（2027-01-02）：置顶不再作为文件树上方独立分区，状态只在树行尾 12px pin 标记。
+  assert.ok(!html.includes('id="pinFolder"'));
+  assert.ok(!html.includes('id="openPins"'));
+  assert.ok(!html.includes('id="pinList"'));
   assert.ok(html.includes("const pinnedByVault={local:['tob','idea'],reading:['reading_stream']};"));
-  assert.ok(html.includes('const pinFolderState={local:true,reading:true};'));
-  // render() 全链路刷新：置顶区在收藏区之前（renderStatsMenu 为 v1.59 并入；renderTags 为 v2.1 标签分区并入）。
-  assert.match(html, /renderVaultPicker\(\);renderTree\(\);renderTrash\(\);renderPins\(\);renderFavorites\(\);renderTags\(\);renderStatsMenu\(\);renderReference\(\);/);
-  // 折叠态随 details toggle 持久化（与收藏区同款绑定）。
-  assert.ok(html.includes("$('pinFolder').addEventListener('toggle',()=>{pinFolderState[activeVault]=$('pinFolder').open;scheduleUrl('push');});"));
+  assert.ok(!html.includes('pinFolderState'));
+  assert.ok(!html.includes('renderPins()'));
+  // render() 全链路刷新走 renderTree()。
+  assert.match(html, /renderVaultPicker\(\);renderTree\(\);renderTrash\(\);renderTags\(\);renderStatsMenu\(\);renderReference\(\);/);
 });
 
-test('pin section rows render with unpin swipe, end-of-row unpin button and empty state', () => {
-  const renderPins = html.match(/function renderPins\(\)\{[^\n]*/)[0];
-  assert.ok(renderPins, 'renderPins must exist');
-  assert.ok(renderPins.includes("data-swipe-commit=\"unpin\""));
-  assert.ok(renderPins.includes('aria-label="打开置顶的笔记：\'+esc(n.title)+\'，位于 \'+esc(n.folder||\'根目录\')+\'"'));
-  assert.ok(renderPins.includes('<button class="delete-file fav-remove" data-pin-remove="\'+n.id+\'" aria-label="取消置顶 \'+esc(n.title)+\'" title="取消置顶">\'+svg(\'pinOff\')+\'</button>'));
-  assert.ok(renderPins.includes('<button class="fav-unstar" data-pin-remove="\'+n.id+\'" title="取消置顶" aria-label="取消置顶 \'+esc(n.title)+\'">\'+svg(\'pin\')+\'</button>'));
-  assert.ok(renderPins.includes("'<p class=\"fav-empty\">还没有置顶的笔记</p>'"));
-  // 空态自动收起 + 计数 + 区头标签；折叠态回写 details。
-  assert.ok(renderPins.includes("$('pinFolder').classList.toggle('hidden',items.length===0);if(!items.length)pinFolderState[activeVault]=false;"));
-  assert.ok(renderPins.includes("setAttribute('aria-label','置顶，'+items.length+' 篇笔记')"));
-  assert.ok(renderPins.includes("$('pinFolder').open=pinFolderState[activeVault]===true;"));
-  // 事件绑定独立：取消置顶按钮 / 打开笔记 / 左滑互斥与收藏行同款，但属性名互不串。
-  assert.ok(renderPins.includes("$('pinList').querySelectorAll('[data-pin-remove]').forEach(b=>b.onclick=e=>{e.stopPropagation();togglePin(b.dataset.pinRemove);});"));
-  assert.ok(renderPins.includes("$('pinList').querySelectorAll('[data-pin-open]').forEach(b=>{b.onclick=()=>{if(swipeSuppressed===b.dataset.note){swipeSuppressed=null;return;}selectNote(b.dataset.pinOpen);};"));
-  assert.ok(renderPins.includes('bindFileSwipe(b);'));
-  assert.ok(!renderPins.includes('data-pin-note'));
-  assert.ok(!renderPins.includes('data-fav-open'));
-  // 滑到底提交按 data-swipe-commit 分派：unpin 优先于 unfavorite。
-  assert.ok(html.includes("if(button.dataset.swipeCommit==='unpin')togglePin(button.dataset.note);else if(button.dataset.swipeCommit==='unfavorite')toggleFavorite(button.dataset.note);else deleteFile(button.dataset.note);"));
+test('pin section rows and their collapse/url bindings are gone; tree swipe still toggles pin', () => {
+  assert.ok(!html.includes('data-pin-remove'));
+  assert.ok(!html.includes("put('pinOpen'"));
+  assert.ok(!html.includes('pinOpen'));
+  // 树行左滑仍保留置顶入口与独立绑定。
+  assert.ok(html.includes("$('notes').querySelectorAll('[data-pin-note]').forEach(b=>b.onclick=e=>{e.stopPropagation();togglePin(b.dataset.pinNote);});"));
+  // 切换只重绘树并同步 URL，不再刷新独立分区。
+  assert.ok(html.includes("renderTree();scheduleUrl('push');toast((removing?'已取消置顶：':'已置顶：')+n.title,false);"));
 });
 
 test('file rows expose the pin toggle as the frontmost swipe action without data-file-action', () => {
@@ -101,26 +84,21 @@ test('tree keeps pure folder-first order regardless of pin status (62.2)', () =>
   assert.ok(html.includes('.tree-pin svg{width:var(--s3);height:var(--s3)}'));
 });
 
-test('pin state persists through the URL for the active vault only (pinned + pinOpen)', () => {
+test('pin state persists through the URL for the active vault only (pinned)', () => {
   assert.ok(html.includes("const pinnedNow=pinnedByVault[activeVault];if(pinnedNow&&pinnedNow.length)put('pinned',JSON.stringify(pinnedNow));"));
   const pinnedPuts = html.match(/put\('pinned'/g) || [];
   assert.deepEqual(pinnedPuts, ["put('pinned'"]);
   // 恢复侧：坏值静默回退，未知 id 过滤掉（URL 里只剩活动库的合法条目）。
   assert.ok(html.includes("try{if(params.has('pinned')){const pins=JSON.parse(params.get('pinned'));const validIds=new Set(ids);if(Array.isArray(pins))pinnedByVault[activeVault]=pins.filter(id=>validIds.has(id));}}catch(_){}"));
-  // 折叠态独立成键（与 favOpen 同款）。
-  assert.ok(html.includes("put('pinOpen',$('pinFolder').open?1:0);"));
-  assert.ok(html.includes("if(params.has('pinOpen'))pinFolderState[activeVault]=params.get('pinOpen')==='1';"));
-  const pinOpenPuts = html.match(/put\('pinOpen'/g) || [];
-  assert.deepEqual(pinOpenPuts, ["put('pinOpen'"]);
+  // 折叠态键随分区移除。
+  assert.ok(!html.includes("put('pinOpen'"));
+  assert.ok(!html.includes('pinFolderState'));
 });
 
 test('keyboard reveal focuses the swipe bar head so the pin toggle is reachable', () => {
   const focuses = html.match(/querySelector\('\.file-actions button'\)\.focus\(\)/g) || [];
   assert.equal(focuses.length, 1, 'only the tree binding retargets focus to the swipe bar head');
   assert.ok(html.includes("b.closest('[data-file-wrap]').querySelector('.file-actions button').focus();"));
-  // 收藏行 / 置顶行的键盘聚焦指向改名按钮（首个 [data-file-action]）。
-  assert.ok(html.match(/function renderFavorites\(\)\{[^\n]*/)[0].includes("querySelector('[data-file-action]').focus();"));
-  assert.ok(html.match(/function renderPins\(\)\{[^\n]*/)[0].includes("querySelector('[data-file-action]').focus();"));
 });
 
 test('delete, purge, rename and move flows never auto-clean pin entries (50.4)', () => {
@@ -131,8 +109,7 @@ test('delete, purge, rename and move flows never auto-clean pin entries (50.4)',
     html.slice(html.indexOf('function confirmFileAction(){'), html.indexOf('function openFolderShare(path)'))
   ];
   for (const body of bodies) assert.ok(body.length > 0 && !body.includes('pinnedByVault'), 'flow must not touch pin state');
-  // 收藏行与回收站行都没有置顶入口。
-  assert.ok(!html.match(/function renderFavorites\(\)\{[^\n]*/)[0].includes('data-pin-note'));
+  // 回收站行没有置顶入口。
   assert.ok(!html.match(/function renderTrash\(\)\{[^\n]*/)[0].includes('data-pin-note'));
 });
 
@@ -147,16 +124,14 @@ test('togglePin logic: per-vault isolation, newest first, idempotent, no-ops for
     activeVault: 'v1',
     pinnedByVault: {},
     renderTreeCount: 0,
-    renderPinsCount: 0,
     toasts: [],
     urls: []
   });
   context.renderTree = () => { context.renderTreeCount += 1; };
-  context.renderPins = () => { context.renderPinsCount += 1; };
   context.scheduleUrl = (method) => { context.urls.push(method); };
   context.toast = (message) => { context.toasts.push(message); };
   vm.runInContext(pinSlice(), context);
-  vm.runInContext(html.slice(html.indexOf('function visiblePins()'), html.indexOf('function renderPins()')), context);
+  vm.runInContext(html.slice(html.indexOf('function visiblePins()'), html.indexOf('function parentFolderPath(path)')), context);
   const run = (expr) => plain(vm.runInContext(expr, context));
 
   assert.deepEqual(run('pinnedIds()'), []);
@@ -168,7 +143,6 @@ test('togglePin logic: per-vault isolation, newest first, idempotent, no-ops for
   assert.deepEqual(run('pinnedIds()'), ['a']);
   assert.deepEqual(run('visiblePins().map(n=>n.id)'), ['a']);
   assert.equal(context.toasts.at(-1), '已置顶：A');
-  assert.equal(context.renderPinsCount, 1);
   assert.equal(context.renderTreeCount, before + 1);
   assert.equal(context.urls.at(-1), 'push');
 

@@ -34,10 +34,12 @@ test('sidebar gains a dedicated tags tab and full-height panel between files and
   const tagsPanel = html.match(/<section class="sidebar-panel hidden" id="tagsPanel">[\s\S]*?<\/section>/)[0];
   assert.match(tagsPanel, /class="nav-label tag-panel-title" id="tagPanelTitle">标签</);
   assert.match(tagsPanel, /aria-label="当前知识库标签" class="tag-panel" id="tagList"/);
-  // filesPanel 不再有标签分区：置顶 → 收藏 → 过滤条 → 全部笔记 → 目录树。
+  // filesPanel 不再有标签分区：过滤条 → 全部笔记 → 目录树（侧栏精简后不再重复置顶 / 收藏区）。
   const filesPanel = html.match(/<section class="sidebar-panel" id="filesPanel">[\s\S]*?<\/section>/)[0];
   assert.ok(!filesPanel.includes('id="tagsFolder"'), '改稿二后 filesPanel 内不得残留标签分区');
-  const fOrder = ['id="pinFolder"', 'id="favoritesFolder"', 'id="tagFilterBar"', '全部笔记', 'id="notes"'];
+  assert.ok(!filesPanel.includes('id="pinFolder"'), '侧栏精简后不得渲染置顶区');
+  assert.ok(!filesPanel.includes('id="favoritesFolder"'), '侧栏精简后不得渲染收藏区');
+  const fOrder = ['id="tagFilterBar"', '全部笔记', 'id="notes"'];
   cursor = -1;
   for (const marker of fOrder) {
     const at = filesPanel.indexOf(marker);
@@ -56,15 +58,14 @@ test('tags panel css keeps list rows token-only and scrollable for the full side
   assert.match(html, /\.tag-row\[aria-pressed="true"\] \.tag-name\{color:var\(--blue\);font-weight:500\}/);
 });
 
-test('filter bar replaces the all-notes section label and hides the swipe hint while filtering', () => {
+test('filter bar replaces the all-notes section label while filtering', () => {
   assert.match(html, /\.tag-filter:not\(\.hidden\)\+\.tree-section-label\{display:none\}/);
-  assert.match(html, /\.window\.tag-filtering #pinFolder,\.window\.tag-filtering #favoritesFolder\{display:none!important\}/);
   // 标签独立页签后不再需要 phone 折叠特例。
   assert.ok(!html.includes('.window.phone.tag-filtering #tagsFolder'));
-  // tagsFolder 移出 filesPanel 后，兄弟 / 后代选择器不得误伤过滤条（:not(.tag-filter) 守护）。
-  assert.match(html, /#pinFolder\.hidden~#favoritesFolder\.hidden\+\.tree-section-label:not\(\.tag-filter\)\{display:none\}/);
-  assert.match(html, /\.sidebar:not\(:has\(\.favorites-folder:not\(\.hidden\)\)\) \.tree-section-label:not\(\.tag-filter\)\{display:none\}/);
-  assert.match(html, /\$\('window'\)\.classList\.toggle\('tag-filtering',filtering\);\s*\n?\s*\$\('tagFilterBar'\)\.classList\.toggle\('hidden',!filtering\);\$\('treeHelp'\)\.classList\.toggle\('hidden',filtering\)/);
+  // 侧栏精简后不再依赖置顶 / 收藏区显隐控制「全部笔记」标签。
+  assert.ok(!html.includes('#pinFolder'));
+  assert.ok(!html.includes('#favoritesFolder'));
+  assert.match(html, /\$\('tagFilterBar'\)\.classList\.toggle\('hidden',!filtering\);/);
 });
 
 test('tag state is persisted and restored through the URL; tagsOpen collapse key is gone', () => {
@@ -78,7 +79,7 @@ test('tag state is persisted and restored through the URL; tagsOpen collapse key
 });
 
 test('render pipeline refreshes the tags panel and wires tabs, rows and filter handlers', () => {
-  assert.match(html, /renderTrash\(\);renderPins\(\);renderFavorites\(\);renderTags\(\);renderStatsMenu\(\);/);
+  assert.match(html, /renderTrash\(\);renderTags\(\);renderStatsMenu\(\);/);
   assert.match(html, /\$\('tagPanelTitle'\)\.textContent=entries\.length\?\('标签 · '\+entries\.length\+' 个'\):'标签';/);
   // 点标签行：设置过滤并自动切回文件页签；再点同一行清除过滤（留在标签页签）。
   // 走查修订（2026-11-30）：非空进入时记来源 tagFilterFromTags，供清除回跳。
@@ -314,12 +315,10 @@ test('renderTree renders the filtered flat list with current-note highlight', ()
   assert.ok(notesHtml.includes('data-current="true"'), '当前笔记高亮');
   assert.ok(notesHtml.includes('fav-mono'), '复用收藏行首字色块形态');
   assert.equal(f.get('tagFilterPill').textContent, '#工作');
-  assert.equal(f.get('treeHelp').classList.contains('hidden'), true);
-  // 清除过滤：回到完整树（treeHtml 桩），过滤条与提示复位。
+  // 清除过滤：回到完整树（treeHtml 桩），过滤条复位。
   f.run("activeTagFilter=''");
   f.run('renderTree()');
   assert.equal(f.get('tagFilterBar').classList.contains('hidden'), true);
-  assert.equal(f.get('treeHelp').classList.contains('hidden'), false);
   assert.equal(f.get('notes').innerHTML, '<ul></ul>');
 });
 

@@ -26,7 +26,9 @@ test('tree help shows one compact line with the complete hover and screen-reader
   assert.match(fileTree, /\.accessibilityText\('左滑文件可操作；长按拖动笔记或文件夹移动，拖笔记到任一栏打开'\)/);
   assert.match(fileTree, /\.bindPopup\(this\.helpHintOpen,[\s\S]*?builder: this\.HelpHint\(\)/);
   assert.match(fileTree, /HelpHint\(\) \{[\s\S]*Text\('左滑文件可操作；长按拖动笔记或文件夹移动，拖笔记到任一栏打开'\)/);
-  assert.match(prototype, /<div class="tree-help" id="treeHelp" title="左滑文件可操作；长按拖动笔记或文件夹移动，拖笔记到任一栏打开">左滑操作 · 拖动移动或打开<\/div>/);
+  // 原型侧栏精简（2027-01-02）：独立提示行已删除，提示文案并入文件列表容器的无障碍标签 / 悬停 title。
+  assert.ok(!prototype.includes('id="treeHelp"'));
+  assert.match(prototype, /<nav aria-label="文件夹与笔记列表；左滑文件可操作，长按拖动笔记或文件夹移动，拖笔记到任一栏打开" class="note-list" id="notes"><\/nav>/);
 });
 
 test('sidebar tabs use the v2.64 full-width capsule segmented control; file actions own a second row', () => {
