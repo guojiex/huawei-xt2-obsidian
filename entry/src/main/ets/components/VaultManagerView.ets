@@ -13,6 +13,7 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
 import { VaultEntry } from '../model/Vault';
 import { Space, Radius, Shadow, FontSize, Size, Weight, Interaction } from '../common/Tokens';
+import { cloudPillBg, cloudPillFg } from '../common/CloudPillColors';
 import { CloudPillTone } from '../model/CloudUiText';
 import { Icon } from '../common/Icons';
 import { FocusRequest } from '../common/FocusRequest';
@@ -39,27 +40,6 @@ function actionBtn(tone: ResourceColor) {
   .textAlign(TextAlign.Center)
   .borderRadius(Radius.control)
   .backgroundColor($r('app.color.bg_navigation'))
-}
-
-/** 云空间入口卡 pill 的 token 配色（设计 §6：灰 / 蓝 / 红，与 CloudSyncPage 同源语义）。 */
-function cloudEntryPillBg(tone: CloudPillTone): ResourceColor {
-  if (tone === 'brand') {
-    return $r('app.color.brand_bg_solid');
-  }
-  if (tone === 'danger') {
-    return $r('app.color.danger_bg');
-  }
-  return $r('app.color.bg_navigation');
-}
-
-function cloudEntryPillFg(tone: CloudPillTone): ResourceColor {
-  if (tone === 'brand') {
-    return $r('app.color.brand');
-  }
-  if (tone === 'danger') {
-    return $r('app.color.danger');
-  }
-  return $r('app.color.text_tertiary');
 }
 
 @Component
@@ -225,10 +205,10 @@ export struct VaultManagerView {
       .alignItems(HorizontalAlign.Start)
       Text(this.cloudPillText)
         .fontSize(FontSize.caption)
-        .fontColor(cloudEntryPillFg(this.cloudPillTone))
+        .fontColor(cloudPillFg(this.cloudPillTone))
         .padding({ left: Space.s3, right: Space.s3, top: Space.s1, bottom: Space.s1 })
         .borderRadius(Radius.full)
-        .backgroundColor(cloudEntryPillBg(this.cloudPillTone))
+        .backgroundColor(cloudPillBg(this.cloudPillTone))
       Icon('chevronRight', Space.s5, $r('app.color.text_tertiary'), 1.7)
     }
     .width('100%')

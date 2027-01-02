@@ -84,7 +84,7 @@ test('92.2 空库占位与原型虚线空态一致', () => {
 });
 
 test('92.3 操作按钮继承 body 字号、48vp 触控、10vp 圆角、s2 换行间距', () => {
-  const actionStyle = manager.slice(manager.indexOf('@Extend(Text)'), manager.indexOf('function cloudEntryPillBg'));
+  const actionStyle = manager.slice(manager.indexOf('@Extend(Text)'), manager.indexOf('@Component\nexport struct VaultManagerView'));
   assert.match(actionStyle, /\.fontSize\(FontSize\.body2\)/);
   assert.match(actionStyle, /\.height\(Size\.buttonH\)/);
   assert.match(actionStyle, /\.padding\(\{ left: Space\.s4, right: Space\.s4 \}\)/);

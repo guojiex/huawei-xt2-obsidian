@@ -30,6 +30,7 @@ import {
 } from '../model/CloudUiText';
 import { CLOUD_OPEN_SYSTEM_SETTINGS_LABEL } from '../model/CloudSystemSettings';
 import { Space, Radius, FontSize, Size, Weight } from '../common/Tokens';
+import { cloudPillBg, cloudPillFg } from '../common/CloudPillColors';
 // 注：本文件只用 Icons.ets SYMBOLS 表已核实的 checkmark / arrow_2_circlepath 两个 sys.symbol
 // （硬约束 18），未核实的 cloud 字形用自绘文字兜底，不凭记忆写资源 id。
 import { pageGutter } from '../model/PageGutter';
@@ -39,27 +40,6 @@ import { pageGutter } from '../model/PageGutter';
 // re-export 保持既有组件 import 路径可用。
 import { CloudVaultRow } from '../model/VaultManagerSummaries';
 export { CloudVaultRow };
-
-/** pill 视觉语义 → token 颜色（设计 §6：未开启灰 / 已连接·同步中蓝 / 失败红）。 */
-function cloudPillBg(tone: CloudPillTone): ResourceColor {
-  if (tone === 'brand') {
-    return $r('app.color.brand_bg_solid');
-  }
-  if (tone === 'danger') {
-    return $r('app.color.danger_bg');
-  }
-  return $r('app.color.bg_navigation');
-}
-
-function cloudPillFg(tone: CloudPillTone): ResourceColor {
-  if (tone === 'brand') {
-    return $r('app.color.brand');
-  }
-  if (tone === 'danger') {
-    return $r('app.color.danger');
-  }
-  return $r('app.color.text_tertiary');
-}
 
 /** 状态卡左侧图标：只用已核实 Symbol（sync/check），失败与未开启用自绘圆底文字兜底。 */
 @Component
