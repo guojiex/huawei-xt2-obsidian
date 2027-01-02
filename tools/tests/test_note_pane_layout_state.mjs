@@ -45,7 +45,7 @@ class PaneLayoutHarness {
   }
   ${method('  private notePaneWidth(pane: string): Length {', '\n  private notePaneVisible(')}
   ${method('  private notePaneVisible(pane: string): boolean {', '\n  private startNavigationDrag(')}
-  ${method('  private simplePreviewEditable(pane: string): boolean {', '\n  @Builder\n  PaneModeButton(')}
+  ${method('  private simplePreviewEditable(pane: string): boolean {', '\n  @Builder\n  PaneHead(')}
 }
 module.exports = PaneLayoutHarness;
 `, { loader: 'ts', format: 'cjs' }).code;

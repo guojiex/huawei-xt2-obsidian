@@ -6,12 +6,14 @@ const index = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const workspace = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
+const paneHeadSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneHead.ets', import.meta.url));
+const paneTitleSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
 const prototype = readSourceFile(
   new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
-const paneHeadStart = index.indexOf('  PaneHead($$: PaneHeadParam) {');
-const paneHeadEnd = index.indexOf('\n  @Builder\n  PaneTitle(', paneHeadStart);
-const paneHead = index.slice(paneHeadStart, paneHeadEnd);
+const paneHead = paneHeadSource;
 const noteGroupStart = workspace.indexOf('  MobileMoreMenuNoteGroup() {');
 const noteGroupEnd = workspace.indexOf('\n  @Builder\n  MobileMoreMenuExperienceGroup(', noteGroupStart);
 const noteGroup = workspace.slice(noteGroupStart, noteGroupEnd);
@@ -20,7 +22,7 @@ const wiringEnd = index.indexOf('\n  @Builder\n  NoteNavigation(', wiringStart);
 const wiring = index.slice(wiringStart, wiringEnd);
 
 test('pane headers have no more button; active note scope appears in the top menu', () => {
-  assert.ok(paneHeadStart >= 0 && paneHeadEnd > paneHeadStart);
+  assert.ok(paneHead.includes('struct WorkspacePaneHead'));
   assert.doesNotMatch(paneHead, /PaneMoreButton/);
   assert.match(index, /private activeNoteMenuScopeLabel\(\)/);
   assert.match(noteGroup, /Text\(this\.scopeLabel\)/);
@@ -54,9 +56,8 @@ test('the prototype also exposes one top-level menu entry', () => {
 test('pane title more button is hidden in single-screen layout', () => {
   // 对齐原型 .window.phone #leftMore/#rightMore{display:none}：
   // 单屏只保留顶栏 workspace-more-button，栏级「⋯」不得渲染，否则右上角出现两个三点按钮。
-  const paneTitleStart = index.indexOf('  PaneTitle($$: PaneHeadParam) {');
-  const paneTitleEnd = index.indexOf('  PaneMoreButton(pane: string) {', paneTitleStart);
-  assert.ok(paneTitleStart >= 0 && paneTitleEnd > paneTitleStart);
-  const paneTitle = index.slice(paneTitleStart, paneTitleEnd);
-  assert.match(paneTitle, /if \(!this\.isSingleScreenLayout\(\)\) \{\s*this\.PaneMoreButton\(\$\$\.pane\)\s*\}/);
+  const paneTitle = paneTitleSource;
+  assert.match(paneTitle, /if \(!this\.singleScreen\) \{\s*this\.paneMore\(\)\s*\}/);
+  assert.match(index, /singleScreen: this\.isSingleScreenLayout\(\),/);
+  assert.match(index, /paneMore: \(\): void => \{ this\.PaneMoreButton\(\$\$\.pane\) \},/);
 });

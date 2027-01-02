@@ -9,6 +9,8 @@ const { transformSync } = require('esbuild');
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const emptyPaneSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceEmptyPane.ets', import.meta.url));
+const paneTitleSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
 const tokens = readSourceFile(new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
 const start = source.indexOf('  private async closePaneNote(paneName: string): Promise<void> {');
 const end = source.indexOf('\n  private focusEmptyPane(', start);
@@ -255,11 +257,8 @@ test('a stale simple-preview response cannot show an error for the newly opened 
 });
 
 test('the shared path row exposes a labeled 40vp close action and empty panes hide it', () => {
-  const start = source.indexOf('  PaneTitle($$: PaneHeadParam) {');
-  const end = source.indexOf('\n  @Builder', start);
-  const paneTitle = source.slice(start, end);
-
-  assert.match(paneTitle, /if \(this\.paneFilePath\(\$\$\.pane\)\.length > 0\)/);
+  const paneTitle = paneTitleSource;
+  assert.match(paneTitle, /if \(this\.filePath\.length > 0\)/);
   assert.match(paneTitle, /\.width\(Size\.paneClose\)\s*\.height\(Size\.paneClose\)/);
   assert.match(paneTitle, /\.accessibilityText\('关闭笔记：' \+/);
   assert.match(tokens, /static readonly paneClose: number = Space\.s10;/);

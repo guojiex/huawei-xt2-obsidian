@@ -9,7 +9,7 @@ const { transformSync } = require('esbuild');
 const source = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
 const methodNames = [
   ['sharedNoteEditor', '  private sharedNoteEditor(): EditorBridge {', '\n  private updateChapterEntries('],
-  ['simpleWorkspacePane', '  private simpleWorkspacePane(): string {', '\n  @Builder\n  PaneModeButton('],
+  ['simpleWorkspacePane', '  private simpleWorkspacePane(): string {', '\n  @Builder\n  PaneHead('],
   ['refreshSharedEditability', '  private async refreshSharedEditability(): Promise<void> {', '\n  private toggleActivePane()'],
   ['isPaneEditable', '  private isPaneEditable(pane: string): boolean {', '\n  private isImagePickerBusy(']
 ];

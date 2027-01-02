@@ -10,6 +10,10 @@ const tokens = readSourceFile(
   new URL('../../entry/src/main/ets/common/Tokens.ets', import.meta.url));
 const openPage = readSourceFile(
   new URL('../../entry/src/main/ets/pages/MarkdownFileOpenPage.ets', import.meta.url));
+const paneHeadSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneHead.ets', import.meta.url));
+const paneTitleSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
 
 const tokenNumber = (name) => {
   const m = tokens.match(new RegExp(`static readonly ${name}:\\s*number\\s*=\\s*(\\d+)`));
@@ -33,23 +37,19 @@ test('Appbar 水平内距恒 Space.s1，垂直避让表达式零改动', () => {
 });
 
 test('PaneHead 左 s3 让胶囊边框落 K=16vp，右侧保留断点 gutter', () => {
-  const paneHeadStart = index.indexOf('  PaneHead($$: PaneHeadParam) {');
-  assert.ok(paneHeadStart >= 0);
-  const paneHeadEnd = index.indexOf('\n  @Builder\n  PaneTitle(', paneHeadStart);
-  const paneHead = index.slice(paneHeadStart, paneHeadEnd);
+  const paneHead = paneHeadSource;
+  assert.ok(paneHead.includes('struct WorkspacePaneHead'));
   assert.match(paneHead,
-    /\.padding\(\{\s*left:\s*Space\.s3,\s*right:\s*this\.workspaceGutter\(\)\s*\}\)/,
+    /\.padding\(\{\s*left:\s*Space\.s3,\s*right:\s*this\.gutter\s*\}\)/,
     'PaneHead 左内距 Space.s3（+胶囊自身 s1 = 16vp 关键线），右内距保留 gutter');
+  assert.match(index, /gutter: this\.workspaceGutter\(\),/, 'Index 适配层仍传断点 gutter');
   // 胶囊自身 Space.s1 内距是关键线推算的一环，必须保留。
   assert.match(paneHead, /\.padding\(Space\.s1\)/);
 });
 
 test('PaneTitle 路径文字保持 Space.s4 关键线基准，本版零改动', () => {
-  const paneTitleStart = index.indexOf('  PaneTitle($$: PaneHeadParam) {');
-  assert.ok(paneTitleStart >= 0);
-  const paneTitleEnd = index.indexOf('\n  @Builder', paneTitleStart);
-  assert.ok(paneTitleEnd > paneTitleStart);
-  const paneTitle = index.slice(paneTitleStart, paneTitleEnd);
+  const paneTitle = paneTitleSource;
+  assert.ok(paneTitle.includes('struct WorkspacePaneTitle'));
   assert.match(paneTitle, /\.padding\(\{\s*left:\s*Space\.s4,\s*right:\s*Space\.s1\s*\}\)/,
     '路径文字左缘恒 16vp，是统一关键线 K 的锚点');
 });

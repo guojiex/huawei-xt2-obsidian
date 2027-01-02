@@ -9,6 +9,8 @@ const settings = readSourceFile(
   new URL('../../entry/src/main/ets/components/SettingsView.ets', import.meta.url));
 const index = readSourceFile(
   new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const paneTitleSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
 const prototype = readSourceFile(
   new URL('../../docs/prototype/v2/index.html', import.meta.url));
 
@@ -17,7 +19,8 @@ const FOCUS_BOX = /\.focusBox\(\{\s*\n\s*strokeWidth: LengthMetrics\.vp\(2\),\s*
 test('all four settings headings carry the brand focus ring (32.8)', () => {
   // Kit 导入（@kit.ArkUI 导出 LengthMetrics / ColorMetrics，API 12+；Index 自 v1.46 起增加 KeyboardAvoidMode）
   assert.match(settings, /import \{ ColorMetrics, LengthMetrics, promptAction \} from '@kit\.ArkUI';/);
-  assert.match(index, /import \{ ColorMetrics, KeyboardAvoidMode, LengthMetrics, promptAction, router \} from '@kit\.ArkUI';/);
+  assert.match(index, /import \{ KeyboardAvoidMode, promptAction, router \} from '@kit\.ArkUI';/);
+  assert.match(paneTitleSource, /import \{ ColorMetrics, LengthMetrics \} from '@kit\.ArkUI';/);
   // 四个标题：focusable → focusBox → id → 程序化聚焦入口保持
   for (const category of ['general', 'data', 'about', 'feedback']) {
     const idIdx = settings.indexOf(`.id('settings-heading-${category}')`);
@@ -34,9 +37,9 @@ test('all four settings headings carry the brand focus ring (32.8)', () => {
 
 test('pane title rows follow the same focus ring rule (32.8)', () => {
   // v1.30 30.4 程序化聚焦的路径行（原型 #leftTitle / #referenceTitle tabindex="-1"）
-  const idIdx = index.indexOf(`.id('pane-title-' + $$.pane)`);
+  const idIdx = paneTitleSource.indexOf(`.id('pane-title-' + this.pane)`);
   assert.ok(idIdx > 0, 'pane-title id present');
-  const block = index.slice(Math.max(0, idIdx - 400), idIdx);
+  const block = paneTitleSource.slice(Math.max(0, idIdx - 400), idIdx);
   assert.match(block, /v1\.30 30\.4：「完成编辑」后焦点移到该栏路径行/);
   assert.match(block, /\.focusable\(true\)/);
   assert.match(block, FOCUS_BOX, 'pane-title row has focusBox before id');

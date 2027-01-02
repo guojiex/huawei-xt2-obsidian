@@ -29,8 +29,8 @@ const methods = [
   extract('  private previewBridgeForPane(pane: string): PreviewBridge {', '\n  private synchronizePreviewFollowContext('),
   extract('  private isCurrentLeftOpenTarget(', '\n  private isCurrentRightOpenTarget('),
   extract('  private isCurrentRightOpenTarget(', '\n  /**\n   * 读取笔记全文'),
-  extract('  private simplePreviewEditable(', '\n  @Builder\n  PaneModeButton('),
-  extract('  private simpleWorkspacePane(): string {', '\n  @Builder\n  PaneModeButton('),
+  extract('  private simplePreviewEditable(', '\n  @Builder\n  PaneHead('),
+  extract('  private simpleWorkspacePane(): string {', '\n  @Builder\n  PaneHead('),
   extract('  private activeNotePane(): string {', '\n  private activeFilePath(): string {'),
   extract('  private activeFilePath(): string {', '\n  private activeEditorBridge(): EditorBridge {')
 ];

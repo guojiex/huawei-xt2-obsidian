@@ -18,7 +18,7 @@
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common } from '@kit.AbilityKit';
-import { ColorMetrics, KeyboardAvoidMode, LengthMetrics, promptAction, router } from '@kit.ArkUI';
+import { KeyboardAvoidMode, promptAction, router } from '@kit.ArkUI';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { Breakpoint } from '../model/Breakpoint';
 import { FocusRequest } from '../common/FocusRequest';
@@ -31,7 +31,6 @@ import { AgentRuntime } from '../model/AgentRuntime';
 import { NotePathMutationResult, NoteService } from '../model/NoteService';
 import { QuickNoteDiscardInput, quickNoteDir, quickNoteName, shouldDiscardQuickNote } from '../model/QuickNoteLogic';
 import { isCopyableNotePath } from '../model/CopyNoteLogic';
-import { paneLocationText, paneTitleAccessibility } from '../model/PaneTitleText';
 import { WorkspaceEditGuard } from '../model/WorkspaceEditGuard';
 import { FileTree, FavoriteStore } from '../model/FileTree';
 import { WikiLinkCandidate, WikiLinkParser, WikiLinkResolution } from '../model/WikiLinkParser';
@@ -80,6 +79,8 @@ import { WorkspaceEmptyPane } from '../components/WorkspaceEmptyPane';
 import { WorkspaceBacklinkPanel } from '../components/WorkspaceBacklinkPanel';
 import { WorkspaceImmersiveOverlay } from '../components/WorkspaceImmersiveOverlay';
 import { WorkspacePresentationOverlay } from '../components/WorkspacePresentationOverlay';
+import { WorkspacePaneHead } from '../components/WorkspacePaneHead';
+import { WorkspacePaneTitle } from '../components/WorkspacePaneTitle';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -12453,11 +12454,6 @@ struct Index {
       ? '有 ' + this.gitAheadCommitCount.toString() + ' 个提交待推送' : '打开同步窗口')
   }
 
-  private isPaneModeSelected(pane: string, label: string): boolean {
-    const editing: boolean = pane === 'right' ? this.rightEditing : this.smMode === 'edit';
-    return label === '编辑' ? editing : !editing;
-  }
-
   private simpleWorkspacePane(): string {
     return this.activePane === 'right' ? 'right' : 'left';
   }
@@ -12471,159 +12467,54 @@ struct Index {
     return !sameNote || this.activePane === pane;
   }
 
-  @Builder
-  PaneModeButton(pane: string, label: string) {
-    Row() {
-      Text(label)
-        .fontSize(FontSize.body2)
-        .fontWeight(this.isPaneModeSelected(pane, label) ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.isPaneModeSelected(pane, label)
-          ? $r('app.color.brand') : $r('app.color.text_secondary'))
-    }
-    .height(Space.s8)
-    .padding({ left: Space.s3, right: Space.s3 })
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(Radius.full)
-    .backgroundColor(this.isPaneModeSelected(pane, label)
-      ? $r('app.color.brand_bg') : Color.Transparent)
-    .border({
-      width: 1,
-      color: this.isPaneModeSelected(pane, label) ? $r('app.color.brand') : Color.Transparent
-    })
-    .focusable(true)
-    .onClick((): void => {
-      this.setActivePane(pane);
-      const editing: boolean = label === '编辑';
-      if (pane === 'right') {
-        this.rightEditing = editing;
-        if (editing) {
-          void this.syncLeftContentToRight();
-        } else {
-          void this.syncRightContentToLeft();
-        }
+  private selectPaneMode(pane: string, editing: boolean): void {
+    this.setActivePane(pane);
+    if (pane === 'right') {
+      this.rightEditing = editing;
+      if (editing) {
+        void this.syncLeftContentToRight();
       } else {
-        this.smMode = editing ? 'edit' : 'preview';
-        if (!editing) {
-          void this.updatePreviewFromEditor();
-        }
+        void this.syncRightContentToLeft();
       }
-      this.scheduleWorkspaceSessionSave();
-      void this.refreshSharedEditability();
-    })
+    } else {
+      this.smMode = editing ? 'edit' : 'preview';
+      if (!editing) {
+        void this.updatePreviewFromEditor();
+      }
+    }
+    this.scheduleWorkspaceSessionSave();
+    void this.refreshSharedEditability();
   }
 
-  /** 每栏只保留编辑 / 预览切换；笔记操作统一由顶栏更多菜单承载。 */
+  /** v2.119：栏头模式切换行下沉 WorkspacePaneHead，Index 只做状态与模式选择接线。 */
   @Builder
   PaneHead($$: PaneHeadParam) {
-    Row({ space: Space.s1 }) {
-      Row({ space: Space.s1 }) {
-        this.PaneModeButton($$.pane, '编辑')
-        this.PaneModeButton($$.pane, '预览')
-      }
-      .padding(Space.s1)
-      .borderRadius(Radius.full)
-      .backgroundColor($r('app.color.bg_card'))
-      .border({ width: 1, color: $r('app.color.line') })
-
-    }
-    .width('100%')
-    .height(Size.touch)
-    // v2.44：左内距 Space.s3（12vp）+ 胶囊自身 Space.s1（4vp）= 胶囊边框左缘 16vp = K；
-    // 右侧保留断点 gutter。PaneTitle 路径文字恒 Space.s4=16vp，三条可见内容落同一关键线。
-    .padding({ left: Space.s3, right: this.workspaceGutter() })
-    .alignItems(VerticalAlign.Center)
-    .border({ width: { bottom: 2 }, color: this.activePane === $$.pane
-      ? $r('app.color.brand') : $r('app.color.line') })
-    .backgroundColor($r('app.color.bg_card'))
+    WorkspacePaneHead({
+      pane: $$.pane,
+      activePane: this.activePane,
+      editing: $$.pane === 'right' ? this.rightEditing : this.smMode === 'edit',
+      gutter: this.workspaceGutter(),
+      onSelectMode: (editing: boolean): void => { this.selectPaneMode($$.pane, editing); }
+    })
   }
 
-  /** v2.81 81.2（D2）：简单模式栏头长按弹出的只读位置气泡，无操作按钮。 */
-  @Builder
-  PaneLocationHint(pane: string) {
-    Text(paneLocationText(this.paneFilePath(pane)))
-      .fontSize(FontSize.caption)
-      .fontColor($r('app.color.text_primary'))
-      .padding(Space.s2)
-      .backgroundColor($r('app.color.bg_card'))
-      .borderRadius(Radius.control)
-      .border({ width: 1, color: $r('app.color.line') })
-  }
-
+  /** v2.119：栏路径行下沉 WorkspacePaneTitle，Index 只做状态与回调接线。 */
   @Builder
   PaneTitle($$: PaneHeadParam) {
-    if (this.paneFilePath($$.pane).length > 0) {
-      Row() {
-        Text(this.experienceMode === 'simple'
-          ? noteDisplayNameOfPath(this.paneFilePath($$.pane)) : this.paneFilePath($$.pane))
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .accessibilityText(this.experienceMode === 'simple'
-            ? paneTitleAccessibility(noteDisplayNameOfPath(this.paneFilePath($$.pane)),
-              this.paneFilePath($$.pane)) : '')
-          .gesture(LongPressGesture().onAction((): void => {
-            if (this.experienceMode === 'simple') {
-              this.paneLocationPopupPane = $$.pane;
-            }
-          }))
-          .bindPopup(this.paneLocationPopupPane === $$.pane && this.experienceMode === 'simple', {
-            builder: this.PaneLocationHint($$.pane),
-            placement: Placement.Bottom,
-            enableArrow: false,
-            mask: false,
-            autoCancel: true,
-            popupColor: Color.Transparent,
-            onWillDismiss: (action: DismissPopupAction): void => {
-              action.dismiss();
-              this.paneLocationPopupPane = '';
-            }
-          })
-        Row() {
-          // v2.34 34.2：栏「⋯」菜单（双栏时对该栏生效，含沉浸阅读等栏级动作）。
-          // 单屏无栏级语义，对齐原型 .window.phone #leftMore/#rightMore{display:none}，
-          // 只保留顶栏 workspace-more-button 一个入口，避免右上角出现两个「⋯」。
-          if (!this.isSingleScreenLayout()) {
-            this.PaneMoreButton($$.pane)
-          }
-          Row() {
-            Icon('close', Space.s5, $r('app.color.text_secondary'))
-          }
-          .width(Size.paneClose)
-          .height(Size.paneClose)
-          .justifyContent(FlexAlign.Center)
-          .borderRadius(Radius.full)
-          .backgroundColor(this.paneCloseHovered === $$.pane
-            ? ($$.pane === 'right' ? $r('app.color.bg_tertiary') : $r('app.color.bg_secondary'))
-            : Color.Transparent)
-          .focusable(true)
-          .enabled($$.pane === 'right' ? this.rightCloseRequestId === 0 : this.leftCloseRequestId === 0)
-          .id('pane-close-' + $$.pane)
-          .onHover((isHover: boolean): void => {
-            this.paneCloseHovered = isHover ? $$.pane : '';
-          })
-          .onClick((): void => { void this.closePaneNote($$.pane); })
-          .accessibilityText('关闭笔记：' + noteDisplayNameOfPath(this.paneFilePath($$.pane)))
-        }
-        .height(Size.paneClose)
-        .alignItems(VerticalAlign.Center)
-      }
-      .width('100%')
-      .height(Size.touch)
-      .padding({ left: Space.s4, right: Space.s1 })
-      .alignItems(VerticalAlign.Center)
-      // v1.30 30.4：「完成编辑」后焦点移到该栏路径行
-      .focusable(true)
-      // v1.32 32.8：程序化聚焦的非交互元素仅键盘遍历时显示品牌蓝焦点环（原型 [tabindex="-1"]:focus-visible）
-      .focusBox({
-        strokeWidth: LengthMetrics.vp(2),
-        strokeColor: ColorMetrics.resourceColor($r('app.color.brand'))
-      })
-      .id('pane-title-' + $$.pane)
-      .border({ width: { bottom: 1 }, color: $r('app.color.line') })
-      .backgroundColor($r('app.color.bg_card'))
-    }
+    WorkspacePaneTitle({
+      pane: $$.pane,
+      filePath: this.paneFilePath($$.pane),
+      simpleMode: this.experienceMode === 'simple',
+      locationPopupOpen: this.paneLocationPopupPane === $$.pane && this.experienceMode === 'simple',
+      singleScreen: this.isSingleScreenLayout(),
+      closeHovered: this.paneCloseHovered === $$.pane,
+      closeEnabled: $$.pane === 'right' ? this.rightCloseRequestId === 0 : this.leftCloseRequestId === 0,
+      paneMore: (): void => { this.PaneMoreButton($$.pane) },
+      onLocationPopupOpen: (): void => { this.paneLocationPopupPane = $$.pane; },
+      onLocationPopupDismiss: (): void => { this.paneLocationPopupPane = ''; },
+      onHoverClose: (hovered: boolean): void => { this.paneCloseHovered = hovered ? $$.pane : ''; },
+      onClose: (): void => { void this.closePaneNote($$.pane); }
+    })
   }
 
   /**

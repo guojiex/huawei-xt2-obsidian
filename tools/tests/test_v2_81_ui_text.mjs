@@ -10,6 +10,8 @@ const { transformSync } = require('esbuild');
 
 const LOGIC_REL = 'entry/src/main/ets/model/PaneTitleText.ets';
 const logicSource = readSourceFile(new URL('../../' + LOGIC_REL, import.meta.url));
+const paneTitleSource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePaneTitle.ets', import.meta.url));
 
 function loadLogic() {
   const code = transformSync(logicSource.replace(/^import .*;\n/gm, ''), {
@@ -56,19 +58,18 @@ test('81.2 PaneTitleText 是零依赖纯逻辑模块', () => {
 });
 
 test('81.2 栏头：简单模式显示名、专业模式仍走 paneFilePath，长按气泡只读', () => {
-  const start = index.indexOf('  PaneTitle($$: PaneHeadParam) {');
-  const end = index.indexOf('\n  @Builder', start);
-  const paneTitle = index.slice(start, end);
-  assert.ok(start >= 0 && end > start, '必须能定位 PaneTitle');
-  assert.match(paneTitle, /Text\(this\.experienceMode === 'simple'\s*\? noteDisplayNameOfPath\(this\.paneFilePath\(\$\$\.pane\)\) : this\.paneFilePath\(\$\$\.pane\)\)/);
+  const paneTitle = paneTitleSource;
+  assert.ok(paneTitle.includes('struct WorkspacePaneTitle'));
+  assert.match(paneTitle, /Text\(this\.simpleMode \? noteDisplayNameOfPath\(this\.filePath\) : this\.filePath\)/);
   assert.match(paneTitle, /paneTitleAccessibility\(noteDisplayNameOfPath\(/);
   assert.match(paneTitle, /\.gesture\(LongPressGesture\(\)\.onAction/);
-  assert.match(paneTitle, /this\.paneLocationPopupPane = \$\$\.pane/);
-  assert.match(paneTitle, /\.bindPopup\(this\.paneLocationPopupPane === \$\$\.pane && this\.experienceMode === 'simple'/);
-  assert.match(paneTitle, /builder: this\.PaneLocationHint\(\$\$\.pane\)/);
+  assert.match(paneTitle, /this\.onLocationPopupOpen\(\)/);
+  assert.match(paneTitle, /\.bindPopup\(this\.locationPopupOpen && this\.simpleMode/);
+  assert.match(paneTitle, /builder: this\.PaneLocationHint\(\)/);
   assert.match(paneTitle, /onWillDismiss: \(action: DismissPopupAction\)/);
-  assert.match(index, /Text\(paneLocationText\(this\.paneFilePath\(pane\)\)\)/);
+  assert.match(paneTitle, /Text\(paneLocationText\(this\.filePath\)\)/);
   assert.match(index, /@State paneLocationPopupPane: string = '';/);
+  assert.match(index, /filePath: this\.paneFilePath\(\$\$\.pane\),/);
 });
 
 test('81.1 #3/#8/#10/#11：删除/降级/升回/改名/新建预览去掉目录路径与技术词', () => {
