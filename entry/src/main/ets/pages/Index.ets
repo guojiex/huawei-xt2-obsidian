@@ -77,6 +77,8 @@ import { PaneMoreMenuButton } from '../components/PaneMoreMenu';
 import { WorkspaceStatusBar } from '../components/WorkspaceStatusBar';
 import { WorkspaceUndoBar } from '../components/WorkspaceUndoBar';
 import { WorkspaceEmptyPane } from '../components/WorkspaceEmptyPane';
+import { WorkspaceImmersiveOverlay } from '../components/WorkspaceImmersiveOverlay';
+import { WorkspacePresentationOverlay } from '../components/WorkspacePresentationOverlay';
   import { CreateVaultDialog, DeleteVaultDialog, DowngradeVaultDialog, RenameVaultDialog, UpgradeVaultDialog } from '../components/VaultDialogs';
 import { ImportVaultDialog } from '../components/ImportVaultDialog';
 import { GitSyncDialog } from '../components/GitSyncDialog';
@@ -12897,307 +12899,46 @@ struct Index {
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
-  /**
-   * v2.34 34.3/34.4：沉浸阅读浮层。挂载于 NoteWorkspaceShell 根 Stack 末位，
-   * 只在沉浸会话存在；自身不铺底色（正文保持可见），仅承载提示胶囊与轻点出现的浮动工具。
-   * 正文轻点切换工具的完整拦截由 34.5 在 ArkWeb 侧实现，本层先提供空白处点击通道。
-   */
+  /** v2.116：沉浸阅读浮层下沉 WorkspaceImmersiveOverlay，Index 只做状态与回调接线。 */
   @Builder
   ImmersiveReadingOverlay() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // 34.5：正文轻点（非交互位）由 ArkWeb 内捕获 click → onImmersiveChromeToggle 上抛，
-      // 本浮层根节点 HitTestMode.Transparent 不截获触摸，只承载上下胶囊，避免与 Web 双触发切换。
-      // 顶部浮动胶囊：退出 · 标题/字数/分钟 · 编辑；随 chrome 显隐。
-      Column() {
-        Row({ space: Space.s2 }) {
-          this.ImmersiveIconButton('back', '退出沉浸阅读', (): void => {
-            this.exitImmersiveReading(false);
-          })
-          Column() {
-            Text(noteDisplayNameOfPath(this.paneFilePath(this.immersivePane)))
-              .fontSize(FontSize.body2)
-              .fontWeight(Weight.medium)
-              .fontColor($r('app.color.snack_text'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-            Text(`${this.immersiveWordCount()} 字 · 约 ${this.immersiveReadingMinutes()} 分钟`)
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.snack_text'))
-              .opacity(0.72)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .width('100%')
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-          .margin({ left: Space.s2, right: Space.s2 })
-          Text('演示')
-            .fontSize(FontSize.body2)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .height(ImmersiveReading.chromeButton)
-            .padding({ left: Space.s3, right: Space.s3 })
-            .borderRadius(Radius.control)
-            .textAlign(TextAlign.Center)
-            .id('immersive-presentation-button')
-            .onClick((): void => {
-              this.enterPresentation(this.immersivePane);
-            })
-            .accessibilityText('进入演示')
-          Text('编辑')
-            .fontSize(FontSize.body2)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .height(ImmersiveReading.chromeButton)
-            .padding({ left: Space.s3, right: Space.s3 })
-            .borderRadius(Radius.control)
-            .textAlign(TextAlign.Center)
-            .onClick((): void => {
-              this.exitImmersiveReading(true);
-            })
-            .accessibilityText('退出沉浸并进入编辑')
-        }
-        .padding({ left: Space.s2, right: Space.s3, top: Space.s1, bottom: Space.s1 })
-        .borderRadius(Radius.full)
-        .backgroundColor($r('app.color.snack_bg'))
-        .margin({ top: this.statusBarClearanceVp() + Space.s2 })
-        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
-          offsetX: 0, offsetY: 0 })
-        .onTouch((event: TouchEvent): void => {
-          // 手指落在工具内期间暂停自动隐藏，抬起后重新计时（设计 §3.3）。
-          if (event.type === TouchType.Down) {
-            this.keepImmersiveChrome();
-          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            this.resumeImmersiveChromeTimer();
-          }
-        })
-      }
-      .width('100%')
-      .padding({ left: Space.s4, right: Space.s4 })
-      .opacity(this.immersiveChromeVisible ? 1 : 0)
-      .hitTestBehavior(this.immersiveChromeVisible ? HitTestMode.Default : HitTestMode.None)
-      .animation({ duration: Motion.durBase, curve: Motion.navCurve })
-
-      // 底部：进入提示胶囊（2.4s）与浮动工具胶囊（A−/进度/A+/主题），互不同时争抢注意。
-      Column() {
-        if (this.immersiveHintVisible) {
-          Text('轻点屏幕显示工具 · Esc 退出')
-            .fontSize(FontSize.body2)
-            .fontColor($r('app.color.snack_text'))
-            .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-            .borderRadius(Radius.full)
-            .backgroundColor($r('app.color.snack_bg'))
-            .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
-              offsetX: 0, offsetY: 0 })
-        }
-        Row({ space: Space.s3 }) {
-          this.ImmersiveZoomButton('A−', '缩小字号', (): void => {
-            this.stepImmersiveZoom(-ImmersiveReading.zoomStep);
-          })
-          Row({ space: Space.s2 }) {
-            Stack({ alignContent: Alignment.Start }) {
-              Column()
-                .width(ImmersiveReading.progressTrack)
-                .height(Space.s1)
-                .borderRadius(Radius.full)
-                .backgroundColor($r('app.color.snack_text'))
-                .opacity(0.28)
-              Column()
-                .width(ImmersiveReading.progressTrack * this.immersiveProgressPercent / 100)
-                .height(Space.s1)
-                .borderRadius(Radius.full)
-                .backgroundColor($r('app.color.snack_text'))
-            }
-            Text(`${this.immersiveProgressPercent}%`)
-              .fontSize(FontSize.caption)
-              .fontColor($r('app.color.snack_text'))
-              .width(Space.s10)
-              .textAlign(TextAlign.Center)
-          }
-          .layoutWeight(1)
-          .justifyContent(FlexAlign.Center)
-          this.ImmersiveZoomButton('A+', '放大字号', (): void => {
-            this.stepImmersiveZoom(ImmersiveReading.zoomStep);
-          })
-          this.ImmersiveIconButton('theme', '切换浅色或深色', (): void => {
-            this.toggleImmersiveTheme();
-          })
-        }
-        .padding({ left: Space.s3, right: Space.s3, top: Space.s2, bottom: Space.s2 })
-        .borderRadius(Radius.full)
-        .backgroundColor($r('app.color.snack_bg'))
-        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'),
-          offsetX: 0, offsetY: 0 })
-        .margin({ bottom: this.navClearanceVp() + Space.s4 })
-        .opacity(this.immersiveChromeVisible ? 1 : 0)
-        .hitTestBehavior(this.immersiveChromeVisible ? HitTestMode.Default : HitTestMode.None)
-        .animation({ duration: Motion.durBase, curve: Motion.navCurve })
-        .onTouch((event: TouchEvent): void => {
-          // 手指落在工具内期间暂停自动隐藏，抬起后重新计时（设计 §3.3）。
-          if (event.type === TouchType.Down) {
-            this.keepImmersiveChrome();
-          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            this.resumeImmersiveChromeTimer();
-          }
-        })
-      }
-      .width('100%')
-      .height('100%')
-      .padding({ left: Space.s4, right: Space.s4 })
-      .justifyContent(FlexAlign.End)
-      .hitTestBehavior(HitTestMode.Transparent)
-    }
-    .width('100%')
-    .height('100%')
-    // 浮层只在沉浸期挂载；透明层不拦截长按选字（ArkWeb 自身手势优先级，34.5 复核）。
-    .hitTestBehavior(HitTestMode.Transparent)
-  }
-
-  /** 34.4 浮层图标按钮：深底胶囊内的 40vp 圆形点击区。 */
-  @Builder
-  ImmersiveIconButton(icon: string, label: string, onTap: () => void) {
-    Column() {
-      Icon(icon, ImmersiveReading.chromeIcon, $r('app.color.snack_text'))
-    }
-    .width(ImmersiveReading.chromeButton)
-    .height(ImmersiveReading.chromeButton)
-    .borderRadius(Radius.full)
-    .justifyContent(FlexAlign.Center)
-    .onClick((): void => {
-      onTap();
-      this.armImmersiveChromeTimer();
+    WorkspaceImmersiveOverlay({
+      title: noteDisplayNameOfPath(this.paneFilePath(this.immersivePane)),
+      wordCount: this.immersiveWordCount(),
+      readingMinutes: this.immersiveReadingMinutes(),
+      chromeVisible: this.immersiveChromeVisible,
+      hintVisible: this.immersiveHintVisible,
+      progressPercent: this.immersiveProgressPercent,
+      statusBarClearance: this.statusBarClearanceVp(),
+      navClearance: this.navClearanceVp(),
+      onExit: (): void => { this.exitImmersiveReading(false); },
+      onEdit: (): void => { this.exitImmersiveReading(true); },
+      onEnterPresentation: (): void => { this.enterPresentation(this.immersivePane); },
+      onZoomOut: (): void => { this.stepImmersiveZoom(-ImmersiveReading.zoomStep); },
+      onZoomIn: (): void => { this.stepImmersiveZoom(ImmersiveReading.zoomStep); },
+      onToggleTheme: (): void => { this.toggleImmersiveTheme(); },
+      onKeepChrome: (): void => { this.keepImmersiveChrome(); },
+      onResumeChromeTimer: (): void => { this.resumeImmersiveChromeTimer(); },
+      onArmChromeTimer: (): void => { this.armImmersiveChromeTimer(); }
     })
-    .accessibilityText(label)
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
   }
 
-  /** 34.4 浮层字号按钮：A−/A+ 文案按钮。 */
-  @Builder
-  ImmersiveZoomButton(label: string, tip: string, onTap: () => void) {
-    Text(label)
-      .fontSize(FontSize.body1)
-      .fontWeight(Weight.medium)
-      .fontColor($r('app.color.snack_text'))
-      .width(ImmersiveReading.chromeButton)
-      .height(ImmersiveReading.chromeButton)
-      .borderRadius(Radius.full)
-      .textAlign(TextAlign.Center)
-      .onClick((): void => {
-        onTap();
-        this.armImmersiveChromeTimer();
-      })
-      .accessibilityText(tip)
-      .accessibilityRole(AccessibilityRoleType.BUTTON)
-  }
-
-  /** v2.86：演示浮层——轻点出现的浮动工具（结束演示 · 页码 · A− / A+ · 浅 / 深色）+ 底部页码 + 无 H2 提示。 */
+  /** v2.116：演示浮层下沉 WorkspacePresentationOverlay，Index 只做状态与回调接线。 */
   @Builder
   PresentationOverlay() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      if (this.presentationChromeVisible) {
-        Row({ space: Space.s2 }) {
-          Text('结束演示')
-            .fontSize(FontSize.body2)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .height(ImmersiveReading.chromeButton)
-            .padding({ left: Space.s3, right: Space.s3 })
-            .borderRadius(Radius.control)
-            .focusable(true)
-            .id('presentation-end-button')
-            .onClick((): void => { this.requestPresentationExit(); })
-            .accessibilityText('结束演示')
-          Text(PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
-            .fontSize(FontSize.caption)
-            .fontColor($r('app.color.snack_text'))
-            .padding({ left: Space.s2, right: Space.s2 })
-            .accessibilityText('第 ' + PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
-          Text('A−')
-            .fontSize(FontSize.body1)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .width(ImmersiveReading.chromeButton)
-            .height(ImmersiveReading.chromeButton)
-            .textAlign(TextAlign.Center)
-            .borderRadius(Radius.full)
-            .focusable(true)
-            .id('presentation-zoom-out')
-            .onClick((): void => { this.stepPresentationZoom(-PresentationLogic.ZOOM_STEP); })
-            .accessibilityText('缩小演示字号')
-          Text('A+')
-            .fontSize(FontSize.body1)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .width(ImmersiveReading.chromeButton)
-            .height(ImmersiveReading.chromeButton)
-            .textAlign(TextAlign.Center)
-            .borderRadius(Radius.full)
-            .focusable(true)
-            .id('presentation-zoom-in')
-            .onClick((): void => { this.stepPresentationZoom(PresentationLogic.ZOOM_STEP); })
-            .accessibilityText('放大演示字号')
-          Text(this.presentationEffectiveTheme() === 'dark' ? '深色' : '浅色')
-            .fontSize(FontSize.body2)
-            .fontWeight(Weight.medium)
-            .fontColor($r('app.color.snack_text'))
-            .height(ImmersiveReading.chromeButton)
-            .padding({ left: Space.s3, right: Space.s3 })
-            .borderRadius(Radius.control)
-            .textAlign(TextAlign.Center)
-            .focusable(true)
-            .id('presentation-theme-button')
-            .onClick((): void => { this.togglePresentationTheme(); })
-            .accessibilityText('切换演示浅色或深色')
-        }
-        .padding({ left: Space.s2, right: Space.s2, top: Space.s1, bottom: Space.s1 })
-        .borderRadius(Radius.full)
-        .backgroundColor($r('app.color.snack_bg'))
-        .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 0 })
-        .margin({ top: this.statusBarClearanceVp() + Space.s2, right: Space.s4 })
-      }
-
-      Column() {
-        Text(PresentationLogic.pageLabel(this.presentationPageIndex, this.presentationPageCount))
-          .fontSize(FontSize.caption)
-          .fontColor($r('app.color.text_tertiary'))
-          .translate({
-            x: this.presentationBoundaryPulse === 'next' ? -Space.s1
-              : (this.presentationBoundaryPulse === 'prev' ? Space.s1 : 0)
-          })
-          .animation({ duration: Motion.durFast, curve: Motion.navCurve })
-          .id('presentation-page-indicator')
-          .accessibilityText('第 ' + PresentationLogic.pageLabel(this.presentationPageIndex,
-            this.presentationPageCount))
-      }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.End)
-      .alignItems(HorizontalAlign.End)
-      .padding({ left: Space.s4, right: Space.s4, bottom: Space.s3 })
-      .hitTestBehavior(HitTestMode.None)
-
-      if (this.presentationHintVisible) {
-        Column() {
-          Text('这篇笔记没有二级标题，整篇作为一页显示；用『## 标题』即可分页')
-            .fontSize(FontSize.body2)
-            .fontColor($r('app.color.snack_text'))
-            .padding({ left: Space.s4, right: Space.s4, top: Space.s2, bottom: Space.s2 })
-            .borderRadius(Radius.full)
-            .backgroundColor($r('app.color.snack_bg'))
-            .shadow({ radius: Shadow.floatBlur, color: $r('app.color.float_shadow'), offsetX: 0, offsetY: 0 })
-        }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.End)
-        .alignItems(HorizontalAlign.Center)
-        .padding({ bottom: Space.s8 })
-        .hitTestBehavior(HitTestMode.None)
-      }
-    }
-    .width('100%')
-    .height('100%')
-    .hitTestBehavior(HitTestMode.Transparent)
+    WorkspacePresentationOverlay({
+      chromeVisible: this.presentationChromeVisible,
+      pageIndex: this.presentationPageIndex,
+      pageCount: this.presentationPageCount,
+      effectiveTheme: this.presentationEffectiveTheme(),
+      boundaryPulse: this.presentationBoundaryPulse,
+      hintVisible: this.presentationHintVisible,
+      statusBarClearance: this.statusBarClearanceVp(),
+      onRequestExit: (): void => { this.requestPresentationExit(); },
+      onZoomOut: (): void => { this.stepPresentationZoom(-PresentationLogic.ZOOM_STEP); },
+      onZoomIn: (): void => { this.stepPresentationZoom(PresentationLogic.ZOOM_STEP); },
+      onToggleTheme: (): void => { this.togglePresentationTheme(); }
+    })
   }
 
   @Builder

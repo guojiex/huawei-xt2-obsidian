@@ -16,6 +16,10 @@ const workspaceMenuSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/WorkspaceMoreMenu.ets', import.meta.url));
 const exitDialogSource = readSourceFile(
   new URL('../../entry/src/main/ets/components/PresentationExitDialog.ets', import.meta.url));
+const immersiveOverlaySource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceImmersiveOverlay.ets', import.meta.url));
+const presentationOverlaySource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspacePresentationOverlay.ets', import.meta.url));
 const shortcutsSource = readSourceFile(
   new URL('../../entry/src/main/ets/model/KeyboardShortcuts.ets', import.meta.url));
 const previewWebViewSource = readSourceFile(
@@ -82,7 +86,7 @@ test('86.1 入口与键盘：两处菜单「沉浸阅读」之后有「演示」
   assert.ok(wsImmersive >= 0 && wsPresent > wsImmersive);
   assert.match(indexSource, /onEnterPresentation: \(\): void => \{ this\.enterPresentation\(pane\); \},/);
   assert.match(indexSource, /onEnterPresentation: \(\): void => \{ this\.enterPresentation\(this\.activeNotePane\(\)\); \},/);
-  assert.match(indexSource, /id\('immersive-presentation-button'\)/);
+  assert.match(immersiveOverlaySource, /id\('immersive-presentation-button'\)/);
   assert.match(indexSource, /PresentationLogic\.KEY_F5/);
   assert.match(shortcutsSource, /action: '演示', combo: 'F5'/);
   assert.match(shortcutsSource, /演示中翻页 \/ 结束/);
@@ -119,17 +123,15 @@ test('86.2/86.3 原生演示状态、退出确认与集中拦截', () => {
   assert.match(indexSource, /this\.isPresentationActive\(\) \? Visibility\.None : Visibility\.Visible/);
   assert.match(indexSource, /this\.immersivePane\.length > 0 && !this\.isPresentationActive\(\)/);
   // 浮层只含结束演示 / 页码 / A− / A+ / 浅深色；不含编辑 / 字数 / 时长。
-  const overlayStart = indexSource.indexOf('PresentationOverlay() {');
-  const overlayEnd = indexSource.indexOf('  @Builder\n  NoteBody() {', overlayStart);
-  const overlay = indexSource.slice(overlayStart, overlayEnd);
+  const overlay = presentationOverlaySource;
   for (const phrase of ["Text('结束演示')", "Text('A−')", "Text('A+')", 'presentation-page-indicator',
     'presentation-theme-button']) {
     assert.ok(overlay.includes(phrase), '演示浮层缺 ' + phrase);
   }
   assert.doesNotMatch(overlay, /沉浸WordCount|immersiveReadingMinutes|Text\('编辑'\)|字数/);
   // 无 H2 提示与页码格式。
-  assert.match(indexSource, /这篇笔记没有二级标题，整篇作为一页显示；用『## 标题』即可分页/);
-  assert.match(indexSource, /PresentationLogic\.pageLabel\(/);
+  assert.match(presentationOverlaySource, /这篇笔记没有二级标题，整篇作为一页显示；用『## 标题』即可分页/);
+  assert.match(presentationOverlaySource, /PresentationLogic\.pageLabel\(/);
   assert.match(indexSource, /PresentationLogic\.NO_HEADING_HINT_MS/);
   // 不改文件：演示状态只在内存与 Web 呈现。
   const enterStart = indexSource.indexOf('enterPresentation(rawPane: string): void {');

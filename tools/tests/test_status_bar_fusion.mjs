@@ -15,6 +15,8 @@ import assert from 'node:assert/strict';
 import { readSourceFile } from './lib/source.mjs';
 
 const indexSource = readSourceFile(new URL('../../entry/src/main/ets/pages/Index.ets', import.meta.url));
+const immersiveOverlaySource = readSourceFile(
+  new URL('../../entry/src/main/ets/components/WorkspaceImmersiveOverlay.ets', import.meta.url));
 const abilitySource = readSourceFile(
   new URL('../../entry/src/main/ets/entryability/EntryAbility.ets', import.meta.url));
 const sidebarSource = readSourceFile(
@@ -86,8 +88,10 @@ test('Appbar 高度 / padding 与沉浸浮层表达式仍引用 statusBarClearan
     'Appbar 高度表达式不变（常显 clearance=0 时自然回落到 appbarHeightVp）');
   assert.match(indexSource, /top:\s*this\.statusBarClearanceVp\(\)/,
     'Appbar padding.top 表达式不变');
-  assert.match(indexSource, /\.margin\(\{\s*top:\s*this\.statusBarClearanceVp\(\)\s*\+\s*Space\.s2\s*\}\)/,
-    '沉浸阅读浮动胶囊 margin 仍引用 statusBarClearanceVp');
+  assert.match(indexSource, /statusBarClearance:\s*this\.statusBarClearanceVp\(\)/,
+    'Index 适配层仍把 statusBarClearanceVp 传给沉浸浮层');
+  assert.match(immersiveOverlaySource, /\.margin\(\{\s*top:\s*this\.statusBarClearance\s*\+\s*Space\.s2\s*\}\)/,
+    '沉浸阅读浮动胶囊 margin 仍引用传入的 statusBarClearance');
 });
 
 test('VaultSidebar 顶部 margin 表达式与双向延伸保留（门控后常显只剩基准间距）', () => {
