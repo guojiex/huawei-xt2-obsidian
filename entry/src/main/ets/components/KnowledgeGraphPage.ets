@@ -26,6 +26,12 @@ import { GraphClusterLabel, GraphData, GraphEdge, GraphLayoutEdgeInput, GraphLay
   GraphLinkItem, GraphLinks, GraphNeighborSets,
   GraphNode, GraphPoint, GraphViewFilter, KnowledgeGraphService } from '../model/KnowledgeGraphService';
 import { computeGraphLayoutAsync } from '../model/KnowledgeGraphLayoutTask';
+import {
+  edgeControlPoint,
+  hexWithAlpha,
+  quadLengthOf,
+  touchDistance
+} from '../model/KnowledgeGraphDrawMath';
 import { FontSize, Graph, Radius, Size, Space, Weight } from '../common/Tokens';
 import { symbolGlyphOf } from '../common/Icons';
 import { KeyCode } from '@ohos.multimodalInput.keyCode';
@@ -720,17 +726,7 @@ export struct KnowledgeGraphPage {
   /** edgeControlPoint 的页面版：几何（中点垂直偏移，min(edgeBend*len, edgeBendMax)）逐位同源，
    * 仅把方向符号换成缓存查询——端点会随拖拽 / 松弛移动，坐标每帧照算，方向不重算。 */
   private controlPointOf(ax: number, ay: number, bx: number, by: number, edgeKey: string): number[] {
-    const mx: number = (ax + bx) / 2;
-    const my: number = (ay + by) / 2;
-    const dx: number = bx - ax;
-    const dy: number = by - ay;
-    const len: number = Math.sqrt(dx * dx + dy * dy);
-    if (len <= 0) {
-      return [mx, my];
-    }
-    const offset: number = Math.min(Graph.edgeBend * len, Graph.edgeBendMax)
-      * this.edgeBendSignOf(edgeKey);
-    return [mx - (dy / len) * offset, my + (dx / len) * offset];
+    return edgeControlPoint(ax, ay, bx, by, this.edgeBendSignOf(edgeKey));
   }
 
   /**
@@ -1224,7 +1220,7 @@ export struct KnowledgeGraphPage {
         const p1: GraphPoint = drawFromAnchor ? pa : pb;
         const revKey: string = drawFromAnchor ? (edge.target + '|' + edge.source) : edgeKey;
         const cRev: number[] = this.controlPointOf(p0.x, p0.y, p1.x, p1.y, revKey);
-        const len: number = this.quadLengthOf(p0, cRev, p1);
+        const len: number = quadLengthOf(p0, cRev, p1);
         const otherNode: GraphNode | undefined = this.pathToNode.get(other);
         const otherTone: string = otherNode === undefined ? selTone : this.toneColor(otherNode.toneIndex);
         ctx.strokeStyle = this.cosmos ? otherTone : Graph.flowInkPlain;
@@ -1459,15 +1455,6 @@ export struct KnowledgeGraphPage {
     // 本方法只在 animTick 帧内消费，不再自持帧循环。
   }
 
-  /** hex（#RRGGBB）+ alpha → rgba() 字符串；35.3 聚焦胶囊 / Canvas 无法引用 $r 资源时用。 */
-  private hexWithAlpha(hex: string, alpha: number): string {
-    const r: number = parseInt(hex.substring(1, 3), 16);
-    const g: number = parseInt(hex.substring(3, 5), 16);
-    const b: number = parseInt(hex.substring(5, 7), 16);
-    return 'rgba(' + r.toString() + ',' + g.toString() + ',' + b.toString() + ','
-      + alpha.toString() + ')';
-  }
-
   /**
    * v2.35 35.3 星座标签绘制：每顶层文件夹群一枚「名称 · 篇数」，
    * 质心横位、最高节点上 30vp；聚焦组出 tone 16% 胶囊底 + tone 55% 描边，
@@ -1498,8 +1485,8 @@ export struct KnowledgeGraphPage {
         // 聚焦胶囊：tone 16% 填充 + tone 55% 描边（原型 .gc-hit 120×24 rx12）。
         // 不用 ctx.roundRect（Canvas 圆角矩形接口可用性未在 api_notes 核实，硬约束 18）；
         // 用 arcTo 四段等价实现。
-        ctx.fillStyle = this.hexWithAlpha(tone, Graph.clusterCapsuleFillAlpha);
-        ctx.strokeStyle = this.hexWithAlpha(tone, Graph.clusterCapsuleStrokeAlpha);
+        ctx.fillStyle = hexWithAlpha(tone, Graph.clusterCapsuleFillAlpha);
+        ctx.strokeStyle = hexWithAlpha(tone, Graph.clusterCapsuleStrokeAlpha);
         ctx.lineWidth = 1;
         const left: number = label.x - label.halfW;
         const top: number = label.y - label.halfH;
@@ -1536,21 +1523,6 @@ export struct KnowledgeGraphPage {
     ctx.globalAlpha = 1;
     ctx.textBaseline = 'alphabetic';
     this.clusterLabelScreens = screens;
-  }
-
-  /** 二次贝塞尔曲线长度（8 段折线近似），供流动虚线按曲线长度排 dash。 */
-  private quadLengthOf(pa: GraphPoint, c: number[], pb: GraphPoint): number {
-    let len: number = 0;
-    const steps: number = 8;
-    let prev: number[] = KnowledgeGraphService.quadPointAt(pa.x, pa.y, c[0], c[1],
-      pb.x, pb.y, 0);
-    for (let s = 1; s <= steps; s++) {
-      const q: number[] = KnowledgeGraphService.quadPointAt(pa.x, pa.y, c[0], c[1],
-        pb.x, pb.y, s / steps);
-      len += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
-      prev = q;
-    }
-    return len;
   }
 
   /* ---- 画布：缩略图 ---- */
@@ -1718,12 +1690,6 @@ export struct KnowledgeGraphPage {
     this.lastTapY = y;
   }
 
-  private touchDist(t1: TouchObject, t2: TouchObject): number {
-    const dx: number = t1.windowX - t2.windowX;
-    const dy: number = t1.windowY - t2.windowY;
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-
   private beginTouch(t: TouchObject): void {
     this.flyActive = false;
     this.gMode = 1;
@@ -1744,7 +1710,7 @@ export struct KnowledgeGraphPage {
     this.gMode = 2;
     this.gDragPath = '';
     this.gStartZoom = this.zoom;
-    this.gPinchDist = this.touchDist(t1, t2);
+    this.gPinchDist = touchDistance(t1.windowX, t1.windowY, t2.windowX, t2.windowY);
     const mx: number = (t1.windowX + t2.windowX) / 2 - this.stageGlobalX;
     const my: number = (t1.windowY + t2.windowY) / 2 - this.stageGlobalY;
     this.gAnchorX = (mx - this.panX) / this.zoom;
@@ -1779,7 +1745,7 @@ export struct KnowledgeGraphPage {
     if (this.gPinchDist <= 0) {
       return;
     }
-    const dist: number = this.touchDist(t1, t2);
+    const dist: number = touchDistance(t1.windowX, t1.windowY, t2.windowX, t2.windowY);
     const target: number = Math.min(Graph.zoomMax,
       Math.max(Graph.zoomMin, this.gStartZoom * dist / this.gPinchDist));
     const mx: number = (t1.windowX + t2.windowX) / 2 - this.stageGlobalX;
