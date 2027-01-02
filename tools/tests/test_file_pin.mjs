@@ -22,8 +22,10 @@ const { transformSync } = require('esbuild');
 const source = readSourceFile(
   new URL('../../entry/src/main/ets/model/FileTree.ets', import.meta.url));
 const start = source.indexOf('export class FileTree {');
-const end = source.indexOf('/**\n * ExpandStore');
+const end = source.length;
 assert.ok(start >= 0 && end > start, '找不到 FileTree 类体');
+const storesSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/FileTreeStores.ets', import.meta.url));
 
 const code = transformSync(
   source.slice(start, end).replace('export class', 'class') +
@@ -198,13 +200,12 @@ const moduleSource = readSourceFile(
   new URL('../../entry/src/main/module.json5', import.meta.url));
 
 test('源级：PinStore 按库持久化置顶与置顶区折叠（默认展开、坏值回退）', () => {
-  assert.match(source, /export class PinStore/);
-  assert.match(source, /'pinned_' \+ vaultId/);
-  assert.match(source, /getSync\('pinned_' \+ vaultId, '\[\]'\)/);
-  assert.match(source, /Array\.isArray\(parsed\) \? parsed : \[\];/);
-  assert.match(source, /getSync\('pinSectionOpen_' \+ vaultId, true\)/);
-  assert.match(source, /putSync\('pinSectionOpen_' \+ vaultId, open\)/);
-  assert.match(source, /return typeof raw === 'boolean' \? raw : true;/);
+  assert.match(storesSource, /export class PinStore extends BasePreferenceStore/);
+  assert.match(storesSource, /'pinned_' \+ vaultId/);
+  assert.match(storesSource, /getString\('pinned_' \+ vaultId, '\[\]'\)/);
+  assert.match(storesSource, /Array\.isArray\(parsed\) \? parsed : \[\];/);
+  assert.match(storesSource, /getBoolean\('pinSectionOpen_' \+ vaultId, true\)/);
+  assert.match(storesSource, /putBoolean\('pinSectionOpen_' \+ vaultId, open\)/);
 });
 
 test('源级：置顶区与树同源一次 snapshot，行键独立、折叠按库记忆', () => {

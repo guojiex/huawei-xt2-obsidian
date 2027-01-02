@@ -11,7 +11,8 @@
  * 图标用统一描边 `Icon()`（见 common/Icons.ets 的 J-2 兜底说明）。
  */
 import { VaultEntry } from '../model/Vault';
-import { FileListSortMode, FileListSortStore } from '../model/FileTree';
+import { FileListSortMode } from '../model/FileTree';
+import { FileListSortStore } from '../model/FileTreeStores';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { TagCountRow } from '../model/SearchStore';
 import { FileTreeView } from './FileTreeView';

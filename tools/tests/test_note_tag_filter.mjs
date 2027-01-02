@@ -73,7 +73,7 @@ function loadParser() {
 /** 切出 FileTree 类体（纯静态工具类，无系统依赖）塞进 vm。 */
 function loadFileTree() {
   const start = fileTreeSource.indexOf('export class FileTree');
-  const end = fileTreeSource.indexOf('export class ExpandStore');
+  const end = fileTreeSource.length;
   assert.ok(start >= 0 && end > start, '找不到 FileTree 类体');
   const code = transformSync(
     fileTreeSource.slice(start, end).replace('export class', 'class') +

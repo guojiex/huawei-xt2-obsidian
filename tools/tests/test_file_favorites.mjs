@@ -15,26 +15,29 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { readSourceFile } from './lib/source.mjs';
+import { basePreferenceStoreSource, hilogStub } from './lib/preference_base.mjs';
 
 const require = createRequire(new URL('../../web/mdpreview/package.json', import.meta.url));
 const { transformSync } = require('esbuild');
 
 const source = readSourceFile(
-  new URL('../../entry/src/main/ets/model/FileTree.ets', import.meta.url));
+  new URL('../../entry/src/main/ets/model/FileTreeStores.ets', import.meta.url));
 const start = source.indexOf('export class FavoriteStore');
 assert.ok(start >= 0, '找不到 FavoriteStore 类体');
 
 const code = transformSync(
+  basePreferenceStoreSource + '\n' +
   source.slice(start).replace('export class', 'class') +
   '\nmodule.exports = { FavoriteStore };', { loader: 'ts', format: 'cjs' }).code;
 
-/** 伪造 preferences：内存 Map，接口面与 FavoriteStore 用到的完全一致。 */
+/** 伪造 preferences：内存 Map，接口面与 FavoriteStore / BasePreferenceStore 用到的完全一致。 */
 function fakePrefs() {
   const map = new Map();
   return {
     getSync(key, def) { return map.has(key) ? map.get(key) : def; },
     putSync(key, value) { map.set(key, value); },
-    flush() {}
+    flush() {},
+    flushSync() {}
   };
 }
 
@@ -42,11 +45,8 @@ function makeStore(prefs) {
   const context = vm.createContext({
     module: { exports: {} },
     console,
-    // FavoriteStore 的 catch 分支引用文件顶部的 DOMAIN / TAG 常量（不在切片内）。
-    DOMAIN: 0,
-    TAG: 'FileTree',
     preferences: { getPreferencesSync: () => prefs() },
-    hilog: { error() {} },
+    hilog: hilogStub,
     BusinessError: class {}
   });
   vm.runInContext(code, context);
@@ -153,12 +153,12 @@ const moduleSource = readSourceFile(
   new URL('../../entry/src/main/module.json5', import.meta.url));
 
 test('源级：FavoriteStore 按库持久化收藏与折叠（默认展开、坏值回退）', () => {
-  assert.match(source, /export class FavoriteStore/);
+  assert.match(source, /export class FavoriteStore extends BasePreferenceStore/);
   assert.match(source, /'favorites_' \+ vaultId/);
-  assert.match(source, /getSync\('favorites_' \+ vaultId, '\[\]'\)/);
-  assert.match(source, /putSync\('favorites_' \+ vaultId, JSON\.stringify\(favorites\)\)/);
-  assert.match(source, /getSync\('favSectionOpen_' \+ vaultId, true\)/);
-  assert.match(source, /putSync\('favSectionOpen_' \+ vaultId, open\)/);
+  assert.match(source, /getString\('favorites_' \+ vaultId, '\[\]'\)/);
+  assert.match(source, /putString\('favorites_' \+ vaultId, JSON\.stringify\(favorites\)\)/);
+  assert.match(source, /getBoolean\('favSectionOpen_' \+ vaultId, true\)/);
+  assert.match(source, /putBoolean\('favSectionOpen_' \+ vaultId, open\)/);
   assert.match(source, /removePaths\(vaultId: string, paths: string\[\]\): void/);
   assert.match(source, /retarget\(vaultId: string, oldPath: string, newPath: string, isDir: boolean\): void/);
 });

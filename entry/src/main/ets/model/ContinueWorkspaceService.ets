@@ -10,7 +10,7 @@
  */
 import { VaultAccess, VaultFileStat, VaultSnapshotReport } from './VaultAccess';
 import { VaultRegistry } from './VaultRegistry';
-import { FavoriteStore } from './FileTree';
+import { FavoriteStore } from './FileTreeStores';
 import { ContinueLaterStore } from './ContinueLaterStore';
 import {
   ContinueNoteRow,

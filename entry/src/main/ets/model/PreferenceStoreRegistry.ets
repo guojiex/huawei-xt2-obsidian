@@ -22,7 +22,7 @@ import { AppThemePreferenceStore } from './AppThemePreferenceStore';
 import { AppUpdateCheckStore } from './AppUpdateCheck';
 import { CloudFeaturePreferenceStore } from './CloudFeaturePreferenceStore';
 import { EditorPreferenceStore } from './EditorPreferenceStore';
-import { ExpandStore } from './FileTree';
+import { ExpandStore } from './FileTreeStores';
 import { RecentErrorStore } from './RecentErrorStore';
 import { RecentOpenStore } from './RecentOpenStore';
 import { ScreenSaverPreferenceStore } from './ScreenSaverPreferenceStore';

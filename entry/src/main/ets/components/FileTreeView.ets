@@ -21,7 +21,8 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { promptAction } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
-import { FileTree, ExpandStore, PinStore, FavoriteStore, TreeNode, PinnedNote } from '../model/FileTree';
+import { FileTree, TreeNode, PinnedNote } from '../model/FileTree';
+import { ExpandStore, PinStore, FavoriteStore } from '../model/FileTreeStores';
 import { VaultAccess, VaultDirChild, VaultFileStat, isVaultImageName } from '../model/VaultAccess';
 import { VaultRegistry } from '../model/VaultRegistry';
 import { FullTextSearchService } from '../model/FullTextSearchService';

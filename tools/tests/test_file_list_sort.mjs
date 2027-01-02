@@ -21,8 +21,10 @@ const { transformSync } = require('esbuild');
 const source = readSourceFile(
   new URL('../../entry/src/main/ets/model/FileTree.ets', import.meta.url));
 const start = source.indexOf('export class FileTree {');
-const end = source.indexOf('/**\n * ExpandStore');
+const end = source.length;
 assert.ok(start >= 0 && end > start, '找不到 FileTree 类体');
+const storesSource = readSourceFile(
+  new URL('../../entry/src/main/ets/model/FileTreeStores.ets', import.meta.url));
 
 const code = transformSync(
   source.slice(start, end).replace('export class', 'class') +
@@ -149,9 +151,9 @@ const iconsSource = readSourceFile(
 
 test('源级：FileTree 声明排序模式类型与偏好存储（默认 name，坏值回退）', () => {
   assert.match(fileTreeSource, /export type FileListSortMode = 'name' \| 'mtime';/);
-  assert.match(fileTreeSource, /class FileListSortStore/);
-  assert.match(fileTreeSource, /'sort_mode'/);
-  assert.match(fileTreeSource, /return raw === 'mtime' \? 'mtime' : 'name';/);
+  assert.match(storesSource, /class FileListSortStore extends BasePreferenceStore/);
+  assert.match(storesSource, /'sort_mode'/);
+  assert.match(storesSource, /return raw === 'mtime' \? 'mtime' : 'name';/);
 });
 
 test('源级：FileTreeView 接线 sortMode @Watch 并在 rescan 内重排', () => {

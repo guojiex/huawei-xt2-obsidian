@@ -20,7 +20,7 @@ const { transformSync } = require('esbuild');
 const source = readSourceFile(
   new URL('../../entry/src/main/ets/model/FileTree.ets', import.meta.url));
 const start = source.indexOf('export class FileTree {');
-const end = source.indexOf('/**\n * ExpandStore');
+const end = source.length;
 assert.ok(start >= 0 && end > start, '找不到 FileTree 类体');
 
 /** 把类体拼成可执行的 CJS；hilog/TreeNode 等外部符号一并 stub 掉。 */
