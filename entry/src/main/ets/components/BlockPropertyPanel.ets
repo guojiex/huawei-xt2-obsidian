@@ -25,6 +25,14 @@ import { VaultRegistry } from '../model/VaultRegistry';
 import { copyPlainText } from '../common/Clipboard';
 import { PreviewFollowAnchor } from '../model/PreviewFollowPolicy';
 import { BlockPanelText, ListKindOption } from '../model/BlockPanelText';
+import {
+  BlockInlineWriteRange,
+  inlineWriteRange,
+  inlineWriteSourceMatches,
+  InlineAnchorShift,
+  isInlineBlockAnchorTarget,
+  shiftInlineAnchor
+} from '../model/BlockPanelWriteChain';
 import { BlockPanelFrontmatter } from './BlockPanelFrontmatter';
 import { BlockPanelImagePanel } from './BlockPanelImagePanel';
 import { BlockPanelLinkPanel } from './BlockPanelLinkPanel';
@@ -1528,8 +1536,7 @@ export struct BlockPropertyPanel {
     const path: string = this.blockPanelSourcePath;
     const requestId: number = pane === 'right' ? this.rightOpenRequestId : this.leftOpenRequestId;
     const editor: EditorBridge = this.editorBridgeForPane(pane);
-    if (anchor === null || (anchor.inlineIndex < 0 && anchor.tapType !== 'image' &&
-      anchor.type !== 'formula' && anchor.type !== 'callout' && anchor.type !== 'frontmatter') ||
+    if (anchor === null || !isInlineBlockAnchorTarget(anchor) ||
       !this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, editor.currentDocumentRevision)) {
       return false;
     }
@@ -1557,12 +1564,13 @@ export struct BlockPropertyPanel {
       promptAction.showToast({ message: '读取块内容失败；笔记未修改。请重新打开面板后再试。' });
       return false;
     }
-    const from: number = latestAnchor.inlineIndex >= 0 ? latestAnchor.itemFrom : latestAnchor.from;
-    const to: number = latestAnchor.inlineIndex >= 0 ? latestAnchor.itemTo : latestAnchor.to;
+    const range: BlockInlineWriteRange = inlineWriteRange(latestAnchor);
+    const from: number = range.from;
+    const to: number = range.to;
     if (!this.isCurrentBlockSourceTarget(pane, vaultId, path, requestId, revision) ||
       !this.isSameBlockPanelTarget(this.blockPanelAnchor, anchor) ||
-      from < latestAnchor.from || to > latestAnchor.to || to > source.length || to <= from ||
-      source.slice(from, to) !== expectedSource) {
+      !inlineWriteSourceMatches(range, latestAnchor.from, latestAnchor.to, source.length,
+        expectedSource, source)) {
       promptAction.showToast({ message: '这一项已经变化，请重新打开面板' });
       return false;
     }
@@ -1592,52 +1600,11 @@ export struct BlockPropertyPanel {
     } else {
       this.scheduleSave();
     }
-    this.updateBlockPanelInlineAnchor(latestAnchor, from, to, replacement.length);
-    return true;
-  }
-
-  private updateBlockPanelInlineAnchor(anchor: PreviewBlockAnchor, from: number, to: number,
-    replacementLength: number): void {
-    const delta: number = replacementLength - (to - from);
-    const items: PreviewBlockInlineItem[] = [];
-    for (const item of anchor.inlineItems) {
-      if ((anchor.inlineIndex >= 0 && item.index === anchor.inlineIndex) ||
-        (anchor.inlineIndex < 0 && item.from === from && item.to === to)) {
-        items.push({ index: item.index, type: item.type, from: item.from, to: item.to + delta });
-      } else if (item.from >= to) {
-        items.push({ index: item.index, type: item.type, from: item.from + delta, to: item.to + delta });
-      } else {
-        items.push({ index: item.index, type: item.type, from: item.from, to: item.to });
-      }
-    }
-    this.blockPanelInlineItems = items;
-    this.blockPanelAnchor = {
-      type: anchor.type,
-      tapType: anchor.tapType,
-      from: anchor.from,
-      to: anchor.to + delta,
-      inlineItems: items,
-      inlineSafe: anchor.inlineSafe,
-      inlineIndex: anchor.inlineIndex,
-      itemFrom: anchor.inlineIndex >= 0 ? anchor.itemFrom : -1,
-      itemTo: anchor.inlineIndex >= 0 ? anchor.itemTo + delta : -1,
-      codeLanguage: anchor.codeLanguage,
-      codeLanguageFrom: anchor.codeLanguageFrom,
-      codeLanguageTo: anchor.codeLanguageTo,
-      codeLanguageSelectable: anchor.codeLanguageSelectable,
-      codeLanguages: anchor.codeLanguages,
-      codeEditable: anchor.codeEditable,
-      tableRow: anchor.tableRow,
-      tableColumn: anchor.tableColumn,
-      tableRows: anchor.tableRows,
-      tableColumns: anchor.tableColumns,
-      tableStructureEditable: anchor.tableStructureEditable,
-      x: anchor.x,
-      y: anchor.y,
-      width: anchor.width,
-      height: anchor.height
-    };
+    const shifted: InlineAnchorShift = shiftInlineAnchor(latestAnchor, from, to, replacement.length);
+    this.blockPanelInlineItems = shifted.items;
+    this.blockPanelAnchor = shifted.anchor;
     this.updateBlockPropertyPanelLayout(this.blockPanelPane);
+    return true;
   }
 
   private async saveBlockPanelLinkField(field: string): Promise<void> {

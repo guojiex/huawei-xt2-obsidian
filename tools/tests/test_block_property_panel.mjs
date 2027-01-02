@@ -144,6 +144,20 @@ vm.runInNewContext(
     noteDisplayNameOfPath: noteDisplayNameModule.exports.noteDisplayNameOfPath
   }
 )
+// 2027-01-02 重构（§9.2 阶段三第一步）：写回链纯几何 / 校验外移 model/BlockPanelWriteChain.ets，
+// harness 注入同一实现。
+const writeChainSource = readSourceFile(
+  new URL('entry/src/main/ets/model/BlockPanelWriteChain.ets', root)
+)
+const writeChainModule = { exports: {} }
+vm.runInNewContext(
+  transformSync(
+    writeChainSource.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') +
+    '\nmodule.exports = { isInlineBlockAnchorTarget, inlineWriteRange, inlineWriteSourceMatches, shiftInlineAnchor };',
+    { loader: 'ts', format: 'cjs' }
+  ).code,
+  { module: writeChainModule }
+)
 const blockPanelTitleForStart = panelSource.indexOf('export function blockPanelTitleFor(anchor: PreviewBlockAnchor): string {')
 const blockPanelTitleForEnd = panelSource.indexOf('\n}', blockPanelTitleForStart) + 2
 const blockPanelTitleForModule = { exports: {} }
@@ -212,6 +226,10 @@ function makeApp() {
     MarkdownComplexBlockEdit: complexEditModule.exports,
     WikiLinkParser: wikiParserModule.exports,
     BlockPanelText: blockPanelTextModule.exports.BlockPanelText,
+    isInlineBlockAnchorTarget: writeChainModule.exports.isInlineBlockAnchorTarget,
+    inlineWriteRange: writeChainModule.exports.inlineWriteRange,
+    inlineWriteSourceMatches: writeChainModule.exports.inlineWriteSourceMatches,
+    shiftInlineAnchor: writeChainModule.exports.shiftInlineAnchor,
     blockPanelTitleFor: blockPanelTitleForModule.exports.blockPanelTitleFor,
     isSameBlockPanelTarget: isSameBlockPanelTargetModule.exports.isSameBlockPanelTarget,
     WikiLinkService: {
